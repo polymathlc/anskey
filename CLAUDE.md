@@ -18,6 +18,29 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🎙 Live class: speech → question, 🔮 Predict cards (v1.222.0)
+
+- **The transcript is the window's** (`live-class.js`, the 🎙 `talk` tab, `talk*` functions): engine `ai` records a
+  CLONE of the teacher's own LiveKit microphone track (never a second `getUserMedia` on an iPad: one capture at a
+  time), cut at pauses by pure `chunkStep` (`TALK.minChunkMs`…`maxChunkMs`, `pauseMs`, `level`; a piece with no voice
+  is DROPPED, never sent — cost and invented words), at most `TALK.inFlight` at once, through `env.transcribe` (glue
+  `liveClassTranscribe`: OpenAI transcriptions, `LIVE_TALK_MODELS` in order, `language` = `LIVE_TALK_LANG` 'en' and
+  `LIVE_TALK_PROMPT` — never drop the language, whisper hears Malay). `TALK.failMax` failures fall back to engine
+  `web` (SpeechRecognition, en-SG then en-GB). A muted class mic pauses it. The Zoom room sound is never transcribed.
+- **`S.talk` is a list of `cleanTalkSeg` `{id,t,e,x,src}`**, merged only by `talkAdd` (dedupe, time order,
+  `trimTalk` to `TALK.keepChars` / `lines`), saved on the lesson record (`cleanTalk` is the door both ways).
+  `talkWindow(list, {ids, minutes, now})` picks what a question is made from.
+- **Making a question**: `makeAsk` (pure) → `env.makeQuestion` (glue `liveClassMakeQuestion`: `LIVE_MAKE_SYS`,
+  `aiGrounding('answer', {q})`, the key context; the transcript goes in as DATA, the instruction wins) →
+  `madeQuestion(raw, ask)` (the one door: MCQ asked for and not given = null; `from` 'talk'|'typed'; `predict`) →
+  `sendQuestion`, or the composer when `prefs.aiReview`. Teacher only (`wheelTeacher()` in `liveClassCanTranscribe`).
+- **Predict cards**: `q.predict` (not cloze) / `q.again` (the first round's id) / `q.from` survive `cleanQuestion`;
+  `questionForStudent` sends the flags only. An answer may carry `s` = sure 1–3 (`cleanSure`, `SURE`), kept only on a
+  predict or again question. `needsAiMark` is false for a prediction. `againCompose(q)` makes round two;
+  `mindChanges(first, second, s)` → rows of `MIND_ORDER` kinds (`stayWrong` = sure and still wrong, listed as stuck).
+  A wrong prediction is `.guessed`, never `.wrong`, on the student's screen.
+- Run `node --test tools/live-class-tests.mjs` and `node tools/live-class-check.mjs`. No server change.
+
 ## 📖 The answer book — the teacher's own answers ground every app (v1.221.0)
 
 - **`teacher-voice.js` (`window.TeacherVoice`: `reader(env)`, `pure`) is BYTE FOR BYTE the same file in polymathlc/anskey,

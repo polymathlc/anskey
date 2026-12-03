@@ -757,3 +757,157 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 :root[data-theme="dark"] .vcAttAbsent { background: #3a1d1b; border-color: #8a3a33; }
 :root[data-theme="dark"] .vcAttRow.here .vcAttWord { color: #7bd8a8; }
 :root[data-theme="dark"] .vcAttRow.absent .vcAttWord { color: #ff8a80; }
+
+/* ---------- 🎙 What I said: the transcript and questions made from it (v1.222.0) ---------- */
+.vcSide .vcTabs { flex-wrap: wrap; }
+.vcSide .vcTab { min-width: 0; flex: 1 1 calc(33.333% - 6px); }
+.vcTalkH { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink, #1a1a1a); }
+.vcTalkCard, .vcTalkMake { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 16px; border-radius: 14px; }
+.vcTalkTop { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.vcTalkStatus { font-size: 13.5px; font-weight: 600; line-height: 1.45; color: var(--ink, #1a1a1a); flex: 1 1 180px; }
+.vcTalkStart, .vcTalkStop { min-height: 40px; padding: 8px 16px; font-size: 14px; }
+.vcTalkMeter { height: 8px; }
+.vcTalkNote { margin: 0; font-size: 12.5px; line-height: 1.5; padding: 8px 10px; border-radius: 10px; background: #fff4dc; color: #6a4500; }
+.vcTalkNote[hidden] { display: none; }
+.vcTalkSet { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.vcTalkField select { width: 100%; }
+.vcTalkListCard {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px; border-radius: 14px;
+  border: 1px solid var(--line, #ececea); background: var(--bg, #fff);
+}
+.vcTalkList {
+  display: flex; flex-direction: column; gap: 4px;
+  max-height: 260px; min-height: 90px; overflow-y: auto;
+  padding: 4px; overscroll-behavior: contain;
+}
+.vcTalkLine {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: baseline;
+  width: 100%; text-align: left; cursor: pointer;
+  padding: 8px 10px; border-radius: 10px;
+  border: 1px solid transparent; background: transparent;
+  font: inherit; color: var(--ink, #1a1a1a);
+}
+.vcTalkLine:hover { background: var(--bg-viewer, #f3f2f0); }
+.vcTalkLine.on { border-color: var(--accent-deep, #e8a54b); background: var(--star-tint, #fff9ee); }
+.vcTalkLine:focus-visible { outline: 2px solid var(--accent-deep, #e8a54b); outline-offset: 1px; }
+.vcTalkAt { font-size: 11.5px; font-weight: 600; color: var(--ink-soft, #55554f); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vcTalkText { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.vcTalkInterim { margin: 2px 10px 6px; font-size: 13.5px; line-height: 1.5; font-style: italic; color: var(--ink-soft, #55554f); }
+.vcTalkInterim[hidden] { display: none; }
+.vcTalkEmpty { margin: 18px 10px; text-align: center; font-size: 13px; line-height: 1.55; }
+.vcTalkFoot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 4px 2px; border-top: 1px solid var(--line, #ececea); }
+.vcTalkPick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; flex: 1 1 auto; }
+.vcTalkPick[hidden] { display: none; }
+.vcTalkUse { flex-wrap: wrap; }
+.vcTalkUse .vcSegBtn { flex: 1 1 auto; }
+.vcTalkInstr {
+  width: 100%; box-sizing: border-box; min-height: 64px;
+  padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line, #ececea);
+  font: inherit; font-size: 14px; line-height: 1.5; resize: vertical;
+  background: var(--bg, #fff); color: var(--ink, #1a1a1a);
+}
+.vcTalkInstr:focus { outline: none; border-color: var(--accent-deep, #e8a54b); box-shadow: 0 0 0 3px rgba(232, 165, 75, .22); }
+.vcTalkWants { display: flex; flex-wrap: wrap; gap: 6px; }
+.vcTalkGo { min-height: 44px; font-size: 15px; align-self: stretch; }
+.vcTalkMade {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: 10px;
+  background: #edf7ee; color: #1b5e20; font-size: 13px; line-height: 1.5;
+}
+.vcTalkLink { display: flex; margin: 0 0 4px; }
+.vcTalkLinkBtn {
+  flex: 1 1 auto; min-height: 40px; padding: 8px 14px; border-radius: 12px;
+  border: 1px dashed var(--accent-deep, #e8a54b); background: var(--star-tint, #fff9ee);
+  font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; color: var(--ink, #1a1a1a);
+}
+.vcTalkLinkBtn:hover { background: var(--accent, #ffe0b2); }
+.vcCtl.vcTalkOn { background: #fdecea; border-color: #f3c3c1; }
+.vcCtl.vcTalkOn::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--danger, #e53935); animation: vcNudge 1.6s ease-in-out infinite; }
+
+/* ---------- 🔮 Predict cards ---------- */
+.vcPredictCheck { padding: 10px 12px; border-radius: 10px; background: #f3eefc; }
+.vcPredictNote { margin: 0; padding: 10px 12px; border-radius: 10px; background: #eef4fd; font-size: 13px; line-height: 1.5; }
+.vcQTag.predict { color: #6a3fb5; }
+.vcQTag.again { color: #1f5fa8; }
+.vcPredictHint { margin: 0; padding: 8px 12px; border-radius: 10px; background: #f3eefc; color: #4a2c80; font-size: 13.5px; line-height: 1.5; }
+.vcPredictHint.again { background: #eef4fd; color: #17406f; }
+.vcSure { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 2px; }
+.vcSureQ { font-size: 13.5px; font-weight: 700; color: var(--ink-soft, #55554f); margin-right: 2px; }
+.vcSureBtn {
+  min-height: 40px; padding: 6px 14px; border-radius: 999px;
+  border: 2px solid var(--line, #ececea); background: var(--bg, #fff);
+  font: inherit; font-size: 14px; cursor: pointer; color: var(--ink, #1a1a1a);
+}
+.vcSureBtn:hover { border-color: #b9a2e3; }
+.vcSureBtn.on { border-color: #7e57c2; background: #f3eefc; font-weight: 700; }
+.vcOpt.guessed { border-color: #b9a2e3; background: #f6f2fd; }
+.vcKind.predict { color: #6a3fb5; }
+.vcKind.again { color: #1f5fa8; }
+.vcKind.talk { color: var(--ink-soft, #55554f); }
+.vcSureTally { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-soft, #55554f); }
+.vcSureTag { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: #f3eefc; color: #4a2c80; white-space: nowrap; }
+.vcBarSure { font-size: 12px; color: var(--ink-soft, #55554f); white-space: nowrap; margin-left: 6px; }
+.vcAskAgain { min-height: 40px; }
+
+/* ---------- 🔄 Did they change their mind? ---------- */
+.vcMind {
+  display: flex; flex-direction: column; gap: 10px;
+  margin: 12px 0; padding: 14px 16px; border-radius: 14px;
+  border: 1px solid #d6c8f0; background: #faf7ff;
+}
+.vcMindH { margin: 0; font-size: 14.5px; font-weight: 700; }
+.vcMindLine { margin: 0; font-size: 13.5px; line-height: 1.55; }
+.vcMindStuck { margin: 0; padding: 8px 10px; border-radius: 10px; background: #fdecea; color: #8e1c16; font-size: 13px; line-height: 1.5; }
+.vcMindList { display: flex; flex-direction: column; gap: 4px; max-height: 280px; overflow-y: auto; }
+.vcMindRow {
+  display: grid; grid-template-columns: minmax(70px, auto) minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  padding: 7px 10px; border-radius: 10px; background: var(--bg, #fff);
+  border-left: 4px solid var(--line, #ececea); font-size: 13px;
+}
+.vcMindName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vcMindPath { overflow-wrap: anywhere; line-height: 1.45; }
+.vcMindBefore { color: var(--ink-soft, #55554f); }
+.vcMindArrow { color: var(--ink-soft, #55554f); }
+.vcMindAfter { font-weight: 600; }
+.vcMindWord { font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.vcMindRow.toRight { border-left-color: #43a047; }
+.vcMindRow.toRight .vcMindWord { color: #2e7d32; }
+.vcMindRow.stayWrong { border-left-color: #e53935; }
+.vcMindRow.stayWrong .vcMindWord { color: #c62828; }
+.vcMindRow.toWrong { border-left-color: #fb8c00; }
+.vcMindRow.toWrong .vcMindWord { color: #b85c00; }
+.vcMindRow.changed { border-left-color: #7e57c2; }
+.vcMindRow.changed .vcMindWord { color: #5e35b1; }
+.vcMindRow.stayRight { border-left-color: #a5d6a7; }
+.vcMindRow.stayRight .vcMindWord { color: #2e7d32; }
+.vcMindRow.same .vcMindWord, .vcMindRow.newOnly .vcMindWord, .vcMindRow.firstOnly .vcMindWord { color: var(--ink-soft, #55554f); }
+@media (max-width: 560px) {
+  .vcMindRow { grid-template-columns: minmax(0, 1fr) auto; }
+  .vcMindPath { grid-column: 1 / -1; grid-row: 2; }
+  .vcTalkInstr { font-size: 16px; }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .vcTalkNote { background: #3a2a10; color: #ffe6bf; }
+  :root:not([data-theme="light"]) .vcTalkLine.on, :root:not([data-theme="light"]) .vcTalkLinkBtn { background: #2a2116; }
+  :root:not([data-theme="light"]) .vcTalkMade { background: #16301b; color: #a8e4b0; }
+  :root:not([data-theme="light"]) .vcCtl.vcTalkOn { background: #3a1d1b; border-color: #8a3a33; }
+  :root:not([data-theme="light"]) .vcPredictCheck, :root:not([data-theme="light"]) .vcPredictHint, :root:not([data-theme="light"]) .vcSureTag, :root:not([data-theme="light"]) .vcSureBtn.on, :root:not([data-theme="light"]) .vcOpt.guessed { background: #2a2140; color: #dcccff; }
+  :root:not([data-theme="light"]) .vcPredictNote, :root:not([data-theme="light"]) .vcPredictHint.again { background: #17263a; color: #c7dcf7; }
+  :root:not([data-theme="light"]) .vcQTag.predict, :root:not([data-theme="light"]) .vcKind.predict { color: #c3a6f5; }
+  :root:not([data-theme="light"]) .vcQTag.again, :root:not([data-theme="light"]) .vcKind.again { color: #8fbdf0; }
+  :root:not([data-theme="light"]) .vcMind { background: #1f1a2c; border-color: #4a3a70; }
+  :root:not([data-theme="light"]) .vcMindStuck { background: #3a1d1b; color: #ffb3ab; }
+}
+:root[data-theme="dark"] .vcTalkNote { background: #3a2a10; color: #ffe6bf; }
+:root[data-theme="dark"] .vcTalkLine.on, :root[data-theme="dark"] .vcTalkLinkBtn { background: #2a2116; }
+:root[data-theme="dark"] .vcTalkMade { background: #16301b; color: #a8e4b0; }
+:root[data-theme="dark"] .vcCtl.vcTalkOn { background: #3a1d1b; border-color: #8a3a33; }
+:root[data-theme="dark"] .vcPredictCheck, :root[data-theme="dark"] .vcPredictHint, :root[data-theme="dark"] .vcSureTag, :root[data-theme="dark"] .vcSureBtn.on, :root[data-theme="dark"] .vcOpt.guessed { background: #2a2140; color: #dcccff; }
+:root[data-theme="dark"] .vcPredictNote, :root[data-theme="dark"] .vcPredictHint.again { background: #17263a; color: #c7dcf7; }
+:root[data-theme="dark"] .vcQTag.predict, :root[data-theme="dark"] .vcKind.predict { color: #c3a6f5; }
+:root[data-theme="dark"] .vcQTag.again, :root[data-theme="dark"] .vcKind.again { color: #8fbdf0; }
+:root[data-theme="dark"] .vcMind { background: #1f1a2c; border-color: #4a3a70; }
+:root[data-theme="dark"] .vcMindStuck { background: #3a1d1b; color: #ffb3ab; }
+@media (prefers-reduced-motion: reduce) { .vcCtl.vcTalkOn::before { animation: none; } }
