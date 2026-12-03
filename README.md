@@ -5,6 +5,24 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🎙 v1.222.0 — Live class: what you say becomes a question, and 🔮 Predict cards
+
+- **🎙 Transcript** on the live class bar (and the new 🎙 Speech tab): press Start and what you say is written out as
+  you teach, a sentence or two at a time. Only you see it. With the ChatGPT key it is written out by the AI from your
+  class microphone (the same one the children hear, so it works with Zoom hybrid and on an iPad); without the key the
+  browser writes it out for free. Pieces are cut at your pauses, and silence never leaves the computer. Muting your
+  microphone pauses it. ⧉ Copy keeps the whole transcript, and it is saved with the lesson record.
+- **✨ Make a question**: from the last 1, 2, 5 or 10 minutes of what you said, from lines you tap, or from a sentence
+  you type ("Ask them to predict whether the parts of a plant do the same job or different jobs"). Pick Any,
+  🔮 Predict, multiple choice, fill in the blank or open-ended, then **✨ Make it and push it** — it goes straight to
+  the class (or tick *Let me check it* to edit it in ❓ Ask first). Ctrl+Enter does the same. The question is grounded
+  in your teaching notes and the open worksheet's answer key like every other AI call.
+- **🔮 Predict cards**: a prediction has no wrong answer yet. Students pick or write what they think AND say how sure
+  they are (🤔 Just a guess · 🙂 Fairly sure · 😎 Very sure). Your board shows the class's guesses with their
+  sureness. After you teach, **🔁 Ask again** pushes the same question: each child sees what they predicted, and
+  **🔄 Did they change their mind?** lists who moved to the right answer, who stayed sure and wrong, and who changed.
+  Predictions are never AI pre-marked. Any MCQ or written question in ❓ Ask can be made a prediction with one tick.
+
 ## 📖 v1.221.0 — Your answer book: every app answers, marks and explains in your own words
 
 - **Every answer you write on a worksheet is now kept word for word, with its question**, in one answer book

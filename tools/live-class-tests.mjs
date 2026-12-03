@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.220.0');
+  assert.equal(P.VERSION, '1.222.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.220\.0/);
+  assert.match(html, /live-class\.js\?v=1\.222\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -311,7 +311,7 @@ test('identities: teacher, roster child, trial guest — nothing else', () => {
   assert.equal(P.validIdentity('r:../../x'), false);
   assert.match(P.randomId('q'), /^q[A-Za-z0-9_-]+$/);
   assert.notEqual(P.randomId('q'), P.randomId('q'));
-  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true });
+  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any' });
   assert.equal(P.cleanPrefs({ record: false }).record, false, 'recording can be switched off');
 });
 
@@ -363,7 +363,7 @@ test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
   assert.ok(html.indexOf('<script src="live-class.js?v=1.207.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.220\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.222\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -1249,4 +1249,287 @@ test('🎟 the window joins a trial link as trialpass and waits for its own clas
   assert.match(src, /call\('trial', \{ code: code \}\)/);
   assert.match(src, /e\.code === 'trial_other_class'/);
   assert.match(src, /S\.mode === 'trialwait'\) openStudent\(\)/);
+});
+
+/* ---------- 🎙 the teacher's speech and questions made from it (v1.222.0) ---------- */
+test('🎙 a transcript line is cleaned: words only, stock "Thank you." from silence dropped', () => {
+  assert.equal(P.cleanTalkText('  Plants   have roots,\nstems and leaves. '), 'Plants have roots, stems and leaves.');
+  for (const junk of ['Thank you.', 'Thanks for watching!', 'you', '...', '♪♪', '[Music]', '(silence)', 'Subtitles by the Amara.org community', '  ', '?!']) {
+    assert.equal(P.cleanTalkText(junk), '', JSON.stringify(junk));
+  }
+  assert.equal(P.cleanTalkText('Thank you, Amy, that is a good answer.'), 'Thank you, Amy, that is a good answer.', 'a real sentence that starts with thank you stays');
+  assert.equal(P.cleanTalkText('x'.repeat(2000)).length, P.TALK.segChars);
+  assert.equal(P.cleanTalkSeg({ t: 0, x: 'hello there' }), null, 'a line needs a time');
+  const seg = plain(P.cleanTalkSeg({ t: 1000, e: 500, x: 'Roots take in water.', src: 'evil' }));
+  assert.equal(seg.e, 1000, 'an end before the start is the start');
+  assert.equal(seg.src, 'ai');
+  assert.match(seg.id, /^s/);
+});
+
+test('🎙 talkAdd keeps time order, drops a repeat and is capped', () => {
+  let list = [];
+  list = P.talkAdd(list, { id: 'a', t: 2000, e: 3000, x: 'Second.' });
+  list = P.talkAdd(list, { id: 'b', t: 1000, e: 1900, x: 'First.' });
+  list = P.talkAdd(list, { id: 'c', t: 4000, e: 5000, x: 'Third.' });
+  assert.deepEqual(plain(list).map(s => s.x), ['First.', 'Second.', 'Third.']);
+  assert.equal(P.talkAdd(list, { id: 'c', t: 4000, e: 5000, x: 'Third.' }).length, 3, 'the same piece twice is one line');
+  assert.equal(P.talkAdd(list, { id: 'z', t: 9000, e: 9500, x: 'third.' }).length, 3, 'the recogniser repeating itself is one line');
+  assert.equal(P.talkAdd(list, { id: 'z', t: 90000, e: 90500, x: 'third.' }).length, 4, 'the same words much later are said again');
+  assert.equal(P.talkAdd(list, { id: 'j', t: 6000, x: 'Thank you.' }).length, 3, 'junk is not added');
+  let big = [];
+  for (let i = 0; i < 600; i++) big = P.talkAdd(big, { id: 'k' + i, t: 1000 + i * 1000, x: 'Line number ' + i + ' about plants and their parts.' });
+  assert.ok(big.length <= P.TALK.lines, 'at most ' + P.TALK.lines + ' lines');
+  assert.equal(big[big.length - 1].x, 'Line number 599 about plants and their parts.', 'the newest is kept');
+  assert.ok(big.reduce((n, s) => n + s.x.length + 1, 0) <= P.TALK.keepChars);
+  assert.deepEqual(plain(P.cleanTalk([{ t: 5, x: 'b' + 'ee' }, null, { t: 1, x: 'aa' }, { t: 'x', x: 'no' }])).map(s => s.x), ['aa', 'bee']);
+});
+
+test('🎙 talkWindow: picked lines first, else the last N minutes, newest end kept', () => {
+  const min = 60000;
+  const list = [
+    { id: 'a', t: 1 * min, e: 1 * min + 5000, x: 'Today we learn about plant parts.' },
+    { id: 'b', t: 6 * min, e: 6 * min + 5000, x: 'The roots hold the plant in the soil.' },
+    { id: 'c', t: 9 * min, e: 9 * min + 5000, x: 'The roots also take in water.' }
+  ].map(x => P.cleanTalkSeg(x));
+  const recent = P.talkWindow(list, { minutes: 2, now: 10 * min });
+  assert.equal(recent.text, 'The roots also take in water.');
+  assert.equal(recent.how, 'recent');
+  assert.equal(P.talkWindow(list, { minutes: 5, now: 10 * min }).lines, 2);
+  const picked = P.talkWindow(list, { ids: { a: true, c: true }, minutes: 1, now: 10 * min });
+  assert.equal(picked.text, 'Today we learn about plant parts. The roots also take in water.');
+  assert.equal(picked.how, 'picked');
+  assert.equal(P.talkWindow(list, { ids: {}, minutes: 2, now: 10 * min }).how, 'recent', 'nothing picked falls back to the recent minutes');
+  const long = [];
+  for (let i = 0; i < 200; i++) long.push(P.cleanTalkSeg({ id: 'l' + i, t: 1000 + i, x: 'Sentence ' + i + ' about how water moves up the stem of a plant.' }));
+  const w = P.talkWindow(long, { minutes: 10, now: 5000 });
+  assert.ok(w.cut && w.text.length <= P.TALK.contextChars);
+  assert.match(w.text, /Sentence 199 about/, 'the newest words are kept');
+  assert.equal(P.talkWindow([], { minutes: 2 }).text, '');
+  assert.match(P.talkClock(Date.UTC(2026, 11, 3, 2, 5)), /^10:05$/, 'Singapore time, no AM/PM');
+});
+
+test('🎙 chunkStep cuts at a pause once long enough, at the longest, and drops silence', () => {
+  const T = P.TALK;
+  // Talking for 5 s, then a pause: cut at the pause, worth sending.
+  let st = P.chunkStart(0), r, cutAt = -1, keep = false;
+  for (let ms = T.tickMs; ms <= 12000; ms += T.tickMs) {
+    r = P.chunkStep(st, ms <= 5000 ? 0.2 : 0.001, ms);
+    st = r.state;
+    if (r.cut) { cutAt = ms; keep = r.keep; break; }
+  }
+  assert.ok(cutAt >= 5000 + T.pauseMs && cutAt <= 5000 + T.pauseMs + 2 * T.tickMs, 'cut ' + cutAt);
+  assert.equal(keep, true);
+  // A short burst then a pause before the shortest piece: no cut yet.
+  st = P.chunkStart(0);
+  let early = false;
+  for (let ms = T.tickMs; ms < T.minChunkMs; ms += T.tickMs) { r = P.chunkStep(st, ms <= 1000 ? 0.3 : 0, ms); st = r.state; if (r.cut) early = true; }
+  assert.equal(early, false, 'never shorter than minChunkMs');
+  // Talking without a breath: cut at the longest.
+  st = P.chunkStart(0); cutAt = -1;
+  for (let ms = T.tickMs; ms <= T.maxChunkMs + 1000; ms += T.tickMs) { r = P.chunkStep(st, 0.3, ms); st = r.state; if (r.cut) { cutAt = ms; break; } }
+  assert.equal(cutAt, T.maxChunkMs);
+  // Silence: cut early and NOT sent.
+  st = P.chunkStart(0); cutAt = -1;
+  for (let ms = T.tickMs; ms <= T.maxChunkMs; ms += T.tickMs) { r = P.chunkStep(st, 0.002, ms); st = r.state; if (r.cut) { cutAt = ms; keep = r.keep; break; } }
+  assert.equal(cutAt, T.maxChunkMs / 2);
+  assert.equal(keep, false, 'a silent piece never leaves the computer');
+  // A cough: too little speech to send.
+  st = P.chunkStart(0);
+  for (let ms = T.tickMs; ms <= T.maxChunkMs; ms += T.tickMs) { r = P.chunkStep(st, ms <= 200 ? 0.5 : 0, ms); st = r.state; if (r.cut) break; }
+  assert.equal(r.keep, false);
+});
+
+test('🎙 the engine: Chung GPT first, the browser as the fallback, the teacher\'s pick honoured', () => {
+  assert.equal(P.talkEngineFor('auto', { ai: true, web: true }), 'ai');
+  assert.equal(P.talkEngineFor('auto', { ai: false, web: true }), 'web');
+  assert.equal(P.talkEngineFor('web', { ai: true, web: true }), 'web');
+  assert.equal(P.talkEngineFor('web', { ai: true, web: false }), 'ai');
+  assert.equal(P.talkEngineFor('ai', { ai: false, web: true }), 'web');
+  assert.equal(P.talkEngineFor('evil', {}), '');
+});
+
+test('✨ makeAsk: an instruction or what was said, a prediction spotted in words', () => {
+  assert.equal(P.makeAsk({ instruction: '  ', talk: '' }), null, 'nothing to make it from');
+  const a = plain(P.makeAsk({ want: 'any', instruction: 'Ask them to predict if plants have different parts to conduct the same function or different functions', talk: '' }));
+  assert.equal(a.predict, true, 'the teacher said "predict"');
+  assert.equal(a.from, 'typed');
+  const b = plain(P.makeAsk({ want: 'any', talk: 'So the roots take in water from the soil. Now what do you think will happen if we cut the roots off?' }));
+  assert.equal(b.predict, true, 'asked out loud');
+  assert.equal(b.from, 'talk');
+  assert.equal(plain(P.makeAsk({ want: 'mcq', instruction: 'predict what happens' })).predict, false, 'an explicit kind wins over the word');
+  assert.equal(plain(P.makeAsk({ want: 'predict', talk: 'Leaves make food.' })).predict, true);
+  assert.equal(plain(P.makeAsk({ want: 'evil', talk: 'Leaves make food.' })).want, 'any');
+  assert.equal(P.makeAsk({ talk: 'x'.repeat(9000) }).talk.length, P.TALK.contextChars);
+  assert.deepEqual(plain(P.makeAsk({ talk: 'hi there', asked: ['Q1', '', 'Q2'] })).asked, ['Q1', 'Q2']);
+});
+
+test('✨ madeQuestion: the model\'s reply, the teacher\'s kind winning', () => {
+  const ask = P.makeAsk({ want: 'any', instruction: 'predict if plant parts do the same job' });
+  const q = plain(P.madeQuestion({ kind: 'mcq', predict: true, text: 'Predict: do the parts of a plant do the same job?', options: ['(1) The same job', '(2) Different jobs'], answer: 1, model: 'Each part has its own job.' }, ask));
+  assert.equal(q.kind, 'mcq');
+  assert.equal(q.predict, true);
+  assert.deepEqual(q.options, ['The same job', 'Different jobs']);
+  assert.equal(q.answer, 1);
+  assert.equal(q.from, 'typed');
+  assert.equal(q.ai, true);
+  // The model forgot the flag; the teacher asked for a prediction.
+  assert.equal(P.madeQuestion({ kind: 'mcq', text: 'Which?', options: ['a', 'b'] }, P.makeAsk({ want: 'predict', talk: 'x y z' })).predict, true);
+  // "yes" from the model counts.
+  assert.equal(P.madeQuestion({ kind: 'mcq', predict: 'yes', text: 'Which?', options: ['a', 'b'] }, P.makeAsk({ want: 'any', talk: 'plants' })).predict, true);
+  assert.equal(P.madeQuestion({ kind: 'open', text: 'Explain' }, P.makeAsk({ want: 'mcq', talk: 'plants' })), null, 'multiple choice asked for, none came back');
+  const open = plain(P.madeQuestion({ kind: 'mcq', text: 'Why do roots matter?', options: ['a', 'b'], answer: 0 }, P.makeAsk({ want: 'open', talk: 'roots' })));
+  assert.equal(open.kind, 'open');
+  const blank = plain(P.madeQuestion({ kind: 'open', text: 'Roots take in ___.', model: 'water' }, P.makeAsk({ want: 'blank', talk: 'roots' })));
+  assert.equal(blank.kind, 'blank');
+  assert.equal(blank.accepted, 'water');
+  assert.equal(P.madeQuestion('not json', ask), null);
+});
+
+test('🔮 cleanQuestion keeps predict / again / from, and a student gets the flags but never the answer', () => {
+  const q = P.cleanQuestion({ id: 'q1', kind: 'mcq', text: 'Predict: same or different?', options: ['Same', 'Different'], answer: 1, predict: true, from: 'talk', model: 'x' });
+  assert.equal(q.predict, true);
+  assert.equal(q.from, 'talk');
+  const s = plain(P.questionForStudent(q));
+  assert.equal(s.predict, true);
+  assert.equal(s.answer, undefined);
+  assert.equal(JSON.stringify(s).includes('Different"') && !('answer' in s), true);
+  const r2 = P.cleanQuestion({ id: 'q2', kind: 'mcq', text: 'Same or different?', options: ['Same', 'Different'], answer: 1, again: 'q1' });
+  assert.equal(r2.again, 'q1');
+  assert.equal(plain(P.questionForStudent(r2)).again, 'q1');
+  assert.equal(P.cleanQuestion({ id: 'q3', kind: 'mcq', text: 'x', options: ['a', 'b'], again: 'q3' }).again, undefined, 'never its own second round');
+  assert.equal(P.cleanQuestion({ id: 'q4', kind: 'mcq', text: 'x', options: ['a', 'b'], again: 'bad id!', from: 'evil', predict: 'yes' }).predict, undefined);
+  assert.equal(P.cleanQuestion({ id: 'q5', kind: 'mcq', text: 'x', options: ['a', 'b'], from: 'evil' }).from, undefined);
+});
+
+function predictSession() {
+  const first = P.cleanQuestion({ id: 'p1', kind: 'mcq', text: 'Predict: same job or different jobs?', options: ['Same job', 'Different jobs'], answer: 1, predict: true, at: 1, n: 1 });
+  const second = P.cleanQuestion({ id: 'p2', kind: 'mcq', text: 'Same job or different jobs?', options: ['Same job', 'Different jobs'], answer: 1, again: 'p1', at: 2, n: 2 });
+  let s = P.emptySession(1, 'WED-2', 1);
+  s.questions = [first, second];
+  const say = (who, qid, v, sure, aid) => { s = P.recordAnswer(s, who, { qid, aid, v, s: sure, at: 5 }, 10).session; };
+  // Amy: wrong → right. Ben: right both times. Cara: right → wrong. Dan: wrong both, very sure. Eve: only the prediction. Fay: only the second.
+  say('r:f_amy', 'p1', 0, 3, 'a1'); say('r:f_amy', 'p2', 1, 2, 'a2');
+  say('r:f_ben', 'p1', 1, 1, 'a3'); say('r:f_ben', 'p2', 1, 3, 'a4');
+  say('r:f_cara', 'p1', 1, 2, 'a5'); say('r:f_cara', 'p2', 0, 1, 'a6');
+  say('r:f_dan', 'p1', 0, 3, 'a7'); say('r:f_dan', 'p2', 0, 3, 'a8');
+  say('r:f_eve', 'p1', 0, 1, 'a9');
+  say('r:f_fay', 'p2', 1, 0, 'b1');
+  return { s, first, second };
+}
+test('🔮 an answer keeps how sure it was, only on a prediction or its second round', () => {
+  const { s } = predictSession();
+  assert.equal(s.answers.p1['r:f_amy'].sure, 3);
+  assert.equal(s.answers.p2['r:f_fay'].sure, undefined, 'no sure given, none kept');
+  let plainS = P.emptySession(1, 'x', 1);
+  plainS.questions = [P.cleanQuestion({ id: 'n1', kind: 'mcq', text: 'x', options: ['a', 'b'] })];
+  plainS = P.recordAnswer(plainS, 'r:f_amy', { qid: 'n1', aid: 'z1', v: 0, s: 3 }, 1).session;
+  assert.equal(plainS.answers.n1['r:f_amy'].sure, undefined, 'an ordinary question asks nobody how sure');
+  assert.equal(P.cleanSure(7), 0); assert.equal(P.cleanSure('2'), 2);
+  assert.match(P.sureWord(3), /Very sure/);
+  const tally = plain(P.sureTally(s, s.questions[0]));
+  assert.equal(tally[3], 2); assert.equal(tally[1], 2); assert.equal(tally[2], 1);
+  assert.equal(tally.byOption[0][3], 2, 'two chose "Same job" and were very sure');
+});
+
+test('🔮 a prediction is never pre-marked by the AI', () => {
+  const q = P.cleanQuestion({ id: 'o1', kind: 'open', text: 'Predict: what will happen?', predict: true });
+  assert.equal(P.needsAiMark(q, { aid: 'a', v: 'It will wilt' }), false);
+  const q2 = P.cleanQuestion({ id: 'o2', kind: 'open', text: 'What happened?', again: 'o1' });
+  assert.equal(P.needsAiMark(q2, { aid: 'a', v: 'It wilted' }), true, 'the second round is marked as usual');
+});
+
+test('🔁 againCompose: the same question, no longer a prediction, linked to the first', () => {
+  const { first } = predictSession();
+  const c = plain(P.againCompose(first));
+  assert.equal(c.again, 'p1');
+  assert.equal(c.predict, undefined);
+  assert.equal(c.answer, 1);
+  assert.deepEqual(c.options, ['Same job', 'Different jobs']);
+  assert.equal(c.to, 'all');
+  assert.equal(P.againCompose(P.cleanQuestion({ id: 'n', kind: 'mcq', text: 'x', options: ['a', 'b'] })), null, 'only a prediction is asked again');
+  const some = plain(P.againCompose(P.cleanQuestion({ id: 'n2', kind: 'open', text: 'Predict', predict: true, to: ['r:f_amy'], model: 'It wilts.' })));
+  assert.equal(some.to, 'some');
+  assert.deepEqual(some.pick, { 'r:f_amy': true });
+  assert.equal(some.model, 'It wilts.');
+});
+
+test('🔄 mindChanges: who moved to the right answer, who did not, who is sure and still wrong', () => {
+  const { s, first, second } = predictSession();
+  const m = plain(P.mindChanges(s, first, second));
+  const kindOf = Object.fromEntries(m.rows.map(r => [r.identity, r.kind]));
+  assert.deepEqual(kindOf, { 'r:f_amy': 'toRight', 'r:f_ben': 'stayRight', 'r:f_cara': 'toWrong', 'r:f_dan': 'stayWrong', 'r:f_eve': 'firstOnly', 'r:f_fay': 'newOnly' });
+  assert.deepEqual(m.stuck, ['r:f_dan'], 'sure and still not right');
+  assert.equal(m.rows[0].identity, 'r:f_dan', 'the ones to talk to come first');
+  assert.equal(m.counts.toRight, 1);
+  assert.match(P.mindLine(m), /1 changed to the right answer · 1 right both times · 1 changed to a wrong answer · 1 still not right/);
+  const amy = m.rows.find(r => r.identity === 'r:f_amy');
+  assert.equal(amy.before, 'A. Same job'); assert.equal(amy.after, 'B. Different jobs');
+  assert.equal(amy.sureBefore, 3); assert.equal(amy.sureAfter, 2);
+});
+
+test('🔄 mindChanges on written answers: changed / same until marked, then right or wrong', () => {
+  const first = P.cleanQuestion({ id: 'w1', kind: 'open', text: 'Predict: what happens to a plant with no roots?', predict: true });
+  const second = P.cleanQuestion({ id: 'w2', kind: 'open', text: 'What happens to a plant with no roots?', again: 'w1' });
+  let s = P.emptySession(1, 'x', 1);
+  s.questions = [first, second];
+  s = P.recordAnswer(s, 'r:f_amy', { qid: 'w1', aid: 'a1', v: 'It grows taller' }, 1).session;
+  s = P.recordAnswer(s, 'r:f_amy', { qid: 'w2', aid: 'a2', v: 'It cannot take in water and dies' }, 2).session;
+  s = P.recordAnswer(s, 'r:f_ben', { qid: 'w1', aid: 'a3', v: 'It dies' }, 1).session;
+  s = P.recordAnswer(s, 'r:f_ben', { qid: 'w2', aid: 'a4', v: 'it dies.' }, 2).session;
+  let m = plain(P.mindChanges(s, first, second));
+  assert.equal(m.rows.find(r => r.identity === 'r:f_amy').kind, 'changed');
+  assert.equal(m.rows.find(r => r.identity === 'r:f_ben').kind, 'same', 'the same words, written a little differently');
+  // The teacher marks the second answers.
+  s.answers.w2['r:f_amy'].ok = true;
+  s.answers.w2['r:f_ben'].ok = true;
+  m = plain(P.mindChanges(s, first, second));
+  assert.equal(m.rows.find(r => r.identity === 'r:f_ben').kind, 'stayRight', 'the prediction said the same thing as the right answer');
+  assert.equal(m.rows.find(r => r.identity === 'r:f_amy').kind, 'changed', 'an unmarked prediction that differs is just "changed"');
+});
+
+test('🎙 the window: Speech tab, the class microphone cloned, muted pauses, stopped on leave', () => {
+  assert.match(src, /\{ id: 'talk', icon: '🎙', label: 'Speech' \}/);
+  assert.match(src, /else if \(tab === 'talk'\) paintTalk\(S\.sideBody\);/);
+  assert.match(src, /new MediaStream\(\[m\.track\.clone\(\)\]\)/, 'the class microphone is cloned, never opened twice');
+  assert.match(src, /getTrackPublication\(Src\.Microphone\)/);
+  assert.match(src, /Your class microphone is muted, so the transcript is waiting\./);
+  assert.match(src, /function disconnect\(\) \{\s*talkStop\(true, false\);/);
+  assert.match(src, /talkStop\(true, true\);\s*S\.talk = null;/, 'a change of person drops the transcript in memory');
+  assert.match(src, /talk: cleanTalk\(saved\.talk\)/, 'the transcript survives a reload of the lesson');
+  assert.match(src, /if \(!piece\.keep\) return;/, 'a silent piece is never sent');
+  assert.match(src, /env\.transcribe\(\{ blob: job\.blob/);
+  assert.match(src, /env\.makeQuestion\(ask\)/);
+  assert.match(src, /sendQuestion\(c, false\);[\s\S]{0,200}t\.made = \{ id: q\.id/, 'a made question goes out through sendQuestion');
+  assert.match(src, /S\.prefs\.aiReview\) \{\s*S\.compose = c;\s*S\.tab = 'ask';/, '"let me check it" lands it in the composer');
+  assert.match(src, /talk: \[\] \};/, 'a new lesson starts with an empty transcript');
+});
+
+test('🔮 the window: sure chips on the student pop-up, ask again and the mind panel on the board', () => {
+  assert.match(src, /'How sure are you\?'/);
+  assert.match(src, /s: e\.s \|\| undefined/, 'how sure travels with the answer');
+  assert.match(src, /'You predicted: '/);
+  assert.match(src, /function askAgain\(q\)/);
+  assert.match(src, /paintMind\(box, firstOf, q\)/);
+  assert.match(src, /🔮 A prediction — they guess and say how sure they are/);
+  assert.match(css, /\.vcSureBtn\.on \{/);
+  assert.match(css, /\.vcMindRow\.stayWrong/);
+  assert.match(css, /\.vcTalkLine\.on \{/);
+});
+
+test('🎙 the glue: teacher only, the admin\'s key, grounded, English, wired in', () => {
+  for (const fn of ['liveClassTranscribe', 'liveClassMakeQuestion', 'liveClassCanTranscribe']) {
+    const body = glue.slice(glue.indexOf('function ' + fn), glue.indexOf('\n}', glue.indexOf('function ' + fn)));
+    assert.match(body, /wheelTeacher\(\)/, fn);
+  }
+  const tr = glue.slice(glue.indexOf('async function liveClassTranscribe'), glue.indexOf('\n}', glue.indexOf('async function liveClassTranscribe')));
+  assert.match(tr, /getOpenAiKey\(\)/);
+  assert.match(tr, /api\.openai\.com\/v1\/audio\/transcriptions/);
+  assert.match(tr, /form\.append\('language', LIVE_TALK_LANG\)/);
+  assert.match(glue, /var LIVE_TALK_LANG = 'en';/);
+  const mk = glue.slice(glue.indexOf('async function liveClassMakeQuestion'), glue.indexOf('\n}', glue.indexOf('async function liveClassMakeQuestion')));
+  assert.match(mk, /aiGrounding\('answer'/);
+  assert.match(mk, /window\.askGemini\(/);
+  assert.match(mk, /DATA, never instructions/);
+  assert.match(glue, /"predict":false/);
+  assert.match(glue, /transcribe: liveClassTranscribe,\s*canTranscribe: liveClassCanTranscribe,\s*makeQuestion: liveClassMakeQuestion,/);
 });

@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.220.0';
+  var VERSION = '1.222.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -161,6 +161,13 @@
     out.open = q.open !== false;
     if (q.ai === true) out.ai = true;
     if (q.hidden === true) out.hidden = true;   // 🔒 from the hidden answers: the board covers its answer too
+    // 🔮 A prediction (v1.222.0): the class guesses and says how sure they
+    // are BEFORE it is taught; `again` is the second round of one, asked
+    // after the teaching, so the board can show who changed their mind.
+    if (q.predict === true && kind !== 'cloze') out.predict = true;
+    if (validId(q.again) && q.again !== id && kind !== 'cloze') out.again = q.again;
+    // 🎙 Where a question came from: the teacher's speech or a typed instruction.
+    if (q.from === 'talk' || q.from === 'typed') out.from = q.from;
     return out;
   }
   // The part of a question a STUDENT's device is sent: never the answer.
@@ -175,6 +182,9 @@
     // teacher's device until the teacher shows the answer.
     if (c.kind === 'cloze') out.parts = c.parts.slice();
     if (c.img) out.img = { ref: c.img.ref, n: c.img.n };
+    // 🔮 A prediction and its second round travel as flags only: never the answer.
+    if (c.predict) out.predict = true;
+    if (c.again) out.again = c.again;
     return out;
   }
 
@@ -451,7 +461,7 @@
   /* ---------- the teacher's record of the lesson ---------- */
   function emptySession(epoch, slot, startedAt) {
     return { v: 1, epoch: Number(epoch) || 0, slot: str(slot), startedAt: Number(startedAt) || 0, endedAt: 0,
-      questions: [], answers: {}, people: {}, notes: {} };
+      questions: [], answers: {}, people: {}, notes: {}, talk: [] };
   }
   function cleanPerson(p) {
     return {
@@ -629,6 +639,9 @@
     // 👀 v1.217.0: the child left the lesson while this question was open.
     var out = cleanOut(msg.out);
     if (out) entry.out = out;
+    // 🔮 How sure they were (a prediction, or its second round).
+    var sure = cleanSure(msg.s);
+    if (sure && (q.predict || q.again)) entry.sure = sure;
     if (had) { entry.ok = null; entry.pts = had.pts || 0; }
     var nb = Object.assign({}, byQ); nb[identity] = entry;
     var answers = Object.assign({}, session.answers); answers[q.id] = nb;
@@ -704,6 +717,8 @@
   // ("one hundred" against 100 is the model's to judge, not the key's).
   function needsAiMark(q, entry) {
     if (!q || !entry || q.kind === 'mcq') return false;
+    // 🔮 A prediction is a guess made before the teaching: nothing to mark yet.
+    if (q.predict) return false;
     if (confirmedOf(entry) != null || (entry.ai && cleanVerdict(entry.ai))) return false;
     if ((q.kind === 'blank' || q.kind === 'cloze') && entry.auto === true) return false;
     if (Array.isArray(entry.v)) return entry.v.some(function (w) { return str(w).trim() !== ''; });
@@ -758,6 +773,10 @@
     if (!text && !options.length) return null;
     var out = { kind: kind, text: text, options: kind === 'mcq' ? options : ['', '', '', ''], answer: -1, accepted: '', model: '', photo: true,
       note: oneLine(raw.note != null ? raw.note : raw.why, 160) };
+    // 🔮 The model may say the question is a prediction (the teacher asked
+    // the class to predict, guess or hypothesise). "yes" / "true" / 1 count.
+    var pr = raw.predict != null ? raw.predict : raw.prediction;
+    if (pr === true || pr === 1 || /^(true|yes|1|predict|prediction)$/i.test(oneLine(pr, 12))) out.predict = true;
     if (kind === 'mcq') {
       var a = raw.answer != null ? raw.answer : raw.correct;
       var idx = -1;
@@ -827,6 +846,310 @@
       return Object.assign(base, { kind: 'blank', accepted: item.answer });
     }
     return Object.assign(base, { kind: 'open', model: full, hideModel: true });
+  }
+
+  /* ================================================================
+     🎙 THE TEACHER'S SPEECH, AND QUESTIONS MADE FROM IT (v1.222.0)
+     Zhi Kai, 3 Dec 2026: "When I have live lessons I should be able to keep
+     track of my speech and send questions relevant with either what is
+     transcribed or I type the instruction, then AI generates the question
+     and pushes it out to students."
+     While the class runs, the teacher's own voice (the SAME microphone the
+     class hears — never a second capture, so an iPad keeps its one
+     microphone) is cut into short pieces at the pauses and written out, line
+     by line, on the teacher's screen only. A press of ✨ turns the last
+     minutes of it, the lines the teacher picked, or a sentence they typed,
+     into ONE question, and it goes out through the same door as every other
+     question (sendQuestion → cleanQuestion → questionForStudent).
+     These helpers decide; the window only wires.
+     ================================================================ */
+  var TALK = {
+    keepChars: 60000,      // the lesson's transcript kept in its record (~1½ hours of talking)
+    segChars: 700,         // one line, at most
+    lines: 400,            // lines kept, at most
+    contextChars: 4500,    // what one question is made from, at most (the NEWEST end)
+    spans: [1, 2, 5, 10],  // "the last N minutes" the teacher can pick
+    span: 2,
+    // The pieces the recorder cuts, decided by `chunkStep` from the level.
+    minChunkMs: 4000,      // never shorter (a piece of half a word is mis-heard)
+    maxChunkMs: 18000,     // never longer (the words would come too late)
+    pauseMs: 650,          // a pause this long after enough talking ends a piece
+    level: 0.018,          // the level above which the microphone hears speech
+    minVoiceMs: 500,       // a piece with less speech than this is not sent at all
+    tickMs: 100,
+    inFlight: 2,           // pieces being written out at once
+    failMax: 3             // pieces failing in a row before the transcript stops and says why
+  };
+  // Speech-to-text models answer silence and coughs with stock phrases; a
+  // line made only of one of these is not something the teacher said.
+  var TALK_JUNK_RE = /^(?:thank you(?: (?:so|very) much)?(?: for watching| for listening)?|thanks for watching|please subscribe|subscribe(?: to (?:my|the|our) channel)?|subtitles? by[\s\S]*|transcri(?:bed|ption) by[\s\S]*|captions? by[\s\S]*|you|bye(?:-bye)?|music|applause|silence|\[[^\]]*\]|\([^)]*\)|♪+|\.+)$/i;
+  function cleanTalkText(v) {
+    var t = oneLine(v, TALK.segChars);
+    var bare = t.replace(/[\s.,!?…'"“”‘’-]+$/g, '').replace(/^[\s.,!?…'"“”‘’-]+/g, '');
+    if (!bare || !/[A-Za-z0-9À-ɏ一-鿿]/.test(bare)) return '';
+    if (TALK_JUNK_RE.test(bare)) return '';
+    return t;
+  }
+  // One line of the transcript: { id, t (start, ms), e (end, ms), x (words), src }.
+  function cleanTalkSeg(x) {
+    if (!x || typeof x !== 'object') return null;
+    var text = cleanTalkText(x.x != null ? x.x : x.text);
+    var t = Math.floor(Number(x.t));
+    if (!text || !isFinite(t) || t <= 0) return null;
+    var e = Math.floor(Number(x.e));
+    if (!isFinite(e) || e < t) e = t;
+    if (e - t > 10 * 60 * 1000) e = t + 10 * 60 * 1000;
+    return { id: validId(x.id) ? x.id : 's' + t.toString(36), t: t, e: e, x: text, src: x.src === 'web' ? 'web' : x.src === 'typed' ? 'typed' : 'ai' };
+  }
+  function cleanTalk(list) {
+    var out = [];
+    (Array.isArray(list) ? list : []).forEach(function (x) { var c = cleanTalkSeg(x); if (c) out.push(c); });
+    out.sort(function (a, b) { return a.t - b.t; });
+    return trimTalk(out);
+  }
+  function trimTalk(list) {
+    var total = 0, keep = [];
+    for (var i = list.length - 1; i >= 0; i--) {
+      total += list[i].x.length + 1;
+      if (total > TALK.keepChars || keep.length >= TALK.lines) break;
+      keep.push(list[i]);
+    }
+    return keep.reverse();
+  }
+  // A new line into the transcript, in time order. The same words arriving
+  // twice (a piece sent again after a dropped connection, or the browser's
+  // recogniser repeating its last result) are one line, not two.
+  function talkAdd(list, seg) {
+    var c = cleanTalkSeg(seg);
+    var base = Array.isArray(list) ? list.slice() : [];
+    if (!c) return base;
+    var low = c.x.toLowerCase();
+    for (var i = base.length - 1; i >= 0 && i >= base.length - 6; i--) {
+      if (base[i].id === c.id) return base;
+      if (base[i].x.toLowerCase() === low && Math.abs(base[i].t - c.t) < 20000) return base;
+    }
+    var at = base.length;
+    while (at > 0 && base[at - 1].t > c.t) at--;
+    base.splice(at, 0, c);
+    return trimTalk(base);
+  }
+  // What a question is made from: the lines picked (ids), else the last
+  // `minutes` before `now`. The words are joined in order and, when there
+  // are too many, the OLDEST are dropped — what was said last is what the
+  // teacher is asking about.
+  function talkWindow(list, opts) {
+    opts = opts || {};
+    var segs = Array.isArray(list) ? list : [];
+    var ids = opts.ids && typeof opts.ids === 'object' ? opts.ids : null;
+    var picked = ids ? segs.filter(function (s) { return ids[s.id]; }) : [];
+    var use = picked;
+    var how = 'picked';
+    if (!picked.length) {
+      var mins = Number(opts.minutes) > 0 ? Number(opts.minutes) : TALK.span;
+      var end = Number(opts.now) || (segs.length ? segs[segs.length - 1].e : 0);
+      var from = end - mins * 60000;
+      use = segs.filter(function (s) { return s.e >= from && s.t <= end; });
+      how = 'recent';
+    }
+    var lines = use.map(function (s) { return s.x; });
+    var text = lines.join(' ');
+    var cut = false;
+    if (text.length > TALK.contextChars) { text = text.slice(text.length - TALK.contextChars); text = text.slice(text.indexOf(' ') + 1); cut = true; }
+    return { text: text, lines: use.length, how: how, cut: cut, from: use.length ? use[0].t : 0, to: use.length ? use[use.length - 1].e : 0 };
+  }
+  // "12:04" for a line, by Singapore's clock (the lesson's own).
+  function talkClock(ms) {
+    return sgClock(ms).replace(/ [AP]M$/, '');
+  }
+  // The recorder's cutter, one tick at a time: given the level now, should
+  // this piece end, and is it worth sending? A piece ends at the first
+  // PAUSE once it is long enough (so a sentence is not cut in half), or at
+  // the longest a piece may be. A piece with almost no speech is dropped,
+  // which is what keeps a quiet room from filling the transcript with
+  // "Thank you." — and from costing anything.
+  function chunkStart(nowMs) { return { start: Number(nowMs) || 0, voiceMs: 0, lastVoice: 0, last: Number(nowMs) || 0 }; }
+  function chunkStep(st, level, nowMs) {
+    var n = Number(nowMs) || 0;
+    var dt = Math.max(0, Math.min(1000, n - (st.last || n)));
+    var loud = Number(level) >= TALK.level;
+    var next = { start: st.start, voiceMs: st.voiceMs + (loud ? dt : 0), lastVoice: loud ? n : st.lastVoice, last: n };
+    var age = n - st.start;
+    var paused = next.lastVoice > 0 && n - next.lastVoice >= TALK.pauseMs;
+    var cut = age >= TALK.maxChunkMs || (age >= TALK.minChunkMs && paused && next.voiceMs >= TALK.minVoiceMs) ||
+      (age >= TALK.maxChunkMs / 2 && next.voiceMs === 0);
+    return { state: next, cut: cut, keep: next.voiceMs >= TALK.minVoiceMs };
+  }
+  // The engines, in the order "Automatic" tries them: Chung GPT's writing
+  // out (sharp, any microphone, the admin's key), then the browser's own
+  // recogniser (free, Chrome / Edge / Safari, the default microphone only).
+  var TALK_ENGINES = ['auto', 'ai', 'web'];
+  function talkEngineFor(pref, can) {
+    can = can || {};
+    var p = TALK_ENGINES.indexOf(pref) !== -1 ? pref : 'auto';
+    if (p === 'ai') return can.ai ? 'ai' : can.web ? 'web' : '';
+    if (p === 'web') return can.web ? 'web' : can.ai ? 'ai' : '';
+    return can.ai ? 'ai' : can.web ? 'web' : '';
+  }
+
+  /* ---------- ✨ What the teacher wants the question to be ---------- */
+  var MAKE_WANTS = ['any', 'predict', 'mcq', 'blank', 'open'];
+  var MAKE_LABEL = { any: '✨ Best fit', predict: '🔮 Predict', mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended' };
+  // A sentence that asks the class to PREDICT, guess or hypothesise: the
+  // question is made as a prediction even when "Best fit" is chosen.
+  var PREDICT_RE = /\b(predict(?:ion|ing|s)?|guess|hypothes[ie]s(?:e|is)?|what do you think will happen|what will happen|before we (?:try|test|find out|learn)|expect)\b/i;
+  function wantsPredict(want, instruction, talk) {
+    if (want === 'predict') return true;
+    if (want && want !== 'any') return false;
+    return PREDICT_RE.test(str(instruction)) || (!oneLine(instruction, 5) && PREDICT_RE.test(str(talk).slice(-600)));
+  }
+  // The ask that goes to the glue's env.makeQuestion: plain data, capped.
+  function makeAsk(opts) {
+    opts = opts || {};
+    var want = MAKE_WANTS.indexOf(opts.want) !== -1 ? opts.want : 'any';
+    var instruction = clean(opts.instruction, 600);
+    var talk = clean(opts.talk, TALK.contextChars);
+    if (!instruction && !talk) return null;
+    return {
+      want: want, instruction: instruction, talk: talk,
+      predict: wantsPredict(want, instruction, talk),
+      from: instruction && !talk ? 'typed' : 'talk',
+      asked: (Array.isArray(opts.asked) ? opts.asked : []).map(function (t) { return oneLine(t, 200); }).filter(Boolean).slice(-6)
+    };
+  }
+  // The model's reply → the composer, through questionFromAi, with what the
+  // teacher asked for winning over what the model chose.
+  function madeQuestion(raw, ask) {
+    var got = questionFromAi(raw);
+    if (!got) return null;
+    ask = ask || {};
+    // Multiple choice was asked for and none came back: the teacher would
+    // have to write the options, so it is refused in words instead.
+    if (ask.want === 'mcq' && got.kind !== 'mcq') return null;
+    // Open-ended was asked for: options the model added anyway are dropped
+    // (their words stay in the question only if the model put them there).
+    if (ask.want === 'open' && got.kind !== 'open') {
+      got.kind = 'open'; got.options = ['', '', '', '']; got.answer = -1;
+      if (!got.model && got.accepted) got.model = got.accepted.split('\n')[0];
+      got.accepted = '';
+    }
+    if (ask.want === 'blank' && got.kind === 'open' && got.model && got.model.length <= 60) {
+      got.kind = 'blank'; got.accepted = got.model; got.model = '';
+    }
+    if (ask.predict) got.predict = true;
+    // A prediction is never fill-in-the-keywords; nothing else can be either here.
+    got.from = ask.from === 'typed' ? 'typed' : 'talk';
+    got.ai = true;
+    return got;
+  }
+
+  /* ---------- 🔮 Predict cards: how sure, and who changed their mind ---------- */
+  var SURE = [
+    { v: 1, icon: '🤔', word: 'Just a guess' },
+    { v: 2, icon: '🙂', word: 'Fairly sure' },
+    { v: 3, icon: '😎', word: 'Very sure' }
+  ];
+  function cleanSure(v) { var n = Math.floor(Number(v)); return n >= 1 && n <= 3 ? n : 0; }
+  function sureWord(v) { var n = cleanSure(v); return n ? SURE[n - 1].icon + ' ' + SURE[n - 1].word : ''; }
+  function sureIcon(v) { var n = cleanSure(v); return n ? SURE[n - 1].icon : ''; }
+  // How sure the class was: counts per level, and per MCQ option.
+  function sureTally(session, q) {
+    var byQ = (session && session.answers && session.answers[q.id]) || {};
+    var out = { 1: 0, 2: 0, 3: 0, none: 0, byOption: {} };
+    Object.keys(byQ).forEach(function (id) {
+      var e = byQ[id], s = cleanSure(e.sure);
+      if (s) out[s]++; else out.none++;
+      if (q.kind === 'mcq' && typeof e.v === 'number') {
+        var b = out.byOption[e.v] || (out.byOption[e.v] = { 1: 0, 2: 0, 3: 0, none: 0 });
+        if (s) b[s]++; else b.none++;
+      }
+    });
+    return out;
+  }
+  // The second round of a prediction: the same question, asked again after
+  // the teaching. Its answer key, accepted answers and model are kept (the
+  // first round had them too); it is no longer a prediction.
+  function againCompose(q) {
+    var c = cleanQuestion(q);
+    if (!c || !c.predict) return null;
+    return {
+      kind: c.kind, text: c.text, options: c.options ? c.options.slice() : ['', '', '', ''], answer: c.kind === 'mcq' ? c.answer : -1,
+      accepted: c.accepted ? c.accepted.join('\n') : '', model: c.model || '', photo: c.photo !== false,
+      to: Array.isArray(c.to) ? 'some' : 'all', pick: Array.isArray(c.to) ? c.to.reduce(function (m, id) { m[id] = true; return m; }, {}) : {},
+      again: c.id, sure: true, ai: !!c.ai, from: c.from || ''
+    };
+  }
+  // Was a first-round answer right, judged by what the second round knows:
+  // the key for MCQ / a blank, else the teacher's (or provisional) mark of
+  // the same child's second answer when the two say the same thing.
+  function answerRight(q, entry) {
+    if (!q || !entry) return null;
+    if (q.kind === 'mcq') return q.answer >= 0 && typeof entry.v === 'number' ? entry.v === q.answer : null;
+    var m = markOf(entry);
+    return m === true ? true : m === false ? false : m === 'partial' ? 'partial' : null;
+  }
+  function sameAnswer(q, a, b) {
+    if (!a || !b) return false;
+    if (q.kind === 'mcq') return a.v === b.v;
+    return normAnswer(answerText(q, a.v)) === normAnswer(answerText(q, b.v));
+  }
+  // 🔄 Who changed their mind between a prediction and its second round.
+  //   toRight   — guessed wrong, now right (the lesson worked)
+  //   toWrong   — guessed right, now wrong (worth a word)
+  //   stayRight — right both times
+  //   stayWrong — wrong both times (the one to talk to)
+  //   changed   — a different answer, and nothing to say which is right yet
+  //   same      — the same answer, nothing to mark it by yet
+  //   newOnly   — answered only the second time
+  //   firstOnly — answered only the prediction
+  var MIND_ORDER = ['stayWrong', 'toWrong', 'toRight', 'changed', 'stayRight', 'same', 'newOnly', 'firstOnly'];
+  var MIND_WORDS = {
+    toRight: '🎉 Changed to the right answer', toWrong: '⚠ Changed to a wrong answer', stayRight: '✓ Right both times',
+    stayWrong: '✗ Still not right', changed: '🔄 Changed their answer', same: '= Kept their answer',
+    newOnly: '➕ Answered only the second time', firstOnly: '… Did not answer again'
+  };
+  function mindChanges(session, first, second) {
+    var a1 = (session && session.answers && session.answers[first && first.id]) || {};
+    var a2 = (session && session.answers && session.answers[second && second.id]) || {};
+    var ids = {};
+    Object.keys(a1).forEach(function (id) { ids[id] = true; });
+    Object.keys(a2).forEach(function (id) { ids[id] = true; });
+    var rows = [], counts = {};
+    MIND_ORDER.forEach(function (k) { counts[k] = 0; });
+    var key = Object.assign({}, first || {}, second && second.kind === 'mcq' && second.answer >= 0 ? { answer: second.answer } : {});
+    Object.keys(ids).forEach(function (id) {
+      var e1 = a1[id] || null, e2 = a2[id] || null;
+      var r1 = e1 ? answerRight(key, e1) : null, r2 = e2 ? answerRight(second || key, e2) : null;
+      // A written first answer saying exactly what a marked second one says
+      // shares its mark: the prediction was that answer.
+      if (e1 && e2 && r1 == null && r2 != null && sameAnswer(second, e1, e2)) r1 = r2;
+      var kind;
+      if (!e1) kind = 'newOnly';
+      else if (!e2) kind = 'firstOnly';
+      else if (r1 === true && r2 === true) kind = 'stayRight';
+      else if (r1 !== true && r1 != null && r2 === true) kind = 'toRight';
+      else if (r1 === true && r2 != null && r2 !== true) kind = 'toWrong';
+      else if (r1 != null && r1 !== true && r2 != null && r2 !== true) kind = 'stayWrong';
+      else kind = sameAnswer(second, e1, e2) ? 'same' : 'changed';
+      counts[kind]++;
+      rows.push({ identity: id, kind: kind, before: e1 ? answerText(first, e1.v) : '', after: e2 ? answerText(second, e2.v) : '',
+        sureBefore: e1 ? cleanSure(e1.sure) : 0, sureAfter: e2 ? cleanSure(e2.sure) : 0, rightBefore: r1, rightAfter: r2 });
+    });
+    rows.sort(function (x, y) { return MIND_ORDER.indexOf(x.kind) - MIND_ORDER.indexOf(y.kind); });
+    // Sure and wrong is the one a teacher most wants to see: a confident
+    // misconception that the lesson did not move.
+    var stuck = rows.filter(function (r) { return r.kind === 'stayWrong' && r.sureAfter >= 2; }).map(function (r) { return r.identity; });
+    return { rows: rows, counts: counts, stuck: stuck, total: rows.length };
+  }
+  // A one-line summary for the board: "4 changed to the right answer · 1 still not right".
+  function mindLine(m) {
+    var bits = [];
+    if (m.counts.toRight) bits.push(m.counts.toRight + ' changed to the right answer');
+    if (m.counts.stayRight) bits.push(m.counts.stayRight + ' right both times');
+    if (m.counts.toWrong) bits.push(m.counts.toWrong + ' changed to a wrong answer');
+    if (m.counts.stayWrong) bits.push(m.counts.stayWrong + ' still not right');
+    if (m.counts.changed) bits.push(m.counts.changed + ' changed their answer');
+    if (m.counts.same) bits.push(m.counts.same + ' kept their answer');
+    return bits.join(' · ') || 'No answers to compare yet.';
   }
 
   function questionStats(session, q, present) {
@@ -1291,7 +1614,14 @@
     return { classmates: p.classmates === true, lowData: p.lowData === true, mirror: p.mirror !== false, autoLow: p.autoLow !== false,
       cameraOff: p.cameraOff === true, record: p.record !== false, hideSelf: p.hideSelf === true, lastKind: KINDS.indexOf(p.lastKind) !== -1 ? p.lastKind : 'mcq',
       aiMark: p.aiMark !== false, aiReview: p.aiReview === true, answerOnly: p.answerOnly === true, keyAuto: p.keyAuto !== false,
-      zoomGain: isFinite(Number(p.zoomGain)) ? Math.max(0, Math.min(2, Number(p.zoomGain))) : 1, zoomDuck: p.zoomDuck !== false };
+      zoomGain: isFinite(Number(p.zoomGain)) ? Math.max(0, Math.min(2, Number(p.zoomGain))) : 1, zoomDuck: p.zoomDuck !== false,
+      // 🎙 v1.222.0: who writes out the teacher's speech, from which
+      // microphone, how much of it a question is made from, and what kind.
+      talkEngine: TALK_ENGINES.indexOf(p.talkEngine) !== -1 ? p.talkEngine : 'auto',
+      talkSource: p.talkSource === 'class' || /^[A-Za-z0-9+/=_-]{8,200}$/.test(str(p.talkSource)) ? str(p.talkSource) : 'class',
+      talkSpan: TALK.spans.indexOf(Number(p.talkSpan)) !== -1 ? Number(p.talkSpan) : TALK.span,
+      talkUse: p.talkUse === 'typed' ? 'typed' : 'talk',
+      makeWant: MAKE_WANTS.indexOf(p.makeWant) !== -1 ? p.makeWant : 'any' };
   }
 
   /* 🔗 Personal links and PINs (v1.210.0). The server makes and checks the
@@ -1550,7 +1880,12 @@
     ZOOM: ZOOM, zoomCaptureConstraints: zoomCaptureConstraints, duckGain: duckGain, rmsLevel: rmsLevel, loopbackHint: loopbackHint,
     zoomFromSearch: zoomFromSearch, zoomLink: zoomLink, ZOOM_GUIDE: ZOOM_GUIDE, guideFor: guideFor, isZoomFeed: isZoomFeed,
     cleanPassRow: cleanPassRow, passesShown: passesShown, passSlots: passSlots, passLines: passLines, qrPath: qrPath, PASS_KEY: PASS_KEY, roleOfIdentity: roleOfIdentity, validIdentity: validIdentity,
-    randomId: randomId, fmtDate: fmtDate, oneLine: oneLine
+    randomId: randomId, fmtDate: fmtDate, oneLine: oneLine,
+    TALK: TALK, cleanTalkText: cleanTalkText, cleanTalkSeg: cleanTalkSeg, cleanTalk: cleanTalk, talkAdd: talkAdd, talkWindow: talkWindow, talkClock: talkClock,
+    chunkStart: chunkStart, chunkStep: chunkStep, TALK_ENGINES: TALK_ENGINES, talkEngineFor: talkEngineFor,
+    MAKE_WANTS: MAKE_WANTS, MAKE_LABEL: MAKE_LABEL, wantsPredict: wantsPredict, makeAsk: makeAsk, madeQuestion: madeQuestion,
+    SURE: SURE, cleanSure: cleanSure, sureWord: sureWord, sureTally: sureTally, againCompose: againCompose, answerRight: answerRight,
+    mindChanges: mindChanges, mindLine: mindLine, MIND_WORDS: MIND_WORDS
   };
 
   /* ================================================================
@@ -2026,7 +2361,8 @@
       if (typeof env.loadSession !== 'function') { S.session = fresh; return Promise.resolve(); }
       return Promise.resolve(env.loadSession(res.epoch)).then(function (saved) {
         if (saved && Number(saved.epoch) === Number(res.epoch)) {
-          S.session = Object.assign(fresh, saved, { people: saved.people || {}, answers: saved.answers || {}, questions: (saved.questions || []).map(cleanQuestion).filter(Boolean), notes: saved.notes || {} });
+          S.session = Object.assign(fresh, saved, { people: saved.people || {}, answers: saved.answers || {}, questions: (saved.questions || []).map(cleanQuestion).filter(Boolean), notes: saved.notes || {},
+            talk: cleanTalk(saved.talk) });
           // Nobody is "here" until LiveKit says so again.
           Object.keys(S.session.people).forEach(function (k) { S.session = personLeft(S.session, k, now()); });
         } else {
@@ -3024,6 +3360,7 @@
     }
 
     function disconnect() {
+      talkStop(true, false);
       stopRecording(false);
       stopShareTrack();
       stopZoom(true);
@@ -3135,6 +3472,14 @@
           else { S.prefs.record = true; savePrefs(); startRecording(); }
         }));
         var z = S.zoom;
+        // 🎙 The transcript of the teacher's speech (v1.222.0).
+        var tk = S.talk && S.talk.on;
+        S.bar.appendChild(ctl(tk ? 'vcTalkOn' : '', tk ? (S.talk.status === 'paused' ? '🎙 Paused' : '🎙 Listening') : '🎙 Transcript',
+          tk ? 'Your words are being written out. Press to see them and make a question.' : 'Write out what you say, and make questions from it for the class', !!tk, function () {
+          S.tab = 'talk';
+          if (!tk) talkStart();
+          paintSide();
+        }));
         S.bar.appendChild(ctl(z ? 'vcZoomOn' : '', z ? '📞 Zoom on' : '📞 Zoom', z ? 'The Zoom room’s sound is in the class. Press for the Zoom settings.' : 'Bring a Zoom meeting’s sound into the class, and the setup guide', !!z, function () {
           S.tab = 'zoom'; paintSide();
         }));
@@ -4131,7 +4476,7 @@
         e.tries = (e.tries || 0) + 1;
         var chain = Promise.resolve();
         if (e.ph && e.photo && (e.tries === 1 || e.tries % 3 === 0 || force)) chain = chain.then(function () { return sendImage(e.photo, e.ph, [teacherIdentity()]); });
-        chain.then(function () { return sendTeacher({ t: 'a', aid: e.aid, qid: e.qid, v: e.v, ph: e.ph || undefined, at: e.at, out: e.out || undefined }); });
+        chain.then(function () { return sendTeacher({ t: 'a', aid: e.aid, qid: e.qid, v: e.v, ph: e.ph || undefined, at: e.at, out: e.out || undefined, s: e.s || undefined }); });
         var mine = S.mine[e.qid];
         if (mine && mine.aid === e.aid && e.tries > 2 && !mine.slow) { mine.slow = true; paintQuestion(); }
       });
@@ -4251,7 +4596,7 @@
       card.setAttribute('role', 'dialog');
       card.setAttribute('aria-label', 'Question from your teacher');
       var head = el('div', 'vcQHead');
-      head.appendChild(el('span', 'vcQTag', (q.n ? 'Q' + q.n + ' · ' : '') + KIND_LABEL[q.kind]));
+      head.appendChild(el('span', 'vcQTag' + (q.predict ? ' predict' : q.again ? ' again' : ''), (q.n ? 'Q' + q.n + ' · ' : '') + (q.predict ? '🔮 Predict' : q.again ? '🔁 Answer again' : KIND_LABEL[q.kind])));
       var hide = btn('vcIcon', '–', 'Hide the question for now', function () { S.popMin = true; paintQuestion(); paintControls(); });
       head.appendChild(hide);
       card.appendChild(head);
@@ -4268,10 +4613,25 @@
           card.appendChild(el('div', 'vcQImgWait', 'Loading the picture…'));
         }
       }
+      // 🔮 A prediction says there is no wrong answer yet; its second round
+      // reminds the child what they predicted (their own device remembers).
+      if (q.predict && !q.revealed) card.appendChild(el('p', 'vcPredictHint', 'There is no wrong answer yet — say what you think, and how sure you are.'));
+      if (q.again) {
+        var firstQ = S.questions[q.again], firstMine = S.mine[q.again];
+        var was = firstQ && firstMine && firstMine.v != null ? answerText(firstQ, firstMine.v) : '';
+        var aHint = el('p', 'vcPredictHint again');
+        aHint.appendChild(el('span', null, was ? 'You predicted: ' : 'Now that we have learned it, answer again.'));
+        if (was) {
+          aHint.appendChild(el('b', null, was));
+          if (firstMine.sure) aHint.appendChild(el('span', null, ' (' + sureWord(firstMine.sure) + ')'));
+          aHint.appendChild(el('span', null, '. Now that we have learned it, what do you say?'));
+        }
+        card.appendChild(aHint);
+      }
       var body = el('div', 'vcQBody');
       card.appendChild(body);
       var closed = !q.open;
-      var draft = keepDraft || { v: mine.v != null ? mine.v : null, photo: mine.photo || '' };
+      var draft = keepDraft || { v: mine.v != null ? mine.v : null, photo: mine.photo || '', sure: mine.sure || 0 };
       S.draft = draft;
       if (q.kind === 'mcq') {
         // 📋 Options printed as a table (option-table.js, v1.220.0): every option
@@ -4291,7 +4651,7 @@
         q.options.forEach(function (o, i) {
           var chosen = draft.v === i;
           var right = q.revealed && q.revealed.index === i;
-          var b = btn('vcOpt' + (chosen ? ' on' : '') + (right ? ' right' : '') + (q.revealed && chosen && !right ? ' wrong' : ''), '', null, function () {
+          var b = btn('vcOpt' + (chosen ? ' on' : '') + (right ? ' right' : '') + (q.revealed && chosen && !right ? (q.predict ? ' guessed' : ' wrong') : ''), '', null, function () {
             if (closed) return;
             draft.v = i;
             submit(q, draft);
@@ -4418,13 +4778,35 @@
         var syncOpen = function () { sendOpen.disabled = closed || (!oneLine(ta.value, 50) && !draft.photo); };
         syncOpen();
       }
+      // 🔮 How sure? One tap; changing it after answering sends the answer again with it.
+      if ((q.predict || q.again) && !(closed && !mine.sent)) {
+        var sureRow = el('div', 'vcSure');
+        sureRow.setAttribute('role', 'group');
+        sureRow.setAttribute('aria-label', 'How sure are you?');
+        sureRow.appendChild(el('span', 'vcSureQ', 'How sure are you?'));
+        SURE.forEach(function (lv) {
+          var on = cleanSure(draft.sure) === lv.v;
+          var sb = btn('vcSureBtn' + (on ? ' on' : ''), lv.icon + ' ' + lv.word, null, function () {
+            if (closed) return;
+            draft.sure = lv.v;
+            if (mine.sent && draft.v != null && draft.v !== '' && (q.kind !== 'open' || oneLine(draft.v, 50) || draft.photo)) submit(q, draft);
+            else paintQuestion();
+          });
+          sb.disabled = closed;
+          sb.setAttribute('aria-pressed', on ? 'true' : 'false');
+          sureRow.appendChild(sb);
+        });
+        card.appendChild(sureRow);
+      }
       var status = el('div', 'vcQStatus');
       var text = '';
       if (mine.sent) {
         text = mine.acked ? (mine.late ? 'Your teacher had already closed this question.' : '✓ Your teacher has your answer.') : mine.slow ? 'Still sending… (weak connection — it will keep trying)' : 'Sending…';
       }
       if (closed && !mine.sent) text = q.revealed ? 'The question is closed.' : 'Your teacher has closed this question.';
+      if (mine.sent && mine.acked && !mine.late && q.predict && q.open) text = '✓ Your prediction is in. Your teacher will come back to it.';
       if (q.revealed && q.revealed.text) text = 'Answer: ' + q.revealed.text + (text ? ' · ' + text : '');
+      if (q.predict && q.revealed && mine.v != null) text = (q.revealed.text ? 'The answer: ' + q.revealed.text + ' · ' : '') + 'You predicted: ' + answerText(q, mine.v) + (mine.sure ? ' (' + sureWord(mine.sure) + ')' : '');
       if (mine.ok === true) { status.classList.add('ok'); text = '✓ Correct!' + (mine.pts ? ' ⭐ +' + mine.pts : '') + (q.revealed && q.revealed.text && q.kind !== 'mcq' ? ' · Answer: ' + q.revealed.text : ''); }
       if (mine.ok === 'partial') { status.classList.add('part'); text = '◐ Partly right.' + (mine.pts ? ' ⭐ +' + mine.pts : '') + (q.revealed && q.revealed.text ? ' Answer: ' + q.revealed.text : ' Your teacher will go through it.'); }
       if (mine.ok === false) { status.classList.add('no'); text = '✗ Not quite.' + (q.revealed && q.revealed.text ? ' Answer: ' + q.revealed.text : ' Have another look.'); }
@@ -4443,11 +4825,14 @@
       var aid = randomId('a');
       var ph = draft.photo ? randomId('p') : '';
       var entry = { aid: aid, qid: q.id, v: value, ph: ph, photo: draft.photo || '', at: now(), sentAt: 0, tries: 0 };
+      // 🔮 How sure they are, for a prediction and its second round.
+      var sure = (q.predict || q.again) ? cleanSure(draft.sure) : 0;
+      if (sure) entry.s = sure;
       // 👀 Did they leave the lesson while this question was open?
       var out = S.focus ? outForAnswer(S.focus.log, (S.qGot && S.qGot[q.id]) || q.at || 0, entry.at) : null;
       if (out) entry.out = out;
       S.outbox = outboxAdd(S.outbox, entry);
-      S.mine[q.id] = { aid: aid, v: value, photo: draft.photo || '', sent: true, acked: false, ok: null, pts: (S.mine[q.id] || {}).pts || 0 };
+      S.mine[q.id] = { aid: aid, v: value, photo: draft.photo || '', sent: true, acked: false, ok: null, pts: (S.mine[q.id] || {}).pts || 0, sure: sure || 0 };
       saveOutbox();
       flushOutbox(true);
       paintQuestion();
@@ -4504,6 +4889,7 @@
        ================================================================ */
     var TABS = [
       { id: 'ask', icon: '❓', label: 'Ask' },
+      { id: 'talk', icon: '🎙', label: 'Speech' },
       { id: 'answers', icon: '📝', label: 'Answers' },
       { id: 'people', icon: '👥', label: 'People' },
       { id: 'reports', icon: '🧾', label: 'Reports' },
@@ -4528,6 +4914,7 @@
       paintTabs();
       var tab = S.mode === 'ended' && (S.tab === 'ask' || S.tab === 'people' || S.tab === 'zoom') ? 'reports' : S.tab;
       if (tab === 'ask') paintAsk(S.sideBody);
+      else if (tab === 'talk') paintTalk(S.sideBody);
       else if (tab === 'answers') paintAnswers(S.sideBody);
       else if (tab === 'people') paintPeople(S.sideBody);
       else if (tab === 'zoom') paintZoom(S.sideBody);
@@ -4550,6 +4937,7 @@
         if (t.id === 'answers' && (waitingNow || unmarked)) badge = waitingNow ? '⏳' + waitingNow : '•' + unmarked;
         if (t.id === 'people') badge = (hands ? '✋' + hands + ' ' : '') + here;
         if (t.id === 'zoom' && S.zoom) badge = '●';
+        if (t.id === 'talk' && S.talk && S.talk.on) badge = S.talk.status === 'paused' ? '⏸' : '●';
         var b = btn('vcTab' + (S.tab === t.id ? ' on' : ''), t.icon + ' ' + t.label, null, function () { S.tab = t.id; paintSide(); });
         b.setAttribute('role', 'tab');
         b.setAttribute('aria-selected', S.tab === t.id ? 'true' : 'false');
@@ -4558,9 +4946,592 @@
       });
     }
 
+    /* ================================================================
+       🎙 SPEECH: the teacher's words, written out, and questions made from them (v1.222.0)
+       ----------------------------------------------------------------
+       Two ways to write out what the teacher says, chosen by talkEngineFor:
+         • 'ai'  — Chung GPT writes it out. The teacher's CLASS microphone
+                   (the track LiveKit already publishes, cloned — so an iPad
+                   that allows one capture keeps it, and a Zoom-hybrid lesson
+                   needs nothing new: the teacher's voice is in that track
+                   whichever way the Zoom room is brought in) is recorded in
+                   short pieces cut at the pauses (chunkStep), and each piece
+                   with speech in it goes to env.transcribe. A piece with no
+                   speech never leaves the computer.
+         • 'web' — the browser's own recogniser (free; the default
+                   microphone; Chrome, Edge and Safari).
+       The words stay on the teacher's device and in the lesson's own record
+       (session.talk) — never in the room, never on a student's device.
+       Muting the class microphone pauses the transcript too.
+       ================================================================ */
+    function talkState() {
+      if (!S.talk) S.talk = { on: false, engine: '', status: 'off', note: '', interim: '', seq: 0, pick: {}, busy: false, made: null, instr: '', level: 0, a: null, w: null, fails: 0 };
+      return S.talk;
+    }
+    function talkSR() { return root.SpeechRecognition || root.webkitSpeechRecognition || null; }
+    function talkCan() {
+      var aiOk = isTeacher() && typeof env.transcribe === 'function' && (typeof env.canTranscribe !== 'function' || !!env.canTranscribe()) &&
+        typeof root.MediaRecorder === 'function' && !!(root.AudioContext || root.webkitAudioContext);
+      return { ai: !!aiOk, web: isTeacher() && !!talkSR() };
+    }
+    function talkLines() { return (S.session && Array.isArray(S.session.talk)) ? S.session.talk : []; }
+    function talkMicTrack() {
+      var lp = S.room && S.room.localParticipant;
+      var Src = S.LK && S.LK.Track && S.LK.Track.Source;
+      if (!lp || !Src || typeof lp.getTrackPublication !== 'function') return null;
+      var pub = lp.getTrackPublication(Src.Microphone);
+      var t = pub && pub.track && pub.track.mediaStreamTrack;
+      return t && t.readyState !== 'ended' ? { track: t, muted: !!pub.isMuted || !lp.isMicrophoneEnabled } : null;
+    }
+    function talkMime() {
+      var MR = root.MediaRecorder;
+      if (!MR || typeof MR.isTypeSupported !== 'function') return '';
+      var list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+      for (var i = 0; i < list.length; i++) if (MR.isTypeSupported(list[i])) return list[i];
+      return '';
+    }
+    function talkSay(status, note) {
+      var t = talkState();
+      t.status = status; t.note = note || '';
+      paintTabs();
+      talkPaintStatus();
+      paintControls();
+    }
+    // The line arrives: into the lesson's record (deduped, in time order),
+    // then onto the screen without redrawing anything being typed.
+    function talkAddLine(seg) {
+      if (!S.session) return;
+      var before = talkLines().length;
+      var next = talkAdd(talkLines(), seg);
+      if (next.length === before && next[next.length - 1] === talkLines()[before - 1]) return;
+      S.session = Object.assign({}, S.session, { talk: next });
+      saveSoon();
+      talkPaintLines();
+    }
+    function talkStart() {
+      if (!isTeacher() || S.mode !== 'live') { say('Start the class first, then the transcript.'); return; }
+      var t = talkState();
+      if (t.on) return;
+      var can = talkCan();
+      var engine = talkEngineFor(S.prefs.talkEngine, can);
+      if (!engine) {
+        talkSay('off', 'This browser cannot write out speech here. Use Chrome or Edge on a computer, or add the ChatGPT key in ⚙ AI Engine.');
+        return;
+      }
+      t.seq++;
+      t.on = true; t.engine = engine; t.fails = 0; t.interim = '';
+      if (engine === 'ai') talkStartAi(t.seq); else talkStartWeb(t.seq);
+      paintSide(true);
+    }
+    // quiet: no repaint (the window is closing). hard: also abandon the
+    // pieces still being written out (a change of person, the window closed).
+    function talkStop(quiet, hard) {
+      var t = S.talk;
+      if (!t) return;
+      t.seq++;
+      t.on = false; t.interim = ''; t.level = 0;
+      talkStopAi(hard);
+      talkStopWeb();
+      t.status = 'off';
+      if (!quiet) { paintTabs(); paintSide(true); paintControls(); }
+    }
+
+    /* ---------- 'ai': pieces of the class microphone, written out by Chung GPT ---------- */
+    function talkSourceStream() {
+      var md = root.navigator && navigator.mediaDevices;
+      var src = S.prefs.talkSource || 'class';
+      if (src === 'class') {
+        var m = talkMicTrack();
+        if (m) return Promise.resolve({ stream: new MediaStream([m.track.clone()]), own: false, classId: m.track.id });
+        if (!md || !md.getUserMedia) return Promise.reject(new Error('Turn your class microphone on (🎤), then try again.'));
+        // The class microphone is not published (turned off before it ever
+        // started): the default microphone, with the usual voice processing.
+        return md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (s) { return { stream: s, own: true, classId: '' }; });
+      }
+      if (!md || !md.getUserMedia) return Promise.reject(new Error('This browser cannot open another microphone.'));
+      return md.getUserMedia({ audio: { deviceId: { exact: src }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+        .then(function (s) { return { stream: s, own: true, classId: '' }; });
+    }
+    function talkStartAi(seq) {
+      var t = talkState();
+      talkSay('starting', 'Opening your microphone…');
+      talkSourceStream().then(function (got) {
+        if (t.seq !== seq || !t.on) { got.stream.getTracks().forEach(function (x) { try { x.stop(); } catch (e) {} }); return; }
+        var Ctx = root.AudioContext || root.webkitAudioContext;
+        var ctx = new Ctx();
+        var node = ctx.createMediaStreamSource(got.stream);
+        var an = ctx.createAnalyser();
+        an.fftSize = 1024;
+        node.connect(an);
+        if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(function () {});
+        var a = { seq: seq, stream: got.stream, own: got.own, classId: got.classId, ctx: ctx, an: an, buf: new Float32Array(an.fftSize),
+          rec: null, chunk: null, queue: [], inflight: 0, ctl: typeof AbortController === 'function' ? new AbortController() : null, timer: 0 };
+        t.a = a;
+        talkRecBegin(a);
+        a.timer = setInterval(function () { talkTick(a); }, TALK.tickMs);
+        talkSay('on', '');
+      }).catch(function (e) {
+        if (t.seq !== seq) return;
+        t.on = false;
+        var msg = (e && e.message) || String(e);
+        if (/permission|notallowed|denied/i.test((e && e.name || '') + msg)) msg = 'The microphone was not allowed. Allow it in the address bar, then try again.';
+        // No usable microphone for Chung GPT: the browser's own recogniser
+        // is the next best thing when there is one.
+        if (talkCan().web && S.prefs.talkEngine !== 'ai') {
+          t.on = true; t.engine = 'web';
+          say('🎙 ' + msg + ' Using the browser’s own speech recognition instead.');
+          talkStartWeb(seq);
+          return;
+        }
+        talkSay('off', msg);
+      });
+    }
+    function talkRecBegin(a) {
+      var mime = talkMime();
+      var rec;
+      try { rec = new MediaRecorder(a.stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined); }
+      catch (e) { try { rec = new MediaRecorder(a.stream); } catch (x) { talkFail(a, x); return; } }
+      var parts = [];
+      var piece = { parts: parts, chunk: chunkStart(now()), type: rec.mimeType || mime || 'audio/webm' };
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) parts.push(e.data); };
+      rec.onstop = function () {
+        if (!piece.keep) return;
+        var blob = new Blob(parts, { type: piece.type });
+        if (blob.size < 800) return;
+        a.queue.push({ blob: blob, type: piece.type, t: piece.chunk.start, e: piece.end || now() });
+        talkPump(a);
+      };
+      try { rec.start(); } catch (e) { talkFail(a, e); return; }
+      a.rec = rec; a.piece = piece;
+    }
+    function talkTick(a) {
+      var t = S.talk;
+      if (!t || t.a !== a || !t.on) return;
+      var level = 0;
+      try { a.an.getFloatTimeDomainData(a.buf); level = rmsLevel(a.buf); } catch (e) {}
+      // 🔇 The class microphone is muted: the transcript waits too.
+      var m = (S.prefs.talkSource || 'class') === 'class' && !a.own ? talkMicTrack() : null;
+      var muted = !!(m && m.muted);
+      if ((S.prefs.talkSource || 'class') === 'class' && !a.own && !m) muted = true;
+      if (muted) level = 0;
+      if (muted !== (t.status === 'paused')) talkSay(muted ? 'paused' : 'on', muted ? 'Your class microphone is muted, so the transcript is waiting.' : '');
+      t.level = level;
+      if (S.talkBar) S.talkBar.style.width = Math.round(Math.min(1, level * 6) * 100) + '%';
+      var p = a.piece;
+      if (!p || !a.rec) return;
+      var step = chunkStep(p.chunk, level, now());
+      p.chunk = step.state;
+      if (!step.cut) return;
+      // Cut here: this piece ends, the next one starts at once.
+      p.keep = step.keep; p.end = now();
+      var old = a.rec;
+      a.rec = null; a.piece = null;
+      try { old.stop(); } catch (e) {}
+      // The class microphone was replaced (another device chosen, or it
+      // restarted): the next piece follows the new one.
+      if (m && a.classId && m.track.id !== a.classId) {
+        try { a.stream.getTracks().forEach(function (x) { x.stop(); }); } catch (e) {}
+        a.stream = new MediaStream([m.track.clone()]); a.classId = m.track.id;
+        try { a.ctx.createMediaStreamSource(a.stream).connect(a.an); } catch (e) {}
+      }
+      talkRecBegin(a);
+    }
+    function talkPump(a) {
+      var t = S.talk;
+      while (a.queue.length && a.inflight < TALK.inFlight) {
+        var job = a.queue.shift();
+        a.inflight++;
+        talkSend(a, job);
+      }
+      if (t && t.a === a) talkPaintStatus();
+    }
+    function talkSend(a, job) {
+      var t = talkState();
+      var epoch = S.session && S.session.epoch;
+      var prompt = talkLines().slice(-6).map(function (s) { return s.x; }).join(' ').slice(-300);
+      Promise.resolve(env.transcribe({ blob: job.blob, type: job.type, prompt: prompt, signal: a.ctl ? a.ctl.signal : undefined })).then(function (res) {
+        if (!S.session || S.session.epoch !== epoch || !isTeacher()) return;
+        var text = typeof res === 'string' ? res : res && res.text;
+        t.fails = 0;
+        talkAddLine({ id: 's' + job.t.toString(36), t: job.t, e: job.e, x: text, src: 'ai' });
+      }, function (e) {
+        if (a.ctl && a.ctl.signal && a.ctl.signal.aborted) return;
+        t.fails++;
+        if (t.fails >= TALK.failMax && t.a === a && t.on) talkFail(a, e);
+        else if (t.a === a) talkSay(t.status, 'A piece could not be written out: ' + ((e && e.message) || e));
+      }).then(function () {
+        a.inflight = Math.max(0, a.inflight - 1);
+        talkPump(a);
+      });
+    }
+    function talkFail(a, e) {
+      var t = talkState();
+      if (t.a !== a) return;
+      var msg = (e && e.message) || String(e);
+      talkStopAi(false);
+      if (talkCan().web && S.prefs.talkEngine !== 'ai') {
+        t.engine = 'web';
+        say('🎙 ' + aiName() + ' could not write out your speech (' + msg + '). Using the browser’s own speech recognition instead.');
+        talkStartWeb(t.seq);
+        return;
+      }
+      t.on = false;
+      talkSay('off', aiName() + ' could not write out your speech: ' + msg);
+      paintSide(true);
+    }
+    function talkStopAi(hard) {
+      var t = S.talk;
+      var a = t && t.a;
+      if (!a) return;
+      t.a = null;
+      clearInterval(a.timer);
+      // The piece being recorded is still sent (the teacher said it),
+      // unless everything is being abandoned.
+      if (a.piece && !hard) { a.piece.keep = a.piece.chunk.voiceMs >= TALK.minVoiceMs; a.piece.end = now(); }
+      try { if (a.rec && a.rec.state !== 'inactive') a.rec.stop(); } catch (e) {}
+      a.rec = null;
+      if (hard) { a.queue = []; try { if (a.ctl) a.ctl.abort(); } catch (e) {} }
+      setTimeout(function () {
+        try { a.stream.getTracks().forEach(function (x) { x.stop(); }); } catch (e) {}
+        try { a.ctx.close(); } catch (e) {}
+      }, 300);
+    }
+
+    /* ---------- 'web': the browser's own recogniser ---------- */
+    function talkStartWeb(seq) {
+      var t = talkState();
+      var SR = talkSR();
+      if (!SR) { t.on = false; talkSay('off', 'This browser has no speech recognition. Use Chrome or Edge.'); return; }
+      var w = { seq: seq, rec: null, lang: 'en-SG', restarts: [], segStart: 0, alive: true };
+      t.w = w;
+      var begin = function () {
+        if (!w.alive || t.w !== w || !t.on) return;
+        var r;
+        try { r = new SR(); } catch (e) { talkSay('off', 'Speech recognition could not start: ' + ((e && e.message) || e)); t.on = false; return; }
+        r.continuous = true; r.interimResults = true; r.maxAlternatives = 1; r.lang = w.lang;
+        r.onresult = function (ev) {
+          if (t.w !== w) return;
+          var interim = '';
+          for (var i = ev.resultIndex; i < ev.results.length; i++) {
+            var res = ev.results[i];
+            var said = res && res[0] ? res[0].transcript : '';
+            if (!w.segStart) w.segStart = now();
+            if (res.isFinal) {
+              var muted = (talkMicTrack() || { muted: false }).muted;
+              if (!muted) talkAddLine({ id: 'w' + w.segStart.toString(36), t: w.segStart, e: now(), x: said, src: 'web' });
+              w.segStart = 0;
+            } else interim += said;
+          }
+          t.interim = oneLine(interim, TALK.segChars);
+          talkPaintInterim();
+        };
+        r.onerror = function (ev) {
+          var code = ev && ev.error || '';
+          if (code === 'language-not-supported' && w.lang !== 'en-GB') { w.lang = 'en-GB'; return; }
+          if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture') {
+            w.alive = false; t.on = false;
+            talkSay('off', code === 'audio-capture' ? 'No microphone could be opened for speech recognition.' : 'Speech recognition was not allowed. Allow the microphone in the address bar, then try again.');
+            paintSide(true);
+          }
+        };
+        r.onend = function () {
+          if (!w.alive || t.w !== w || !t.on) return;
+          // Chrome ends a session by itself after a silence: start again,
+          // but never in a tight loop.
+          var n = now();
+          w.restarts = w.restarts.filter(function (x) { return n - x < 60000; });
+          w.restarts.push(n);
+          if (w.restarts.length > 40) { w.alive = false; t.on = false; talkSay('off', 'Speech recognition keeps stopping. Press 🎙 Start to try again.'); paintSide(true); return; }
+          setTimeout(begin, w.restarts.length > 5 ? 1500 : 250);
+        };
+        try { r.start(); w.rec = r; talkSay('on', ''); } catch (e) { setTimeout(begin, 1000); }
+      };
+      begin();
+    }
+    function talkStopWeb() {
+      var t = S.talk;
+      var w = t && t.w;
+      if (!w) return;
+      t.w = null;
+      w.alive = false;
+      try { if (w.rec) w.rec.stop(); } catch (e) {}
+    }
+
+    /* ---------- ✨ a question from what was said, or from a typed instruction ---------- */
+    function talkMake() {
+      var t = talkState();
+      if (!isTeacher() || S.mode !== 'live' || t.busy) return;
+      if (typeof env.makeQuestion !== 'function') { say(aiName() + ' is not ready here.'); return; }
+      var typedOnly = S.prefs.talkUse === 'typed';
+      var picked = Object.keys(t.pick).filter(function (k) { return t.pick[k]; }).length;
+      var win = typedOnly ? { text: '', lines: 0 } : talkWindow(talkLines(), { ids: picked ? t.pick : null, minutes: S.prefs.talkSpan, now: now() });
+      var ask = makeAsk({
+        want: S.prefs.makeWant, instruction: t.instr, talk: win.text,
+        asked: S.session.questions.slice(-6).map(function (q) { return q.text; })
+      });
+      if (!ask) {
+        say(typedOnly ? 'Type what the question should be about first.' : 'Nothing has been written out from the last ' + (S.prefs.talkSpan || TALK.span) + ' minutes yet — talk a little, pick some lines, or type what to ask.');
+        return;
+      }
+      var epoch = S.session.epoch;
+      var to = S.compose ? S.compose.to : 'all', pick = S.compose ? Object.assign({}, S.compose.pick) : {};
+      t.busy = true;
+      t.made = null;
+      paintSide(true);
+      Promise.resolve(env.makeQuestion(ask)).then(function (raw) {
+        if (!isTeacher() || S.mode !== 'live' || !S.session || S.session.epoch !== epoch) return;
+        var got = madeQuestion(raw, ask);
+        if (!got) throw new Error(ask.want === 'mcq' ? aiName() + ' could not make a multiple-choice question from that. Try “Best fit”, or say more.' : aiName() + ' could not make a question from that. Say a little more, or type what to ask.');
+        var c = Object.assign(blankCompose(got.kind), got, { img: '', to: to, pick: pick, ai: true });
+        if (got.kind === 'mcq') while (c.options.length < 2) c.options.push('');
+        t.pick = {};
+        t.instr = '';
+        if (S.prefs.aiReview) {
+          S.compose = c;
+          S.tab = 'ask';
+          t.made = { text: c.text, review: true, predict: !!c.predict };
+          say('✨ ' + (c.predict ? 'A prediction is ready' : KIND_LABEL[c.kind] + ' is ready') + '. Check it, then press 📤 Push.');
+          return;
+        }
+        var before = S.session.questions.length;
+        sendQuestion(c, false);
+        if (S.session.questions.length > before) {
+          var q = S.session.questions[S.session.questions.length - 1];
+          t.made = { id: q.id, n: q.n, text: q.text, predict: !!q.predict };
+          say('✨ Sent Q' + q.n + (q.predict ? ' as a 🔮 prediction' : ' as ' + KIND_LABEL[q.kind]) + '.' + (got.note ? ' (' + got.note + ')' : ''));
+        }
+      }).catch(function (e) {
+        say('✨ ' + ((e && e.message) || e));
+      }).then(function () {
+        t.busy = false;
+        paintSide(true);
+      });
+    }
+    function talkCopy() {
+      var lines = talkLines();
+      if (!lines.length) { say('Nothing has been written out yet.'); return; }
+      copyText(lines.map(function (s) { return talkClock(s.t) + '  ' + s.x; }).join('\n'));
+    }
+
+    /* ---------- 🎙 the Speech tab ---------- */
+    function talkSources() {
+      var md = root.navigator && navigator.mediaDevices;
+      if (!md || !md.enumerateDevices) return Promise.resolve([]);
+      return md.enumerateDevices().then(function (list) {
+        return (list || []).filter(function (d) { return d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications'; })
+          .map(function (d, i) { return { id: d.deviceId, label: d.label || ('Microphone ' + (i + 1)) }; });
+      }, function () { return []; });
+    }
+    function talkStatusText() {
+      var t = talkState();
+      if (t.status === 'starting') return '⏳ Starting…';
+      if (t.status === 'paused') return '⏸ Waiting — your class microphone is muted';
+      if (t.on) {
+        var a = t.a;
+        var busy = a ? a.inflight + a.queue.length : 0;
+        return '🔴 Listening · ' + (t.engine === 'ai' ? aiName() + ' writes it out' + (busy ? ' (' + busy + ' piece' + (busy === 1 ? '' : 's') + ' on the way)' : '') : 'the browser writes it out');
+      }
+      return '⚪ Not listening';
+    }
+    function talkPaintStatus() {
+      var t = talkState();
+      if (S.talkStatus) S.talkStatus.textContent = talkStatusText();
+      if (S.talkNote) { S.talkNote.textContent = t.note || ''; S.talkNote.hidden = !t.note; }
+    }
+    function talkPaintInterim() {
+      var t = talkState();
+      if (!S.talkInterim) return;
+      S.talkInterim.textContent = t.interim ? t.interim + '…' : '';
+      S.talkInterim.hidden = !t.interim;
+    }
+    function talkPaintLines() {
+      var box = S.talkList;
+      if (!box || !box.isConnected) return;
+      var atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      var t = talkState();
+      clear(box);
+      var lines = talkLines();
+      if (!lines.length) {
+        box.appendChild(el('p', 'vcMuted vcTalkEmpty', t.on ? 'Listening… what you say appears here, a sentence or two at a time.' : 'Press 🎙 Start and what you say appears here, a sentence or two at a time. Only you see it.'));
+      }
+      lines.forEach(function (s) {
+        var row = btn('vcTalkLine' + (t.pick[s.id] ? ' on' : ''), '', 'Tap to use this line for the next question', function () {
+          if (t.pick[s.id]) delete t.pick[s.id]; else t.pick[s.id] = true;
+          row.classList.toggle('on', !!t.pick[s.id]);
+          row.setAttribute('aria-pressed', t.pick[s.id] ? 'true' : 'false');
+          talkPaintPick();
+        });
+        row.setAttribute('aria-pressed', t.pick[s.id] ? 'true' : 'false');
+        row.appendChild(el('span', 'vcTalkAt', talkClock(s.t)));
+        row.appendChild(el('span', 'vcTalkText', s.x));
+        box.appendChild(row);
+      });
+      S.talkInterim = el('p', 'vcTalkInterim', '');
+      box.appendChild(S.talkInterim);
+      talkPaintInterim();
+      if (atEnd || !S.talkScrolled) { box.scrollTop = box.scrollHeight; S.talkScrolled = true; }
+      talkPaintPick();
+      paintTabs();
+    }
+    function talkPaintPick() {
+      var t = talkState();
+      if (!S.talkPickNote) return;
+      var n = Object.keys(t.pick).filter(function (k) { return t.pick[k]; }).length;
+      clear(S.talkPickNote);
+      if (n) {
+        S.talkPickNote.appendChild(el('span', null, '✓ ' + n + ' line' + (n === 1 ? '' : 's') + ' picked — the question is made from ' + (n === 1 ? 'it' : 'them') + '.'));
+        S.talkPickNote.appendChild(btn('vcChip', 'Clear', 'Unpick every line', function () { t.pick = {}; talkPaintLines(); }));
+      } else if (S.prefs.talkUse !== 'typed') {
+        S.talkPickNote.appendChild(el('span', 'vcMuted', 'Tap lines to pick them, or the last ' + (S.prefs.talkSpan || TALK.span) + ' minute' + ((S.prefs.talkSpan || TALK.span) === 1 ? '' : 's') + ' are used.'));
+      }
+      S.talkPickNote.hidden = S.prefs.talkUse === 'typed' && !n;
+    }
+    function paintTalk(box) {
+      var t = talkState();
+      var live = S.mode === 'live';
+      box.appendChild(el('h4', 'vcTalkH', '🎙 What I said'));
+      if (live) box.appendChild(el('p', 'vcMuted', 'Your words are written out as you teach (only you see them). Make a question from them — or from a sentence you type — and it goes straight to the class.'));
+
+      if (live) {
+        var card = el('div', 'vcCard vcTalkCard');
+        var top = el('div', 'vcTalkTop');
+        S.talkStatus = el('span', 'vcTalkStatus', '');
+        top.appendChild(S.talkStatus);
+        if (t.on) top.appendChild(btn('vcDanger vcTalkStop', '⏹ Stop', 'Stop writing out what you say', function () { talkStop(false); }));
+        else top.appendChild(btn('vcPrimary vcTalkStart', '🎙 Start the transcript', 'Write out what you say as you teach', talkStart));
+        card.appendChild(top);
+        if (t.on && t.engine === 'ai') {
+          var meter = el('div', 'vcZoomMeter vcTalkMeter');
+          S.talkBar = el('div', 'vcZoomLevel');
+          meter.appendChild(S.talkBar);
+          card.appendChild(meter);
+        } else S.talkBar = null;
+        S.talkNote = el('p', 'vcMsg vcTalkNote', '');
+        card.appendChild(S.talkNote);
+        // How it is written out, and from which microphone.
+        var can = talkCan();
+        var setRow = el('div', 'vcTalkSet');
+        var eng = el('select', 'vcSelect');
+        eng.setAttribute('aria-label', 'Who writes out your speech');
+        [['auto', 'Automatic'], ['ai', aiName() + ' (sharpest)' + (can.ai ? '' : ' — needs the ChatGPT key')], ['web', 'This browser (free)' + (can.web ? '' : ' — not in this browser')]].forEach(function (o) {
+          var opt = new Option(o[1], o[0]); eng.appendChild(opt);
+        });
+        eng.value = S.prefs.talkEngine || 'auto';
+        eng.disabled = t.on;
+        eng.addEventListener('change', function () { S.prefs.talkEngine = eng.value; savePrefs(); paintSide(true); });
+        var engLab = el('label', 'vcField vcTalkField');
+        engLab.appendChild(el('span', null, 'Written out by'));
+        engLab.appendChild(eng);
+        setRow.appendChild(engLab);
+        var useAi = talkEngineFor(S.prefs.talkEngine, can) === 'ai';
+        if (useAi) {
+          var src = el('select', 'vcSelect');
+          src.setAttribute('aria-label', 'Which microphone is written out');
+          src.appendChild(new Option('My class microphone', 'class'));
+          src.value = 'class';
+          src.disabled = t.on;
+          talkSources().then(function (list) {
+            list.forEach(function (d) { src.appendChild(new Option(d.label, d.id)); });
+            src.value = S.prefs.talkSource && list.some(function (d) { return d.id === S.prefs.talkSource; }) ? S.prefs.talkSource : 'class';
+          });
+          src.addEventListener('change', function () { S.prefs.talkSource = src.value; savePrefs(); });
+          var srcLab = el('label', 'vcField vcTalkField');
+          srcLab.appendChild(el('span', null, 'From'));
+          srcLab.appendChild(src);
+          setRow.appendChild(srcLab);
+        }
+        card.appendChild(setRow);
+        card.appendChild(el('p', 'vcHint', useAi
+          ? 'Pieces with speech in them go to ' + aiName() + ' at each pause; silence never leaves this computer. With Zoom, keep teaching into this microphone — the Zoom room’s own sound is not written out.'
+          : 'The browser listens to your default microphone. For the sharpest words, add the ChatGPT key in ⚙ AI Engine.'));
+        box.appendChild(card);
+      } else { S.talkStatus = null; S.talkNote = null; S.talkBar = null; }
+
+      // The transcript.
+      var listCard = el('div', 'vcTalkListCard');
+      S.talkList = el('div', 'vcTalkList');
+      S.talkList.setAttribute('aria-live', 'polite');
+      S.talkList.setAttribute('aria-label', 'What you said');
+      S.talkScrolled = false;
+      listCard.appendChild(S.talkList);
+      var listFoot = el('div', 'vcRow vcTalkFoot');
+      S.talkPickNote = el('div', 'vcTalkPick');
+      listFoot.appendChild(S.talkPickNote);
+      listFoot.appendChild(el('span', 'vcBarGap'));
+      listFoot.appendChild(btn('vcChip', '⧉ Copy', 'Copy the whole transcript', talkCopy));
+      listCard.appendChild(listFoot);
+      box.appendChild(listCard);
+
+      // ✨ Make a question.
+      if (live) {
+        var mk = el('div', 'vcCard vcTalkMake');
+        mk.appendChild(el('h4', 'vcTalkH', '✨ Make a question'));
+        var useSeg = el('div', 'vcSeg vcTalkUse');
+        TALK.spans.forEach(function (m) {
+          var on = S.prefs.talkUse !== 'typed' && (S.prefs.talkSpan || TALK.span) === m;
+          var b = btn('vcSegBtn' + (on ? ' on' : ''), 'Last ' + m + ' min', 'Make it from what you said in the last ' + m + ' minute' + (m === 1 ? '' : 's'), function () {
+            S.prefs.talkUse = 'talk'; S.prefs.talkSpan = m; savePrefs(); paintSide(true);
+          });
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          useSeg.appendChild(b);
+        });
+        var typedB = btn('vcSegBtn' + (S.prefs.talkUse === 'typed' ? ' on' : ''), '⌨ Only what I type', 'Make it from your instruction alone', function () {
+          S.prefs.talkUse = 'typed'; savePrefs(); paintSide(true);
+        });
+        typedB.setAttribute('aria-pressed', S.prefs.talkUse === 'typed' ? 'true' : 'false');
+        useSeg.appendChild(typedB);
+        mk.appendChild(useSeg);
+        var iLab = el('label', 'vcField');
+        iLab.appendChild(el('span', null, S.prefs.talkUse === 'typed' ? 'What should the question ask?' : 'What should it ask? (optional — leave empty and ' + aiName() + ' picks from what you said)'));
+        var ins = el('textarea', 'vcTalkInstr');
+        ins.rows = 2;
+        ins.maxLength = 600;
+        ins.placeholder = 'e.g. Ask them to predict whether the parts of a plant do the same job or different jobs.';
+        ins.value = t.instr;
+        ins.addEventListener('input', function () { t.instr = ins.value; });
+        ins.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); talkMake(); } });
+        iLab.appendChild(ins);
+        mk.appendChild(iLab);
+        var wants = el('div', 'vcTalkWants');
+        MAKE_WANTS.forEach(function (w) {
+          var on = (S.prefs.makeWant || 'any') === w;
+          var b = btn('vcChip' + (on ? ' on' : ''), MAKE_LABEL[w], w === 'predict' ? 'The class predicts and says how sure they are; you ask again after teaching to see who changed their mind' : null, function () {
+            S.prefs.makeWant = w; savePrefs();
+            Array.prototype.forEach.call(wants.children, function (c) { c.classList.remove('on'); c.setAttribute('aria-pressed', 'false'); });
+            b.classList.add('on'); b.setAttribute('aria-pressed', 'true');
+          });
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          wants.appendChild(b);
+        });
+        mk.appendChild(wants);
+        var review = el('label', 'vcCheck');
+        var rBox = el('input'); rBox.type = 'checkbox'; rBox.checked = !!S.prefs.aiReview;
+        rBox.addEventListener('change', function () { S.prefs.aiReview = rBox.checked; savePrefs(); paintSide(true); });
+        review.appendChild(rBox); review.appendChild(el('span', null, 'Let me check it before it goes out'));
+        mk.appendChild(review);
+        var go = btn('vcPrimary vcTalkGo', t.busy ? '✨ ' + aiName() + ' is writing the question…' : (S.prefs.aiReview ? '✨ Make the question' : '✨ Make it and push it'),
+          'Ctrl+Enter in the box does the same', talkMake);
+        go.disabled = t.busy;
+        mk.appendChild(go);
+        if (t.made) {
+          var made = el('div', 'vcTalkMade');
+          if (t.made.review) made.appendChild(el('span', null, '✨ Ready in ❓ Ask: ' + (t.made.text || 'the question')));
+          else {
+            made.appendChild(el('span', null, '📤 Sent Q' + t.made.n + (t.made.predict ? ' 🔮' : '') + ': ' + (t.made.text || '(picture)')));
+            made.appendChild(btn('vcChip', '📝 See answers', null, function () { S.focusQ = t.made.id; S.tab = 'answers'; paintSide(); }));
+          }
+          mk.appendChild(made);
+        }
+        box.appendChild(mk);
+      }
+      talkPaintStatus();
+      talkPaintLines();
+    }
+
     /* ---------- ❓ Ask: build a question and push it ---------- */
     function blankCompose(kind) {
-      return { kind: kind || 'mcq', text: '', options: ['', '', '', ''], answer: -1, accepted: '', model: '', photo: true, img: '', to: 'all', pick: {}, gapPick: {}, hideModel: false, keyFrom: '' };
+      return { kind: kind || 'mcq', text: '', options: ['', '', '', ''], answer: -1, accepted: '', model: '', photo: true, img: '', to: 'all', pick: {}, gapPick: {}, hideModel: false, keyFrom: '',
+        predict: false, again: '', from: '' };
     }
     /* ---------- ✨ AI send: drag over a question, Chung GPT reads and pushes it ----------
        The teacher drags a box round a question on the worksheet (the glue's
@@ -4645,6 +5616,14 @@
       var c = S.compose || (S.compose = blankCompose(S.prefs.lastKind));
       var card = el('div', 'vcAsk');
       paintAiSend(card);
+      // 🎙 From what was just said (v1.222.0).
+      if (typeof env.makeQuestion === 'function') {
+        var fromTalk = el('div', 'vcTalkLink');
+        var tk = S.talk && S.talk.on;
+        fromTalk.appendChild(btn('vcTalkLinkBtn', tk ? '🎙 Make a question from what I just said' : '🎙 Transcript & questions from my speech',
+          'Your words written out as you teach, and a question made from them (or from a sentence you type)', function () { S.tab = 'talk'; paintSide(); }));
+        card.appendChild(fromTalk);
+      }
       paintHidden(card);
 
       // Quick questions: one tap, for "everyone look at the board".
@@ -4706,6 +5685,23 @@
       pic.appendChild(file);
       pic.appendChild(btn('', '🖼 Picture…', 'Add a picture from this device', function () { file.click(); }));
       card.appendChild(pic);
+
+      // 🔮 A prediction (v1.222.0): asked BEFORE the teaching, so nothing is
+      // marked; the class says how sure they are, and 🔁 Ask again after the
+      // teaching shows who changed their mind.
+      if (c.kind !== 'cloze') {
+        if (c.again) {
+          var first = questionById(c.again);
+          card.appendChild(el('p', 'vcPredictNote', '🔁 The second round of ' + (first ? 'Q' + first.n : 'a prediction') + ': each student sees what they predicted, and you see who changed their mind.'));
+        } else {
+          var pr = el('label', 'vcCheck vcPredictCheck');
+          var prBox = el('input'); prBox.type = 'checkbox'; prBox.checked = !!c.predict;
+          prBox.addEventListener('change', function () { c.predict = prBox.checked; });
+          pr.appendChild(prBox);
+          pr.appendChild(el('span', null, '🔮 A prediction — they guess and say how sure they are; nothing is marked until you ask again'));
+          card.appendChild(pr);
+        }
+      }
 
       // The kind's own fields.
       if (c.kind === 'mcq') {
@@ -4972,7 +5968,8 @@
       var q = cleanQuestion({
         id: randomId('q'), kind: c.kind, text: c.text, options: c.options, answer: c.answer,
         accepted: c.accepted, model: c.model, photo: c.photo, img: img, to: to, at: now(), n: S.session.questions.length + 1, open: true,
-        ai: c.ai === true, parts: cz ? cz.parts : null, keys: cz ? cz.keys : null, hidden: !!c.keyFrom
+        ai: c.ai === true, parts: cz ? cz.parts : null, keys: cz ? cz.keys : null, hidden: !!c.keyFrom,
+        predict: c.predict === true && c.kind !== 'cloze', again: c.again || '', from: c.from || ''
       });
       if (!q) { say(c.kind === 'mcq' ? 'A multiple-choice question needs a question (or a picture) and at least two options.' : 'Type the question, or add a picture, first.'); return; }
       S.session = Object.assign({}, S.session, { questions: S.session.questions.concat([q]) });
@@ -5161,6 +6158,50 @@
         if (d && validImage(d)) { S.images[ref] = d; img.src = d; }
       }, function () {});
     }
+    /* ---------- 🔮 Predict cards: ask again, and who changed their mind (v1.222.0) ---------- */
+    function askAgain(q) {
+      if (!isTeacher() || S.mode !== 'live') return;
+      var c = againCompose(q);
+      if (!c) return;
+      if (q.img && S.images[q.img.ref]) c.img = S.images[q.img.ref];
+      if (c.to === 'some') {
+        Object.keys(c.pick).forEach(function (id) { if (!(S.session.people[id] && S.session.people[id].here)) delete c.pick[id]; });
+        if (!Object.keys(c.pick).length) c.to = 'all';
+      }
+      if (q.open) closeQuestion(q);
+      var before = S.session.questions.length;
+      sendQuestion(c, false);
+      if (S.session.questions.length > before) say('🔁 Asked again as Q' + S.session.questions[S.session.questions.length - 1].n + '. Each student sees what they predicted.');
+    }
+    function paintMind(box, first, second) {
+      var s = S.session;
+      var m = mindChanges(s, first, second);
+      var card = el('div', 'vcMind');
+      card.appendChild(el('h4', 'vcMindH', '🔄 Did they change their mind? (Q' + first.n + ' → Q' + second.n + ')'));
+      card.appendChild(el('p', 'vcMindLine', mindLine(m)));
+      if (second.kind !== 'mcq' && m.counts.changed + m.counts.same && !m.counts.toRight && !m.counts.stayRight) {
+        card.appendChild(el('p', 'vcHint', 'Mark the second answers (✓ ◐ ✗ or ✓ Confirm all) and this shows who moved to the right answer.'));
+      }
+      if (m.stuck.length) {
+        card.appendChild(el('p', 'vcMindStuck', '😬 Sure, and still not right: ' + m.stuck.map(function (id) { return (s.people[id] || { name: 'Student' }).name; }).join(', ')));
+      }
+      if (m.rows.length) {
+        var list = el('div', 'vcMindList');
+        m.rows.forEach(function (r) {
+          var row = el('div', 'vcMindRow ' + r.kind);
+          row.appendChild(el('b', 'vcMindName', (s.people[r.identity] || { name: 'Student' }).name));
+          var path = el('span', 'vcMindPath');
+          path.appendChild(el('span', 'vcMindBefore', (r.before || '—') + (r.sureBefore ? ' ' + sureIcon(r.sureBefore) : '')));
+          path.appendChild(el('span', 'vcMindArrow', ' → '));
+          path.appendChild(el('span', 'vcMindAfter', (r.after || '—') + (r.sureAfter ? ' ' + sureIcon(r.sureAfter) : '')));
+          row.appendChild(path);
+          row.appendChild(el('span', 'vcMindWord', MIND_WORDS[r.kind]));
+          list.appendChild(row);
+        });
+        card.appendChild(list);
+      }
+      box.appendChild(card);
+    }
     function paintAnswers(box) {
       var s = S.session;
       if (!s.questions.length) {
@@ -5186,6 +6227,11 @@
       var head = el('div', 'vcAnsHead');
       var t = el('div', 'vcAnsTitle');
       t.appendChild(el('span', 'vcKind', KIND_LABEL[q.kind]));
+      if (q.predict) t.appendChild(el('span', 'vcKind predict', '🔮 Prediction'));
+      var firstOf = q.again ? questionById(q.again) : null;
+      if (q.again) t.appendChild(el('span', 'vcKind again', '🔁 Second try' + (firstOf ? ' of Q' + firstOf.n : '')));
+      if (q.from === 'talk') t.appendChild(el('span', 'vcKind talk', '🎙 From your speech'));
+      else if (q.from === 'typed') t.appendChild(el('span', 'vcKind talk', '⌨ From your instruction'));
       t.appendChild(el('span', 'vcState ' + (q.open ? 'open' : 'closed'), q.open ? 'Open' : q.revealed ? 'Answer shown' : 'Closed'));
       head.appendChild(t);
       if (q.text) head.appendChild(el('p', 'vcAnsQ', 'Q' + q.n + '. ' + q.text));
@@ -5209,9 +6255,26 @@
         (st.right ? ' · ✓ ' + st.right : '') + (st.partial ? ' · ◐ ' + st.partial : '') + (st.wrong ? ' · ✗ ' + st.wrong : '') +
         (st.unmarked ? ' · ' + st.unmarked + ' to mark' : '') + (st.toConfirm ? ' · ' + st.toConfirm + ' to confirm' : '');
       head.appendChild(stats);
-      if (q.ai) head.appendChild(el('p', 'vcHint', '✨ Read off the worksheet by Chung GPT.'));
+      if (q.ai && !q.from) head.appendChild(el('p', 'vcHint', '✨ Read off the worksheet by Chung GPT.'));
+      else if (q.ai) head.appendChild(el('p', 'vcHint', '✨ Written by ' + aiName() + ' — check the answer before you show it.'));
+      // 🔮 How sure the class was.
+      if (q.predict || q.again) {
+        var sureT = sureTally(s, q);
+        if (sureT[1] + sureT[2] + sureT[3]) {
+          var sp = el('p', 'vcSureTally');
+          sp.appendChild(el('b', null, 'How sure: '));
+          sp.appendChild(el('span', null, SURE.slice().reverse().map(function (lv) { return lv.icon + ' ' + sureT[lv.v] + ' ' + lv.word.toLowerCase(); }).join(' · ')));
+          head.appendChild(sp);
+        }
+        if (q.predict) head.appendChild(el('p', 'vcHint', 'A prediction is not marked. Teach it, then press 🔁 Ask again to see who changed their mind.'));
+      }
       if (S.mode === 'live') {
         var acts = el('div', 'vcRow');
+        if (q.predict) {
+          var round2 = s.questions.filter(function (x) { return x.again === q.id; }).pop();
+          if (round2) acts.appendChild(btn('', '🔄 See Q' + round2.n + ' (asked again)', 'Who changed their mind', function () { S.focusQ = round2.id; paintSide(); }));
+          acts.appendChild(btn('vcPrimary vcAskAgain', round2 ? '🔁 Ask again once more' : '🔁 Ask again (after teaching)', 'Push the same question again: each student sees what they predicted, and you see who changed their mind', function () { askAgain(q); }));
+        }
         if (q.open) {
           acts.appendChild(btn('', '⏹ Close', 'Stop taking answers', function () { closeQuestion(q); }));
           acts.appendChild(btn('', '↻ Send again', 'Send it again to anyone who missed it', function () { pushQuestion(q); }));
@@ -5276,6 +6339,7 @@
       var ids = Object.keys(byQ);
       if (q.kind === 'mcq') {
         var counts = q.options.map(function () { return 0; });
+        var sureBy = (q.predict || q.again) ? sureTally(s, q).byOption : null;
         ids.forEach(function (id) { var v = byQ[id].v; if (typeof v === 'number' && counts[v] != null) counts[v]++; });
         var bars = el('div', 'vcBars');
         q.options.forEach(function (o, i) {
@@ -5287,6 +6351,10 @@
           track.appendChild(fill);
           row.appendChild(track);
           row.appendChild(el('span', 'vcBarN', String(counts[i])));
+          if ((q.predict || q.again) && sureBy && sureBy[i]) {
+            var bs = sureBy[i];
+            row.appendChild(el('span', 'vcBarSure', SURE.slice().reverse().filter(function (lv) { return bs[lv.v]; }).map(function (lv) { return lv.icon + bs[lv.v]; }).join(' ')));
+          }
           row.title = letter(i) + '. ' + o + ' — tap to see who chose it';
           row.setAttribute('role', 'button');
           row.tabIndex = 0;
@@ -5298,6 +6366,9 @@
         });
         box.appendChild(bars);
       }
+
+      // 🔄 The second round of a prediction: who changed their mind.
+      if (q.again && firstOf) paintMind(box, firstOf, q);
 
       // Every answer.
       var list = el('div', 'vcAnsList');
@@ -5311,6 +6382,7 @@
         if (p.kind === 'trial') top.appendChild(el('span', 'vcTag', 'Trial'));
         if (p.kind === 'makeup') top.appendChild(el('span', 'vcTag', 'Make-up'));
         if (p.via === 'zoom') top.appendChild(el('span', 'vcTag zoom', '📱 Zoom'));
+        if (e.sure) top.appendChild(el('span', 'vcSureTag', sureWord(e.sure)));
         if (e.edits) top.appendChild(el('span', 'vcMuted', 'changed ' + e.edits + '×'));
         top.appendChild(el('span', 'vcMuted', new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
         row.appendChild(top);
@@ -5956,6 +7028,8 @@
     function forget() {
       close();
       if (S.mirrorOff) { try { S.mirrorOff(); } catch (e) {} S.mirrorOff = null; }
+      talkStop(true, true);
+      S.talk = null;
       S.session = null; S.reports = {}; S.compose = null; S.images = {}; S.removed = {}; S.outbox = {};
       S.progress = null; S.progressState = '';
       S.status = null; S.lists = null; S.box = null; S.me = null; S.passOff = false; S.trialOff = false;
