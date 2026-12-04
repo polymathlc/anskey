@@ -36,11 +36,14 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.208.0';
+  var VERSION = '1.223.0';
   var DB_NAME = 'polymath-live-class-rec';
   var DB_VERSION = 1;
   var HEAD = 1280 * 1024;                 // = LESSON_UP_HEAD
   var DOC_ID = 'liveclass';               // the compose service's "worksheet" for every class
+  // 🧪 A demo's recording is filed apart from every real class: its own
+  // "worksheet" name, never a worksheet of the teacher's, kept 7 days.
+  var DEMO_DOC_ID = 'livedemo';
   var CHUNK_MS = 1000;                    // MediaRecorder timeslice
   var PIECE_MS = 30000;                   // a piece every ~30 seconds…
   var PIECE_MAX = 8 * 1024 * 1024;        // …or every 8 MB, whichever comes first
@@ -66,7 +69,8 @@
   function extOf(type) { return /mp4/i.test(str(type)) ? 'mp4' : /ogg/i.test(str(type)) ? 'ogg' : 'webm'; }
   function jobId(epoch, startedAt) { return 'e' + Math.floor(num(epoch)) + 'p' + Math.floor(num(startedAt)).toString(36); }
   function validJobId(id) { return /^e\d{1,16}p[0-9a-z]{1,12}$/.test(str(id)); }
-  function partName(id, i) { return 'pdf-annotator/lesson-' + DOC_ID + '-' + id + '.part-' + String(i).padStart(4, '0'); }
+  function docIdOf(job) { return job && job.demo === true ? DEMO_DOC_ID : DOC_ID; }
+  function partName(id, i, docId) { return 'pdf-annotator/lesson-' + (docId === DEMO_DOC_ID ? DEMO_DOC_ID : DOC_ID) + '-' + id + '.part-' + String(i).padStart(4, '0'); }
 
   // The one door into a stored job.
   function cleanJob(j) {
@@ -90,7 +94,8 @@
       pieces: pieces, docs: (Array.isArray(j.docs) ? j.docs : []).filter(function (d) { return d && /^[A-Za-z0-9_-]{1,64}$/.test(str(d.id)); })
         .slice(0, 6).map(function (d) { return { id: str(d.id), name: str(d.name).slice(0, 120) }; }),
       tries: Math.floor(num(j.tries)), error: str(j.error).slice(0, 300), url: str(j.url).slice(0, 2000), path: str(j.path).slice(0, 300),
-      bytes: Math.floor(num(j.bytes)), uploaded: Math.floor(num(j.uploaded)), trim: Math.max(0, Math.floor(num(j.trim)))
+      bytes: Math.floor(num(j.bytes)), uploaded: Math.floor(num(j.uploaded)), trim: Math.max(0, Math.floor(num(j.trim))),
+      demo: j.demo === true
     };
   }
   // Where the next piece starts: HEAD, or where the last one ended.
@@ -212,7 +217,7 @@
   }
 
   var pure = {
-    VERSION: VERSION, HEAD: HEAD, DOC_ID: DOC_ID, CHUNK_MS: CHUNK_MS, PIECE_MS: PIECE_MS, PIECE_MAX: PIECE_MAX, PIECE_MIN: PIECE_MIN,
+    VERSION: VERSION, HEAD: HEAD, DOC_ID: DOC_ID, DEMO_DOC_ID: DEMO_DOC_ID, docIdOf: docIdOf, CHUNK_MS: CHUNK_MS, PIECE_MS: PIECE_MS, PIECE_MAX: PIECE_MAX, PIECE_MIN: PIECE_MIN,
     MAX_PARTS: MAX_PARTS, MAX_BYTES: MAX_BYTES, STALE_MS: STALE_MS, FRAME: FRAME, CAM_BOX: CAM_BOX, VIDEO_BPS: VIDEO_BPS, AUDIO_BPS: AUDIO_BPS,
     streamable: streamable, extOf: extOf, jobId: jobId, validJobId: validJobId, partName: partName, cleanJob: cleanJob, lastTo: lastTo,
     nextPiece: nextPiece, uploadedBytes: uploadedBytes, percent: percent, chunksFor: chunksFor, fit: fit, frameLayout: frameLayout,
@@ -304,7 +309,7 @@
       var mime = pickMime(function (t) { return root.MediaRecorder.isTypeSupported(t); });
       if (!mime) return Promise.reject(new Error('This browser cannot record the class.'));
       var job = cleanJob({ id: id, uid: opts.uid, epoch: opts.epoch, startedAt: startedAt, slot: opts.slot, slotLabel: opts.slotLabel,
-        type: mime.split(';')[0], state: 'recording', beat: startedAt, pieces: [], docs: [] });
+        type: mime.split(';')[0], state: 'recording', beat: startedAt, pieces: [], docs: [], demo: opts.demo === true });
       var r = {
         id: id, job: job, seq: 0, bytes: 0, t0: (root.performance && performance.now()) || startedAt, saving: Promise.resolve(),
         canvas: document.createElement('canvas'), videos: {}, audio: {}, ctx: null, dest: null, rec: null, timer: 0, beatTimer: 0,
@@ -382,6 +387,8 @@
       emit();
     }
     function noteDoc(r, doc) {
+      // A demo's video never goes onto a worksheet a class will open.
+      if (r.job.demo) return;
       if (!doc || !/^[A-Za-z0-9_-]{1,64}$/.test(str(doc.id))) return;
       if (r.job.docs.some(function (d) { return d.id === doc.id; }) || r.job.docs.length >= 6) return;
       r.job.docs.push({ id: str(doc.id), name: str(doc.name).slice(0, 120) });
@@ -557,7 +564,7 @@
     async function sendPiece(job, piece) {
       var blob = await blobRange(job, piece.from, piece.to);
       if (blob.size !== piece.to - piece.from) throw new Error('A piece of the recording came out the wrong size.');
-      await env.put(partName(job.id, piece.i), blob, job.type);
+      await env.put(partName(job.id, piece.i, docIdOf(job)), blob, job.type);
       piece.done = true;
       job.lastPieceAt = nowFn();
       // Memory no longer needs what is now on the device and in the cloud.
@@ -612,7 +619,8 @@
         job.state = 'done';
         await store.putJob(job);
         doneUntil = nowFn() + DONE_SHOW_MS;
-        say('📼 The class recording' + (job.slotLabel ? ' (' + job.slotLabel + ')' : '') + ' is saved' + (job.docs.length ? ' and on its worksheet' : '') + '.');
+        say(job.demo ? '🧪 The demo recording is saved in Demo mode → Demo recordings (kept 7 days, never shown to a student).'
+          : '📼 The class recording' + (job.slotLabel ? ' (' + job.slotLabel + ')' : '') + ' is saved' + (job.docs.length ? ' and on its worksheet' : '') + '.');
         await store.drop(job.id).catch(function () {});
         delete cache[job.id];
         emit();
@@ -646,17 +654,17 @@
           headEnd = raw.size;
         }
         var head = new Blob((plan.head || []).concat([raw.slice(plan.cut, headEnd)]), { type: job.type });
-        await env.put(partName(job.id, 0), head, job.type);
+        await env.put(partName(job.id, 0, docIdOf(job)), head, job.type);
         count = pieces.length + 1;
         bytes = head.size + pieces.reduce(function (s, p) { return s + (p.to - p.from); }, 0);
         if (!pieces.length && job.pieces.length) job.pieces = [];
       } else {
         var whole = typeof env.finishWhole === 'function' ? await env.finishWhole(raw) : raw;
-        await env.put(partName(job.id, 0), whole, job.type);
+        await env.put(partName(job.id, 0, docIdOf(job)), whole, job.type);
         count = 1; bytes = whole.size;
       }
       try {
-        return await env.compose({ type: 'compose', docId: DOC_ID, id: job.id, ext: extOf(job.type), parts: count, contentType: job.type, bytes: bytes });
+        return await env.compose({ type: 'compose', docId: docIdOf(job), id: job.id, ext: extOf(job.type), parts: count, contentType: job.type, bytes: bytes });
       } catch (e) {
         // The cloud lost a piece: send them all again next time round.
         if (/not in the cloud|has not reached|did not reach/i.test(str(e && e.message))) { job.pieces.forEach(function (p) { p.done = false; }); job.state = 'finishing'; }
@@ -669,13 +677,13 @@
       var list = jobsSeen.map(function (j) {
         var r = live[j.id];
         var bytes = r ? r.bytes : j.bytes;
-        return { id: j.id, epoch: j.epoch, startedAt: j.startedAt, slotLabel: j.slotLabel, state: j.state, recording: !!r,
+        return { id: j.id, epoch: j.epoch, startedAt: j.startedAt, slotLabel: j.slotLabel, state: j.state, recording: !!r, demo: !!j.demo,
           bytes: bytes, percent: percent(uploadedBytes(j), Math.max(bytes, 1)), tries: j.tries, error: j.error };
       });
       Object.keys(live).forEach(function (id) {
         if (!list.some(function (x) { return x.id === id; })) {
           var r = live[id];
-          list.push({ id: id, epoch: r.job.epoch, startedAt: r.job.startedAt, slotLabel: r.job.slotLabel, state: 'recording', recording: true, bytes: r.bytes, percent: percent(uploadedBytes(r.job), Math.max(r.bytes, 1)) });
+          list.push({ id: id, epoch: r.job.epoch, startedAt: r.job.startedAt, slotLabel: r.job.slotLabel, state: 'recording', recording: true, demo: !!r.job.demo, bytes: r.bytes, percent: percent(uploadedBytes(r.job), Math.max(r.bytes, 1)) });
         }
       });
       return list;

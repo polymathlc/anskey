@@ -5,6 +5,23 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🧪 v1.223.0 — Live class: Demo mode, a practice class only you can see
+
+- **🧪 Demo mode** is a card on the live class start screen. **Start demo** opens a practice class in its own
+  room: no lesson slot, no lesson-time door, any day and any hour, and it is never shown to a student — the 🎥
+  button does not light up for them, the class link does not lead to it, the server tells them nothing about it
+  and refuses them if they try. The window has an amber border and a 🧪 DEMO tag so it is never mistaken for a
+  real class.
+- **Join it yourself as students**: 👤 + Student opens a demo student window beside yours (up to six on one
+  screen, sound off by default so there is no echo, camera off). ↗ Student tab — or the link and QR on the card —
+  opens one in another tab or on your phone signed in to your own account (`?live&demo=Name`). Every feature
+  works: questions, AI marks, Predict cards, hands, the transcript, Zoom hybrid.
+- **Nothing reaches a real child**: no points, no attendance, no parent reports or emails (a test email to
+  yourself still goes), no progress book. The demo's record lives in `users/{you}/liveDemo`, apart from every
+  lesson.
+- **📼 Demo recordings** are kept in their own hidden place (`lesson-livedemo-…`, never on a worksheet and never
+  in Recordings), listed on the demo card, and **deleted automatically after 7 days** (or at once with 🗑).
+
 ## 🎙 v1.222.0 — Live class: what you say becomes a question, and 🔮 Predict cards
 
 - **🎙 Transcript** on the live class bar (and the new 🎙 Speech tab): press Start and what you say is written out as

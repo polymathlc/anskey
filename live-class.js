@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.222.0';
+  var VERSION = '1.223.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -65,6 +65,7 @@
   var PREF_KEY = 'polymath.liveClass.prefs.v1';
   var OUTBOX_PREFIX = 'polymath.liveClass.outbox.v1:';
   var PICK_KEY = 'polymath.liveClass.pick.v1';
+  var DEMO_PREF_KEY = 'polymath.liveClass.prefs.v1:demo';   // 🧪 a demo student window's own choices
   // 🔗 This device's own class link (v1.210.0): the code from a personal link
   // or a PIN, kept so next time "You are Amy Tan — Join" is one tap.
   var PASS_KEY = 'polymath.liveClass.pass.v1';
@@ -465,7 +466,7 @@
   }
   function cleanPerson(p) {
     return {
-      identity: str(p.identity), name: oneLine(p.name, LIMITS.name) || 'Student', kind: ['roster', 'makeup', 'trial'].indexOf(p.kind) !== -1 ? p.kind : 'roster',
+      identity: str(p.identity), name: oneLine(p.name, LIMITS.name) || 'Student', kind: ['roster', 'makeup', 'trial', 'demo'].indexOf(p.kind) !== -1 ? p.kind : 'roster',
       rosterId: validId(p.rosterId) || /^[A-Za-z0-9_-]{1,128}$/.test(str(p.rosterId)) ? str(p.rosterId) : '',
       home: oneLine(p.home, 120), joinedAt: Number(p.joinedAt) || 0, leftAt: Number(p.leftAt) || 0,
       ms: Number(p.ms) || 0, hands: Number(p.hands) || 0, here: !!p.here, since: Number(p.since) || 0,
@@ -1621,7 +1622,10 @@
       talkSource: p.talkSource === 'class' || /^[A-Za-z0-9+/=_-]{8,200}$/.test(str(p.talkSource)) ? str(p.talkSource) : 'class',
       talkSpan: TALK.spans.indexOf(Number(p.talkSpan)) !== -1 ? Number(p.talkSpan) : TALK.span,
       talkUse: p.talkUse === 'typed' ? 'typed' : 'talk',
-      makeWant: MAKE_WANTS.indexOf(p.makeWant) !== -1 ? p.makeWant : 'any' };
+      makeWant: MAKE_WANTS.indexOf(p.makeWant) !== -1 ? p.makeWant : 'any',
+      // 🧪 v1.223.0: a demo student window plays the class with its sound OFF
+      // unless asked (the teacher's own speakers into their own microphone).
+      quiet: p.quiet !== false };
   }
 
   /* 🔗 Personal links and PINs (v1.210.0). The server makes and checks the
@@ -1852,6 +1856,153 @@
     return roleOfIdentity(identity) === 'teacher' && source === 'screen_audio' && str(name) === ZOOM.name;
   }
 
+  /* ================================================================
+     🧪 DEMO MODE (v1.223.0)
+     Zhi Kai, 4 Dec 2026: "a demo mode where i can launch the live lesson and
+     also connect as a student at the same time. record in a temporary place
+     hidden from all students. students cannot see me going live. a place
+     where i can demo without limits."
+     - The server (functions/live-class.js, action `demo`, teacher only) keeps
+       the demo in its own server-only switch and NEVER writes the public
+       mirror, so no child's button glows and nothing says the teacher is live.
+     - The teacher's window runs the very same class code with `demoEnvOf`
+       swapped in for `env`: that is the ONE place a demo differs. Points,
+       parent emails, the progress book, absences, attendance, the door, the
+       lesson slot and Links & PINs are all switched off THERE, so no path in
+       the window can reach a real child's record by forgetting to ask.
+     - Demo students are the teacher's own account in a STUDENT window
+       (`create` with `env.demoSeat`): as many as DEMO_HERE_MAX on this page,
+       or `?live&demo` in another tab or on the teacher's phone. Each is
+       `g:demo-<n>`, kind `demo`, on the server's say-so.
+     - Its record and its recording go to `users/{teacher}/liveDemo/{epoch}`
+       and `pdf-annotator/lesson-livedemo-<job>`: never a worksheet, never the
+       class Recordings, never a student's screen; DEMO_KEEP_DAYS later they
+       are deleted (`demoStale`, run when the teacher opens the window).
+     ================================================================ */
+  var DEMO_STUDENTS_MAX = 30;            // = the server's DEMO_STUDENTS_MAX
+  var DEMO_HERE_MAX = 6;                 // demo student windows on ONE page
+  var DEMO_KEEP_DAYS = 7;
+  var DEMO_LABEL = '🧪 Demo';
+  var DEMO_OFF = Object.freeze(['attendance', 'letin', 'passes', 'repass', 'settings', 'roster', 'pass', 'trial', 'study']);
+  var DEMO_WORDS = Object.freeze({
+    points: '🧪 Demo: no points go to the reward register.',
+    email: '🧪 Demo mode never emails a parent. Press ✉ Test to send the report to your own inbox.',
+    off: '🧪 That is switched off in demo mode.',
+    closed: 'The demo is not running. Start it from 🎥 Live class → 🧪 Demo mode.'
+  });
+  // `?live&demo` (or `&demo=Amy`): this tab joins the running demo as a student.
+  function demoFromSearch(search) {
+    var q = str(search).replace(/^\?/, '');
+    var m = /(?:^|&)demo(?:=([^&]*))?(?:&|$)/.exec(q);
+    if (!m) return null;
+    var name = '';
+    try { name = m[1] ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : ''; } catch (e) { name = ''; }
+    return { name: oneLine(name, LIMITS.name) };
+  }
+  function demoLink(classLink, name) {
+    var base = str(classLink);
+    if (!base) return '';
+    var n = oneLine(name, LIMITS.name);
+    return base + (base.indexOf('?') === -1 ? '?' : '&') + 'demo' + (n ? '=' + encodeURIComponent(n) : '');
+  }
+  function demoSeat(v) { var n = Math.floor(Number(v)); return n >= 1 && n <= DEMO_STUDENTS_MAX ? n : 0; }
+  // The lowest seat no demo window here is using. A seat another tab or the
+  // phone took simply moves that one over (the same identity joins again).
+  // `from` starts the search further up: a second tab or the phone starts
+  // above the seats the teacher's own page uses (1…DEMO_HERE_MAX), so the
+  // two never take each other's place.
+  function demoSeatFree(taken, from) {
+    var used = {};
+    (Array.isArray(taken) ? taken : []).forEach(function (n) { var k = demoSeat(n); if (k) used[k] = true; });
+    var start = demoSeat(from) || 1;
+    for (var j = 0; j < DEMO_STUDENTS_MAX; j++) {
+      var i = ((start - 1 + j) % DEMO_STUDENTS_MAX) + 1;
+      if (!used[i]) return i;
+    }
+    return 0;
+  }
+  // Where a demo student opened in ANOTHER tab looks for a seat first.
+  function demoAwaySeat(rand) {
+    var r = Number(rand);
+    if (!(r >= 0 && r < 1)) r = 0;
+    return DEMO_HERE_MAX + 1 + Math.floor(r * (DEMO_STUDENTS_MAX - DEMO_HERE_MAX));
+  }
+  function demoName(name, n) { return oneLine(name, LIMITS.name) || ('Demo student ' + (demoSeat(n) || 1)); }
+  function isDemoIdentity(id) { return /^g:demo-\d{1,2}$/.test(str(id)) && !!demoSeat(str(id).slice(7)); }
+  // Which demo records are old enough to delete: { epoch, startedAt }[] → epochs.
+  function demoStale(rows, nowMs, keepDays) {
+    var keep = (Number(keepDays) > 0 ? Number(keepDays) : DEMO_KEEP_DAYS) * 86400000;
+    var t = Number(nowMs) || 0;
+    return (Array.isArray(rows) ? rows : []).filter(function (r) {
+      var at = Number(r && (r.startedAt || r.epoch)) || 0;
+      return at > 0 && t - at > keep;
+    }).map(function (r) { return Number(r.epoch) || 0; }).filter(function (e) { return e > 0; });
+  }
+  function demoLeft(startedAt, nowMs, keepDays) {
+    var keep = (Number(keepDays) > 0 ? Number(keepDays) : DEMO_KEEP_DAYS) * 86400000;
+    var ms = (Number(startedAt) || 0) + keep - (Number(nowMs) || 0);
+    if (ms <= 0) return 'deleted soon';
+    var days = Math.ceil(ms / 86400000);
+    return 'deleted in ' + days + ' day' + (days === 1 ? '' : 's');
+  }
+  function demoRefuse(words, code) { var e = new Error(words); e.code = code || 'demo_off'; return Promise.reject(e); }
+  // THE one place a demo differs from a class: the window's `env`, wrapped.
+  // `base.demo` is the glue's demo store { loadSession, saveSession,
+  // savePhoto, loadPhoto, recordings, remove, sweep }.
+  function demoEnvOf(base) {
+    base = base || {};
+    var d = base.demo && typeof base.demo === 'object' ? base.demo : {};
+    var env = {};
+    Object.keys(base).forEach(function (k) { env[k] = base[k]; });
+    env.isDemo = true;
+    env.call = function (action, body) {
+      body = body && typeof body === 'object' ? body : {};
+      if (typeof base.call !== 'function') return demoRefuse('The live class is not available here.', 'unavailable');
+      if (action === 'open') return base.call('demo', { op: 'open', fresh: body.fresh === true });
+      if (action === 'token') return base.call('demo', { op: 'token' });
+      if (action === 'close') return base.call('demo', { op: 'close' });
+      if (action === 'mute' || action === 'remove' || action === 'readmit') {
+        var b = {};
+        Object.keys(body).forEach(function (k) { b[k] = body[k]; });
+        b.demo = true;
+        return base.call(action, b);
+      }
+      if (DEMO_OFF.indexOf(action) !== -1) return demoRefuse(DEMO_WORDS.off);
+      return base.call(action, body);
+    };
+    // The demo's own record, kept apart from every real lesson's.
+    ['loadSession', 'saveSession', 'savePhoto', 'loadPhoto'].forEach(function (k) { env[k] = typeof d[k] === 'function' ? d[k] : null; });
+    env.recordings = null;
+    // Nothing reaches a real child: no points, no parent, no progress book.
+    env.award = function () { return Promise.resolve({ saved: false, reason: DEMO_WORDS.points }); };
+    env.parentEmails = function () { return Promise.resolve([]); };
+    env.sendEmail = function (msg) {
+      if (msg && msg.test === true && typeof base.sendEmail === 'function') return base.sendEmail(msg);
+      return demoRefuse(DEMO_WORDS.email, 'demo_email');
+    };
+    env.loadProgress = function () { return Promise.resolve({ v: 1, students: {} }); };
+    env.saveProgress = function () { return Promise.resolve(); };
+    env.loadAbsences = function () { return Promise.resolve({}); };
+    env.slots = function () { return Promise.resolve([]); };
+    env.guessSlot = function () { return ''; };
+    // The recording: marked demo, so it is filed in the demo's own place.
+    var rec = base.recorder;
+    if (rec && typeof rec.start === 'function') {
+      env.recorder = {};
+      Object.keys(rec).forEach(function (k) { if (typeof rec[k] === 'function') env.recorder[k] = rec[k]; });
+      env.recorder.start = function (opts) {
+        var o = {};
+        Object.keys(opts || {}).forEach(function (k) { o[k] = opts[k]; });
+        o.demo = true; o.slot = ''; o.slotLabel = DEMO_LABEL;
+        return rec.start(o);
+      };
+      env.recorder.status = function () { return (typeof rec.status === 'function' ? rec.status() || [] : []).filter(function (j) { return j && j.demo; }); };
+    } else {
+      env.recorder = null;
+    }
+    return env;
+  }
+
   var pure = {
     VERSION: VERSION, TOPIC: TOPIC, KINDS: KINDS, KIND_LABEL: KIND_LABEL, LIMITS: LIMITS,
     cleanQuestion: cleanQuestion, questionForStudent: questionForStudent, meantFor: meantFor,
@@ -1861,7 +2012,7 @@
     clozeAuto: clozeAuto, gapCount: gapCount, cleanKeyItems: cleanKeyItems, keyItemCompose: keyItemCompose, letter: letter, validImage: validImage,
     encode: encode, decode: decode, chunkImage: chunkImage, makeAssembler: makeAssembler,
     outboxAdd: outboxAdd, outboxAck: outboxAck, outboxDue: outboxDue,
-    emptySession: emptySession, personJoined: personJoined, personLeft: personLeft, minutesPresent: minutesPresent,
+    emptySession: emptySession, cleanPerson: cleanPerson, personJoined: personJoined, personLeft: personLeft, minutesPresent: minutesPresent,
     recordAnswer: recordAnswer, markOf: markOf, questionStats: questionStats, roster: roster,
     VERDICTS: VERDICTS, cleanMark: cleanMark, markWord: markWord, cleanVerdict: cleanVerdict, cleanVerdicts: cleanVerdicts,
     provisionalOf: provisionalOf, confirmedOf: confirmedOf, markSource: markSource, needsAiMark: needsAiMark,
@@ -1885,7 +2036,10 @@
     chunkStart: chunkStart, chunkStep: chunkStep, TALK_ENGINES: TALK_ENGINES, talkEngineFor: talkEngineFor,
     MAKE_WANTS: MAKE_WANTS, MAKE_LABEL: MAKE_LABEL, wantsPredict: wantsPredict, makeAsk: makeAsk, madeQuestion: madeQuestion,
     SURE: SURE, cleanSure: cleanSure, sureWord: sureWord, sureTally: sureTally, againCompose: againCompose, answerRight: answerRight,
-    mindChanges: mindChanges, mindLine: mindLine, MIND_WORDS: MIND_WORDS
+    mindChanges: mindChanges, mindLine: mindLine, MIND_WORDS: MIND_WORDS,
+    DEMO_STUDENTS_MAX: DEMO_STUDENTS_MAX, DEMO_HERE_MAX: DEMO_HERE_MAX, DEMO_KEEP_DAYS: DEMO_KEEP_DAYS, DEMO_LABEL: DEMO_LABEL, DEMO_OFF: DEMO_OFF, DEMO_WORDS: DEMO_WORDS,
+    demoFromSearch: demoFromSearch, demoLink: demoLink, demoSeat: demoSeat, demoSeatFree: demoSeatFree, demoAwaySeat: demoAwaySeat, demoName: demoName,
+    isDemoIdentity: isDemoIdentity, demoStale: demoStale, demoLeft: demoLeft, demoEnvOf: demoEnvOf
   };
 
   /* ================================================================
@@ -1917,13 +2071,22 @@
 
   function create(env) {
     env = env || {};
+    // 🧪 The env the window was made with. In demo mode `env` is swapped for
+    // demoEnvOf(baseEnv) and swapped back after (enterDemo / leaveDemo).
+    var baseEnv = env;
+    var demoSeatHere = demoSeat(env.demoSeat);
+    var storedPrefs = readJson(local(), demoSeatHere ? DEMO_PREF_KEY : PREF_KEY, {}) || {};
     var say = env.toast || function () {};
     var S = {
       mode: 'closed',          // closed | setup | start | wait | pick | joining | live | ended
       role: 'none',
       win: null, box: null, view: 'float',
       LK: null, room: null, url: '', identity: '', name: '', kind: '', rosterId: '', slot: '', epoch: 0, room_name: '',
-      prefs: cleanPrefs(readJson(local(), PREF_KEY, {})),
+      prefs: cleanPrefs(storedPrefs),
+      // 🧪 demo mode (v1.223.0): S.demo — this window is in the demo room;
+      // S.demoAs — it is a demo STUDENT window ({ n, name }); S.kids — the
+      // demo student windows this teacher's window opened on this page.
+      demo: !!demoSeatHere, demoAs: demoSeatHere ? { n: demoSeatHere, name: demoName(env.demoName, demoSeatHere) } : null, kids: [],
       leaving: false, rejoinTries: 0, rejoinTimer: 0,
       // teacher
       session: null, saveTimer: 0, tab: 'ask', compose: null, images: {}, pendingPhotos: {}, hands: {}, removed: {},
@@ -1947,14 +2110,18 @@
       if (typeof env.call !== 'function') return Promise.reject(new Error('The live class is not available here.'));
       return env.call(action, body || {});
     }
-    function savePrefs() { writeJson(local(), PREF_KEY, S.prefs); }
+    // A demo student starts with the camera off (an iPad lends a camera to one
+    // capture at a time, and the teacher's own window is already using it).
+    if (S.demoAs && typeof storedPrefs.cameraOff !== 'boolean') S.prefs.cameraOff = true;
+    function savePrefs() { writeJson(local(), S.demoAs ? DEMO_PREF_KEY : PREF_KEY, S.prefs); }
+    function winKey() { return WIN_KEY + ':' + (S.demoAs ? 'demo' : S.role); }
     function now() { return Date.now(); }
 
     /* ---------- the window frame ---------- */
     function build() {
       if (S.win) return S.win;
       var w = el('div', 'vcWin');
-      w.id = 'vcWin';
+      w.id = S.demoAs ? 'vcWinDemo' + S.demoAs.n : 'vcWin';
       w.setAttribute('role', 'dialog');
       w.setAttribute('aria-label', 'Live class');
       w.hidden = true;
@@ -1962,6 +2129,11 @@
       var head = el('div', 'vcHead');
       var title = el('div', 'vcTitle');
       title.appendChild(el('span', 'vcLiveDot'));
+      // 🧪 Says DEMO on every demo window, so a demo is never mistaken for a class.
+      S.demoTag = el('span', 'vcDemoTag', '🧪 DEMO');
+      S.demoTag.title = 'Demo mode: hidden from every student. Nothing here reaches a real child.';
+      S.demoTag.hidden = true;
+      title.appendChild(S.demoTag);
       S.titleText = el('span', 'vcTitleText', 'Live class');
       title.appendChild(S.titleText);
       S.netBadge = el('span', 'vcNet');
@@ -2012,6 +2184,11 @@
     function phone() { return (root.innerWidth || 1024) < 700; }
     function defaultBox() {
       var vw = root.innerWidth || 1024, vh = root.innerHeight || 768;
+      if (S.demoAs) {
+        // Demo students sit down the right, a step apart, over the teacher's window.
+        var dw = Math.min(440, vw * 0.4), dh = Math.min(420, vh * 0.6), step = ((S.demoAs.n - 1) % 4) * 34;
+        return { w: dw, h: dh, x: vw - dw - 16 - step, y: 90 + step };
+      }
       if (S.role === 'teacher') return { w: Math.min(1100, vw * 0.72), h: Math.min(760, vh * 0.8), x: vw * 0.26, y: 70 };
       return { w: Math.min(620, vw * 0.5), h: Math.min(560, vh * 0.72), x: vw - Math.min(620, vw * 0.5) - 16, y: 70 };
     }
@@ -2020,6 +2197,8 @@
       w.dataset.view = phone() && S.view === 'float' ? 'full' : S.view;
       w.dataset.role = S.role;
       w.dataset.mode = S.mode;
+      w.dataset.demo = S.demo ? (S.demoAs ? 'student' : 'teacher') : '';
+      if (S.demoTag) S.demoTag.hidden = !S.demo;
       if (w.dataset.view === 'full') { w.style.left = w.style.top = w.style.width = w.style.height = ''; return; }
       if (S.view === 'mini') {
         var mw = Math.min(340, vw - 16), mh = 230;
@@ -2027,7 +2206,7 @@
         w.style.left = mb.x + 'px'; w.style.top = mb.y + 'px'; w.style.width = mb.w + 'px'; w.style.height = mb.h + 'px';
         return;
       }
-      if (!S.box) S.box = readJson(local(), WIN_KEY + ':' + S.role, null) || defaultBox();
+      if (!S.box) S.box = (S.demoAs ? null : readJson(local(), winKey(), null)) || defaultBox();
       S.box = clampBox(S.box, vw, vh, S.role === 'teacher' ? 520 : 320, 300);
       w.style.left = S.box.x + 'px'; w.style.top = S.box.y + 'px'; w.style.width = S.box.w + 'px'; w.style.height = S.box.h + 'px';
     }
@@ -2039,7 +2218,7 @@
       placeWindow();
       layout();
     }
-    function rememberBox() { if (S.box) writeJson(local(), WIN_KEY + ':' + S.role, S.box); }
+    function rememberBox() { if (S.box && !S.demoAs) writeJson(local(), winKey(), S.box); }
     function wireDrag(handle) {
       var drag = null;
       handle.addEventListener('pointerdown', function (e) {
@@ -2078,6 +2257,7 @@
 
     function show() {
       build();
+      if (!S.win.parentNode && root.document && document.body) document.body.appendChild(S.win);
       S.role = role();
       S.win.hidden = false;
       if (phone()) S.view = 'full';
@@ -2098,12 +2278,15 @@
       if (S.mode === 'live' || S.mode === 'joining') { show(); if (S.view === 'mini') setView('float'); return; }
       S.role = r;
       show();
+      if (S.demoAs) return openDemoStudent();
       if (r === 'teacher') return openTeacher();
       return openStudent();
     }
 
     /* ---------- the teacher: keys, then the slot, then Start ---------- */
     function openTeacher() {
+      // The start screen is always the real class's: a demo is entered from it.
+      leaveDemo();
       S.mode = 'start';
       setTitle('Live class');
       paintBusy('Checking the live class…');
@@ -2261,6 +2444,7 @@
       card.appendChild(opts);
       S.body.appendChild(card);
       paintRecordings(card);
+      paintDemoCard();
       Promise.resolve(typeof env.slots === 'function' ? env.slots() : []).then(function (slots) {
         clear(sel);
         var list = Array.isArray(slots) ? slots : [];
@@ -2290,7 +2474,8 @@
       var seq = S.seq;
       Promise.resolve(env.recordings()).then(function (rows) {
         if (seq !== S.seq || S.mode !== 'start') return;
-        var local = env.recorder && typeof env.recorder.status === 'function' ? env.recorder.status() : [];
+        // 🧪 A demo's recording is listed in the demo card, never here.
+        var local = (env.recorder && typeof env.recorder.status === 'function' ? env.recorder.status() || [] : []).filter(function (j) { return !j.demo; });
         clear(list);
         var items = [];
         (Array.isArray(rows) ? rows : []).forEach(function (r) {
@@ -2356,8 +2541,284 @@
       var hit = (S.slotList || []).filter(function (x) { return x && typeof x === 'object' && x.slot === id; })[0];
       return hit && hit.label ? hit.label : id || '';
     }
+    /* ================================================================
+       🧪 DEMO MODE — the teacher's window, and the demo students
+       ================================================================ */
+    // Swap the window's env for the demo's: from here every call, record,
+    // photo, point and email goes through demoEnvOf's rules.
+    function enterDemo() {
+      if (S.demoAs) return;
+      if (!S.demo) {
+        dropPerVisit();
+        env = demoEnvOf(baseEnv);
+        S.demo = true;
+      }
+      if (S.win) placeWindow();
+    }
+    function leaveDemo() {
+      if (S.demoAs) return;
+      if (S.demo) {
+        env = baseEnv;
+        S.demo = false;
+        dropPerVisit();
+      }
+      // A demo's record never stays in hand where a real save could reach it.
+      if (S.session && S.session.demo) { clearTimeout(S.saveTimer); S.session = null; S.reports = {}; }
+      if (S.win) placeWindow();
+    }
+    // What was read for one kind of lesson is never carried into the other:
+    // the progress book (a demo child must never be merged into it) and the
+    // absences list.
+    function dropPerVisit() {
+      clearTimeout(S.saveTimer);
+      S.progress = null; S.progressState = '';
+      S.absences = null; S.absState = '';
+      S.att = null;
+    }
+    function startDemo(fresh) {
+      if (!isTeacher()) return;
+      if (fresh && !root.confirm('Start a NEW demo? Your demo students in the running one are taken out of it.')) return;
+      enterDemo();
+      startClass('', !!fresh);
+    }
+    // End a demo that is running while the teacher is on the start screen.
+    function endDemoIdle() {
+      if (!isTeacher()) return;
+      if (!root.confirm('End the demo? Every demo student window leaves it.')) return;
+      closeKids();
+      call('demo', { op: 'close' }).then(function () {
+        say('🧪 The demo has ended.');
+        S.status = Object.assign({}, S.status || {}, { demo: { open: false } });
+        if (S.mode === 'start') paintStart();
+      }, function (e) { say((e && e.message) || 'The demo could not be ended.'); });
+    }
+    function demoNameDraft() { return oneLine(S.demoNameDraft, LIMITS.name); }
+    function demoLinkHere() {
+      var base = typeof baseEnv.classLink === 'function' ? baseEnv.classLink() : '';
+      return demoLink(base, demoNameDraft());
+    }
+    function paintDemoCard() {
+      if (!isTeacher() || S.demoAs) return;
+      var d = (S.status && S.status.demo) || {};
+      var card = el('div', 'vcCard vcDemoCard');
+      var head = el('div', 'vcDemoHead');
+      head.appendChild(el('h3', null, '🧪 Demo mode'));
+      head.appendChild(el('span', 'vcDemoBadge', d.open ? '● running · only you can see it' : 'only you can see it'));
+      card.appendChild(head);
+      card.appendChild(el('p', 'vcMuted', 'A practice class to try things freely, then join it yourself as one or more students — in a window here, in another tab, or on your phone signed in as you.'));
+      var facts = el('ul', 'vcDemoFacts');
+      ['Students never see it: nothing glows, no link or list shows it, and only your account can get in.',
+        'No lesson time, slot, roster or PIN: it opens any time, as often as you like.',
+        'No points, attendance, parent emails or progress — no real child’s record is touched.',
+        'Recordings go to a hidden demo shelf below, never onto a worksheet, and are deleted after ' + DEMO_KEEP_DAYS + ' days.'
+      ].forEach(function (t) { facts.appendChild(el('li', null, t)); });
+      card.appendChild(facts);
+      var nameLab = el('label', 'vcField vcDemoName');
+      nameLab.appendChild(el('span', null, 'Demo student’s name (optional)'));
+      var nameIn = el('input');
+      nameIn.type = 'text'; nameIn.maxLength = LIMITS.name; nameIn.placeholder = 'Demo student 1';
+      nameIn.value = S.demoNameDraft || '';
+      nameIn.addEventListener('input', function () { S.demoNameDraft = nameIn.value; syncLink(); });
+      nameLab.appendChild(nameIn);
+      var row = el('div', 'vcRow');
+      if (d.open) {
+        row.appendChild(btn('vcPrimary vcDemoGo', '▶ Rejoin the demo', 'Back into the demo that is running', function () { startDemo(false); }));
+        row.appendChild(btn('', '↻ New demo', 'End the running demo and start an empty one', function () { startDemo(true); }));
+        row.appendChild(btn('vcDanger', 'End demo', 'End the demo for every demo student', endDemoIdle));
+      } else {
+        row.appendChild(btn('vcPrimary vcDemoGo', '🧪 Start demo', 'Open a practice class only you can see', function () { startDemo(false); }));
+      }
+      card.appendChild(row);
+      card.appendChild(nameLab);
+      var lr = el('div', 'vcLinkRow vcDemoLink');
+      lr.appendChild(el('span', 'vcMuted', 'Join as a student in another tab, or on your phone signed in to this account:'));
+      var code = el('code', 'vcDemoUrl', '');
+      lr.appendChild(code);
+      lr.appendChild(btn('', '⧉ Copy', 'Copy the demo student link', function () {
+        copyText(demoLinkHere()).then(function () { say('Demo student link copied. It only works signed in as you.'); });
+      }));
+      lr.appendChild(btn('', '↗ Open', 'Open a demo student in a new tab', function () {
+        try { root.open(demoLinkHere(), '_blank', 'noopener'); } catch (e) {}
+      }));
+      var qrWrap = el('div', 'vcDemoQr');
+      qrWrap.hidden = true;
+      lr.appendChild(btn('', '▦ QR', 'Show a QR code for your phone', function () {
+        qrWrap.hidden = !qrWrap.hidden;
+        clear(qrWrap);
+        if (!qrWrap.hidden) qrWrap.appendChild(qrNode(demoLinkHere(), 'vcQr'));
+      }));
+      card.appendChild(lr);
+      card.appendChild(qrWrap);
+      function syncLink() {
+        code.textContent = demoLinkHere();
+        if (!qrWrap.hidden) { clear(qrWrap); qrWrap.appendChild(qrNode(demoLinkHere(), 'vcQr')); }
+      }
+      syncLink();
+      paintDemoRecs(card);
+      S.body.appendChild(card);
+      sweepDemo();
+    }
+    // 📼 The demo shelf: this teacher's demo recordings, hidden from everyone
+    // else, each with how long it is kept and a 🗑.
+    function demoStore() { return baseEnv.demo && typeof baseEnv.demo === 'object' ? baseEnv.demo : null; }
+    function paintDemoRecs(card) {
+      var store = demoStore();
+      if (!store || typeof store.recordings !== 'function') return;
+      var sec = el('div', 'vcRecs vcDemoRecs');
+      var h = el('div', 'vcDemoHead');
+      h.appendChild(el('h4', null, '📼 Demo recordings'));
+      sec.appendChild(h);
+      var list = el('div', 'vcRecList');
+      list.appendChild(el('p', 'vcMuted', 'Loading…'));
+      sec.appendChild(list);
+      card.appendChild(sec);
+      var seq = S.seq;
+      Promise.resolve(store.recordings()).then(function (rows) {
+        if (seq !== S.seq || S.mode !== 'start') return;
+        var rec = baseEnv.recorder;
+        var local = (rec && typeof rec.status === 'function' ? rec.status() || [] : []).filter(function (j) { return j.demo && j.state !== 'done'; });
+        clear(list);
+        var items = [];
+        (Array.isArray(rows) ? rows : []).forEach(function (r) {
+          (Array.isArray(r.videos) && r.videos.length ? r.videos : [null]).forEach(function (v) { items.push({ r: r, v: v }); });
+        });
+        local.forEach(function (j) {
+          if (!items.some(function (it) { return it.v && it.v.id === j.id; })) items.push({ r: { epoch: j.epoch, startedAt: j.startedAt }, v: null, job: j });
+        });
+        items.sort(function (a, b) { return ((b.v && b.v.startedAt) || b.r.startedAt || 0) - ((a.v && a.v.startedAt) || a.r.startedAt || 0); });
+        if (!items.length) { list.appendChild(el('p', 'vcMuted', 'Nothing recorded in a demo yet. Press ⏺ Record in a demo to try it.')); return; }
+        if (typeof store.remove === 'function' && rows && rows.length) {
+          h.appendChild(btn('vcSmallBtn', '🗑 Delete all', 'Delete every demo recording and demo record now', function () {
+            if (!root.confirm('Delete every demo recording now?')) return;
+            Promise.all(rows.map(function (r) { return Promise.resolve(store.remove(r.epoch)).catch(function () {}); })).then(function () {
+              say('🗑 Demo recordings deleted.');
+              if (S.mode === 'start') paintStart();
+            });
+          }));
+        }
+        items.forEach(function (it) {
+          var row = el('div', 'vcRecRow');
+          var when = (it.v && it.v.startedAt) || it.r.startedAt;
+          row.appendChild(el('span', 'vcRecWhen', fmtDate(when) + ' · ' + new Date(when).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
+          row.appendChild(el('span', 'vcRecWhat', DEMO_LABEL + ' · ' + demoLeft(it.r.startedAt || when, now(), DEMO_KEEP_DAYS)));
+          if (it.v && it.v.url) {
+            row.appendChild(el('span', 'vcMuted', fmtRecClock(it.v.durationMs || 0)));
+            var a = el('a', 'vcBtn', '▶ Watch'); a.href = it.v.url; a.target = '_blank'; a.rel = 'noopener';
+            row.appendChild(a);
+          } else if (it.job) {
+            row.appendChild(el('span', 'vcRecUp', it.job.recording ? '⏺ recording now' : '☁ uploading from this device · ' + it.job.percent + '%'));
+          } else {
+            row.appendChild(el('span', 'vcMuted', 'not recorded'));
+          }
+          if (!it.job && typeof store.remove === 'function') {
+            row.appendChild(btn('', '🗑', 'Delete this demo now', function () {
+              if (!root.confirm('Delete this demo and its recording now?')) return;
+              Promise.resolve(store.remove(it.r.epoch)).then(function () {
+                say('🗑 Deleted.');
+                if (S.mode === 'start') paintStart();
+              }, function (e) { say((e && e.message) || 'It could not be deleted.'); });
+            }));
+          }
+          list.appendChild(row);
+        });
+      }, function () { if (seq === S.seq) { clear(list); list.appendChild(el('p', 'vcMuted', 'The demo recordings could not be loaded.')); } });
+    }
+    // Old demos go by themselves: once a visit, when the window first opens.
+    function sweepDemo() {
+      var store = demoStore();
+      if (S.demoSwept || !store || typeof store.sweep !== 'function') return;
+      S.demoSwept = true;
+      Promise.resolve(store.sweep(DEMO_KEEP_DAYS)).then(function (n) {
+        if (Number(n) > 0) say('🧹 ' + n + ' demo' + (n === 1 ? '' : 's') + ' older than ' + DEMO_KEEP_DAYS + ' days deleted.');
+      }, function () { S.demoSwept = false; });
+    }
+
+    /* ---- the demo students on this page ---- */
+    function liveKids() { S.kids = S.kids.filter(function (k) { return k && k.isOpen(); }); return S.kids; }
+    function addDemoStudent(name, from) {
+      if (S.demoAs) return null;
+      if (role() !== 'teacher') { say('Only the teacher can join the demo.'); return null; }
+      if (liveKids().length >= DEMO_HERE_MAX) { say('🧪 ' + DEMO_HERE_MAX + ' demo students is the most on one screen. Open another tab with ↗ for more.'); return null; }
+      var n = demoSeatFree(S.kids.map(function (k) { return k.demoSeat(); }), from);
+      if (!n) { say('Every demo seat is taken.'); return null; }
+      var kidEnv = {};
+      Object.keys(baseEnv).forEach(function (k) { kidEnv[k] = baseEnv[k]; });
+      // A demo student is the teacher's own account in a STUDENT window.
+      kidEnv.role = function () { return role() === 'teacher' ? 'student' : 'none'; };
+      kidEnv.demoSeat = n;
+      kidEnv.demoName = demoName(name, n);
+      ['onMirror', 'button', 'recorder', 'startTab', 'passCode', 'trialCode', 'demo'].forEach(function (k) { kidEnv[k] = null; });
+      kidEnv.onDemoLeave = function (seat) {
+        S.kids = S.kids.filter(function (k) { return k.demoSeat() !== seat; });
+        if (S.mode === 'live') paintControls();
+      };
+      var kid = create(kidEnv);
+      S.kids.push(kid);
+      kid.open();
+      return kid;
+    }
+    function closeKids() {
+      var list = S.kids.slice();
+      S.kids = [];
+      list.forEach(function (k) { try { k.close(); } catch (e) {} });
+    }
+    // `?live&demo` in another tab, or the teacher's phone: one demo student
+    // window here, no teacher window.
+    function demoHere(name) {
+      if (S.demoAs) return null;
+      return addDemoStudent(name, demoAwaySeat(Math.random()));
+    }
+
+    /* ---- a demo STUDENT window (S.demoAs) ---- */
+    function openDemoStudent() {
+      if (!S.demoAs) return;
+      S.role = 'student';
+      S.demo = true;
+      S.kind = 'demo';
+      S.mode = 'joining';
+      placeWindow();
+      setTitle(S.demoAs.name);
+      paintBusy('Joining the demo as ' + S.demoAs.name + '…');
+      blessAudio();
+      var seq = ++S.seq;
+      call('demo', { op: 'join', n: S.demoAs.n, name: S.demoAs.name }).then(function (res) {
+        if (seq !== S.seq || S.mode !== 'joining') return;
+        S.demoAs.name = res.name || S.demoAs.name;
+        S.kind = 'demo'; S.rosterId = '';
+        return connect(res);
+      }).catch(function (e) {
+        if (seq !== S.seq) return;
+        S.mode = 'pick';
+        if (e && e.code === 'demo_closed') return paintDemoClosed(e.message);
+        paintError(e, openDemoStudent);
+      });
+    }
+    function paintDemoClosed(message) {
+      S.mode = 'ended';
+      placeWindow();
+      clear(S.body);
+      var box = el('div', 'vcCenter vcWait');
+      box.appendChild(el('div', 'vcBig', '🧪'));
+      box.appendChild(el('h3', null, 'The demo is not running'));
+      box.appendChild(el('p', 'vcMuted', message || DEMO_WORDS.closed));
+      var row = el('div', 'vcRow');
+      row.appendChild(btn('vcPrimary', 'Try again', null, openDemoStudent));
+      row.appendChild(btn('', 'Close', null, function () { close(); }));
+      box.appendChild(row);
+      S.body.appendChild(box);
+    }
+    function quietHere() { return !!(S.demoAs && S.prefs.quiet !== false); }
+    function applyQuiet() {
+      Object.keys(S.mediaEls).forEach(function (k) {
+        var m = S.mediaEls[k];
+        if (m && m.el && m.el.tagName === 'AUDIO') m.el.muted = quietHere();
+      });
+      if (S.room) showAudioGate(!S.room.canPlaybackAudio && !answerOnlyHere());
+    }
+
     function loadSession(res) {
       var fresh = emptySession(res.epoch, res.slot, res.startedAt);
+      if (S.demo) fresh.demo = true;
       if (typeof env.loadSession !== 'function') { S.session = fresh; return Promise.resolve(); }
       return Promise.resolve(env.loadSession(res.epoch)).then(function (saved) {
         if (saved && Number(saved.epoch) === Number(res.epoch)) {
@@ -2369,7 +2830,8 @@
           S.session = fresh;
         }
         S.session.slotLabel = S.slotLabel || S.session.slotLabel || '';
-      }, function () { S.session = fresh; S.session.slotLabel = S.slotLabel || ''; });
+        if (S.demo) S.session.demo = true;
+      }, function () { S.session = fresh; S.session.slotLabel = S.slotLabel || ''; if (S.demo) S.session.demo = true; });
     }
     function saveSoon() {
       if (!isTeacher() || !S.session) return;
@@ -2379,6 +2841,8 @@
     function saveNow() {
       clearTimeout(S.saveTimer);
       if (!S.session || typeof env.saveSession !== 'function') return Promise.resolve();
+      // 🧪 A demo's record is saved only by the demo's store, a class's only by the class's.
+      if (!!S.session.demo !== !!S.demo) return Promise.resolve();
       var snap = JSON.parse(JSON.stringify(S.session));
       return Promise.resolve(env.saveSession(snap.epoch, snap)).catch(function (e) {
         if (!S.saveWarned) { S.saveWarned = true; say('The class record could not be saved just now: ' + ((e && e.message) || e)); }
@@ -2387,7 +2851,8 @@
 
     function endClass() {
       if (!isTeacher()) return;
-      if (!root.confirm('End the class for everyone?')) return;
+      if (!root.confirm(S.demo ? 'End the demo? Your demo student windows leave it too.' : 'End the class for everyone?')) return;
+      if (S.demo) closeKids();
       broadcast({ t: 'end' });
       if (S.session) { S.session.endedAt = now(); Object.keys(S.session.people).forEach(function (k) { S.session = personLeft(S.session, k, now()); }); }
       var done = saveNow();
@@ -3213,7 +3678,7 @@
         var r = S.room; S.room = null;
         if (r) { try { r.disconnect(); } catch (err) {} }
         S.mode = S.role === 'teacher' ? 'start' : 'pick';
-        paintError(friendlyMediaError(e), S.role === 'teacher' ? openTeacher : function () { paintPick(); });
+        paintError(friendlyMediaError(e), S.role === 'teacher' ? openTeacher : S.demoAs ? openDemoStudent : function () { paintPick(); });
       });
     }
     function friendlyMediaError(e) {
@@ -3318,9 +3783,11 @@
       if (S.mode === 'closed') return;
       S.mode = 'joining';
       paintBusy('Joining the class again…');
-      var p = S.role === 'teacher' ? call('token', {}) : call('token', { pick: lastPick(), takeover: false });
+      var p = S.role === 'teacher' ? call('token', {})
+        : S.demoAs ? call('demo', { op: 'join', n: S.demoAs.n, name: S.demoAs.name })
+        : call('token', { pick: lastPick(), takeover: false });
       p.then(function (res) { return connect(res); }).catch(function (e) {
-        if (e && e.code === 'class_closed') return S.role === 'teacher' ? paintGone('The class has ended.') : paintStudentEnded();
+        if (e && (e.code === 'class_closed' || e.code === 'demo_closed')) return S.role === 'teacher' ? paintGone(S.demo ? 'The demo has ended.' : 'The class has ended.') : paintStudentEnded();
         if (e && e.code === 'already_in') return paintAlreadyIn(lastPick(), e.message);
         if (S.rejoinTries >= LIMITS.rejoinTries) return paintGone('The connection to the class was lost.', true);
         S.rejoinTries++;
@@ -3404,12 +3871,12 @@
     function paintLive() {
       S.mode = 'live';
       placeWindow();
-      setTitle(S.role === 'teacher' ? 'Live class' + (S.slotLabel ? ' · ' + S.slotLabel : '') : 'Live class · ' + S.name);
+      setTitle(S.demoAs ? 'Demo student · ' + S.name : S.role === 'teacher' ? (S.demo ? 'Demo class — only you can see it' : 'Live class' + (S.slotLabel ? ' · ' + S.slotLabel : '')) : 'Live class · ' + S.name);
       clear(S.body);
       var live = el('div', 'vcLive');
       S.stage = el('div', 'vcStage');
       S.main = el('div', 'vcMain');
-      S.mainEmpty = el('div', 'vcMainEmpty', S.role === 'teacher' ? 'Waiting for students…' : 'Waiting for your teacher’s video…');
+      S.mainEmpty = el('div', 'vcMainEmpty', S.role === 'teacher' ? (S.demo ? '🧪 Press 👤 + Student to join your own demo as a student.' : 'Waiting for students…') : 'Waiting for your teacher’s video…');
       S.main.appendChild(S.mainEmpty);
       S.grid = el('div', 'vcGrid');
       S.pip = el('div', 'vcPip');
@@ -3489,8 +3956,16 @@
         }));
         var hands = Object.keys(S.hands).length;
         S.bar.appendChild(ctl(hands ? 'vcHands' : '', '✋ ' + hands, hands ? hands + ' hand' + (hands === 1 ? '' : 's') + ' up' : 'No hands up', !!hands, function () { S.tab = 'people'; paintSide(); }));
+        if (S.demo) {
+          // 🧪 Be a student in your own demo: a window here, or another tab.
+          var kidsHere = liveKids().length;
+          S.bar.appendChild(ctl('vcDemoAdd', '👤 + Student' + (kidsHere ? ' (' + kidsHere + ')' : ''), 'Join your demo as a student, in a window on this screen (up to ' + DEMO_HERE_MAX + ')', false, function () { addDemoStudent(''); paintControls(); }));
+          S.bar.appendChild(ctl('vcDemoTab', '↗ Student tab', 'Open a demo student in a new tab (or copy the link for your phone from the start screen)', false, function () {
+            try { root.open(demoLinkHere(), '_blank', 'noopener'); } catch (e) {}
+          }));
+        }
         S.bar.appendChild(el('span', 'vcBarGap'));
-        S.bar.appendChild(ctl('vcEnd', 'End class', 'End the class for everyone', false, endClass));
+        S.bar.appendChild(ctl('vcEnd', S.demo ? 'End demo' : 'End class', S.demo ? 'End the demo (only your demo students are in it)' : 'End the class for everyone', false, endClass));
       } else {
         S.bar.appendChild(ctl(S.handUp ? 'vcHandUp' : '', S.handUp ? '✋ Hand up' : '✋', S.handUp ? 'Put your hand down' : 'Raise your hand', S.handUp, function () {
           S.handUp = !S.handUp;
@@ -3508,6 +3983,12 @@
         }));
         var qCount = openQuestions().length;
         if (qCount && S.popMin) S.bar.appendChild(ctl('vcQPill', '❓ Question', 'Show the question', true, function () { S.popMin = false; paintQuestion(); paintControls(); }));
+        if (S.demoAs) {
+          var quiet = quietHere();
+          S.bar.appendChild(ctl('vcDemoSound' + (quiet ? ' off' : ''), quiet ? '🔇 Sound' : '🔊 Sound', quiet ? 'This demo student plays no sound (so your speakers do not echo into your microphone). Press to hear the class — wear headphones.' : 'Mute this demo student window', !quiet, function () {
+            S.prefs.quiet = !quiet; savePrefs(); applyQuiet(); paintControls();
+          }));
+        }
         S.bar.appendChild(el('span', 'vcBarGap'));
         S.bar.appendChild(ctl('vcEnd', 'Leave', 'Leave the class', false, leaveAsk));
       }
@@ -3895,6 +4376,7 @@
     }
 
     function showAudioGate(on) {
+      if (quietHere()) on = false;
       S.audioBlocked = !!on;
       if (S.gate) S.gate.hidden = !on;
     }
@@ -3978,6 +4460,9 @@
       if (track.kind === 'audio') {
         var a = track.attach();
         a.dataset.vcKey = key;
+        // 🧪 A demo student window is quiet unless asked: the teacher's own
+        // speakers would play their voice back into their own microphone.
+        if (quietHere()) a.muted = true;
         S.audioBox.appendChild(a);
         S.mediaEls[key] = { el: a, track: track };
         syncRecorder();
@@ -6381,6 +6866,7 @@
         top.appendChild(el('b', 'vcAnsName', p.name));
         if (p.kind === 'trial') top.appendChild(el('span', 'vcTag', 'Trial'));
         if (p.kind === 'makeup') top.appendChild(el('span', 'vcTag', 'Make-up'));
+        if (p.kind === 'demo') top.appendChild(el('span', 'vcTag demo', DEMO_LABEL));
         if (p.via === 'zoom') top.appendChild(el('span', 'vcTag zoom', '📱 Zoom'));
         if (e.sure) top.appendChild(el('span', 'vcSureTag', sureWord(e.sure)));
         if (e.edits) top.appendChild(el('span', 'vcMuted', 'changed ' + e.edits + '×'));
@@ -6706,6 +7192,7 @@
         top.appendChild(el('b', null, p.name));
         if (p.kind === 'trial') top.appendChild(el('span', 'vcTag', 'Trial'));
         if (p.kind === 'makeup') top.appendChild(el('span', 'vcTag', 'Make-up' + (p.home ? ' · ' + p.home : '')));
+        if (p.kind === 'demo') top.appendChild(el('span', 'vcTag demo', DEMO_LABEL));
         if (p.via === 'zoom') top.appendChild(el('span', 'vcTag zoom', '📱 Zoom'));
         if (S.removed[p.identity]) top.appendChild(el('span', 'vcTag warn', 'Removed'));
         row.appendChild(top);
@@ -6865,8 +7352,9 @@
       allRow.appendChild(btn('', '⧉ Copy all', 'Copy every report', function () {
         copyText(people.map(function (p) { return reportFor(p.identity); }).join('\n\n— — —\n\n')).then(function () { say('Every report copied.'); });
       }));
-      if (typeof env.sendEmail === 'function') allRow.appendChild(btn('vcPrimary', '✉ Send to every parent', null, function () { sendAll(people); }));
+      if (typeof env.sendEmail === 'function' && !S.demo) allRow.appendChild(btn('vcPrimary', '✉ Send to every parent', null, function () { sendAll(people); }));
       intro.appendChild(allRow);
+      if (S.demo) intro.appendChild(el('p', 'vcNote vcDemoNote', DEMO_WORDS.email));
       box.appendChild(intro);
 
       var list = el('div', 'vcRepList');
@@ -6877,7 +7365,7 @@
         var row = el('div', 'vcRep' + (open ? ' open' : ''));
         var head = btn('vcRepHead', '', null, function () { S.reportOpen = open ? '' : p.identity; paintSide(); });
         head.appendChild(el('b', null, p.name));
-        if (p.kind !== 'roster') head.appendChild(el('span', 'vcTag', p.kind === 'trial' ? 'Trial' : 'Make-up'));
+        if (p.kind !== 'roster') head.appendChild(el('span', 'vcTag' + (p.kind === 'demo' ? ' demo' : ''), p.kind === 'trial' ? 'Trial' : p.kind === 'demo' ? DEMO_LABEL : 'Make-up'));
         head.appendChild(el('span', 'vcRepLine', participationLine(r)));
         var pf = performance(s, p.identity, s.endedAt || now());
         if (pf) {
@@ -7024,9 +7512,17 @@
       S.pv = null;
       S.hands = {};
       S.mode = 'closed';
+      // 🧪 A demo student window is gone for good once it leaves.
+      if (S.demoAs) {
+        try { if (S.win && S.win.parentNode) S.win.parentNode.removeChild(S.win); } catch (e) {}
+        try { session().removeItem(outboxKey()); } catch (e) {}
+        if (typeof env.onDemoLeave === 'function') env.onDemoLeave(S.demoAs.n);
+      }
     }
     function forget() {
+      closeKids();
       close();
+      leaveDemo();
       if (S.mirrorOff) { try { S.mirrorOff(); } catch (e) {} S.mirrorOff = null; }
       talkStop(true, true);
       S.talk = null;
@@ -7049,7 +7545,13 @@
       roleChanged: roleChanged,
       isOpen: function () { return S.mode !== 'closed'; },
       isLive: function () { return S.mode === 'live'; },
-      state: function () { return { mode: S.mode, role: S.role, identity: S.identity, slot: S.slot, epoch: S.epoch, sharing: !!S.shareTrack, shareHow: S.shareHow || '', recording: !!S.rec, session: S.session ? JSON.parse(JSON.stringify(S.session)) : null }; }
+      // 🧪 demo mode
+      demoHere: demoHere,
+      addDemoStudent: addDemoStudent,
+      isDemo: function () { return !!S.demo; },
+      demoSeat: function () { return S.demoAs ? S.demoAs.n : 0; },
+      demoKids: function () { return liveKids().length; },
+      state: function () { return { mode: S.mode, role: S.role, identity: S.identity, demo: !!S.demo, demoSeat: S.demoAs ? S.demoAs.n : 0, kids: liveKids().length, slot: S.slot, epoch: S.epoch, sharing: !!S.shareTrack, shareHow: S.shareHow || '', recording: !!S.rec, session: S.session ? JSON.parse(JSON.stringify(S.session)) : null }; }
     };
   }
 

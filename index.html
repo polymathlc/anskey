@@ -4071,7 +4071,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.222.0">
+<link rel="stylesheet" href="live-class.css?v=1.223.0">
 <link rel="stylesheet" href="question-bank.css">
 <link rel="stylesheet" href="living-apps.css">
 <link rel="stylesheet" href="living-library.css">
@@ -6074,7 +6074,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.222.0';
+var APP_VERSION = 'v1.223.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -33683,6 +33683,107 @@ async function liveClassLoadPhoto(epoch, photoRef) {
   return snap.exists ? String((snap.data() || {}).d || '') : '';
 }
 
+/* ---- 🧪 Demo mode: the demo's own record, never a lesson's (v1.223.0) ----
+   users/{teacher}/liveDemo/{epoch} (+ photos/{ref}): a separate collection
+   from liveClass, so a demo never shows in Recordings, the progress book, a
+   parent report or anything a student's device reads. The demo's video is
+   pdf-annotator/lesson-livedemo-<job>.webm (the compose service's own
+   "livedemo" worksheet, never a real one) and its link sits on the same
+   doc's `videos`. Both are deleted after LiveClass.pure.DEMO_KEEP_DAYS (7)
+   days — swept when the teacher opens the window — or at once with 🗑. */
+function liveDemoDoc(epoch) {
+  var uid = liveClassTeacherUid();
+  if (!uid || !/^\d{1,16}$/.test(String(epoch))) return null;
+  return db.collection('users').doc(uid).collection('liveDemo').doc(String(epoch));
+}
+async function liveDemoLoadSession(epoch) {
+  var ref = liveDemoDoc(epoch);
+  if (!ref) return null;
+  var snap = await ref.get();
+  if (!snap.exists) return null;
+  var d = snap.data() || {};
+  try { return d.json ? JSON.parse(d.json) : null; } catch (e) { return null; }
+}
+async function liveDemoSaveSession(epoch, session) {
+  var ref = liveDemoDoc(epoch);
+  if (!ref) return;
+  var json = JSON.stringify(session);
+  if (json.length > 900000) throw new Error('This demo\'s record has grown too big to save in one piece.');
+  await ref.set({
+    v: 1, demo: true, epoch: Number(epoch), slotLabel: '🧪 Demo',
+    startedAt: Number(session.startedAt) || Number(epoch) || 0, endedAt: Number(session.endedAt) || 0,
+    questions: (session.questions || []).length, students: session && session.people ? Object.keys(session.people).length : 0,
+    json: json, at: firebase.firestore.FieldValue.serverTimestamp()
+  }, { merge: true });
+}
+function liveDemoPhotoRef(epoch, photoRef) {
+  var doc = liveDemoDoc(epoch);
+  if (!doc || !/^[A-Za-z0-9_-]{1,64}$/.test(String(photoRef))) return null;
+  return doc.collection('photos').doc(String(photoRef));
+}
+async function liveDemoSavePhoto(epoch, photoRef, dataUrl) {
+  var ref = liveDemoPhotoRef(epoch, photoRef);
+  if (!ref || typeof dataUrl !== 'string' || dataUrl.length > 950000) return;
+  await ref.set({ d: dataUrl, at: Date.now() });
+}
+async function liveDemoLoadPhoto(epoch, photoRef) {
+  var ref = liveDemoPhotoRef(epoch, photoRef);
+  if (!ref) return '';
+  var snap = await ref.get();
+  return snap.exists ? String((snap.data() || {}).d || '') : '';
+}
+// Every demo this teacher has: [{epoch, startedAt, videos:[…]}], newest first.
+async function liveDemoRecordings() {
+  var uid = liveClassTeacherUid();
+  if (!uid) return [];
+  var snap = await db.collection('users').doc(uid).collection('liveDemo').orderBy('epoch', 'desc').limit(40).get();
+  var out = [];
+  snap.forEach(function (d) {
+    var x = d.data() || {};
+    var vids = x.videos && typeof x.videos === 'object' ? Object.keys(x.videos).map(function (k) { return x.videos[k]; }).filter(function (v) { return v && v.url; }) : [];
+    out.push({ epoch: Number(x.epoch) || Number(d.id) || 0, startedAt: Number(x.startedAt) || Number(x.epoch) || 0, videos: vids });
+  });
+  return out;
+}
+// A demo's video may only ever be deleted from the demo's own place.
+function liveDemoPathOk(path) { return /^pdf-annotator\/lesson-livedemo-e\d{1,16}p[0-9a-z]{1,12}\.(webm|mp4|ogg)$/.test(String(path || '')); }
+async function liveDemoRemove(epoch) {
+  if (!wheelTeacher()) throw new Error('Only the teacher can delete a demo.');
+  var ref = liveDemoDoc(epoch);
+  if (!ref) return false;
+  var snap = await ref.get();
+  if (snap.exists) {
+    var x = snap.data() || {};
+    var vids = x.videos && typeof x.videos === 'object' ? Object.keys(x.videos).map(function (k) { return x.videos[k]; }) : [];
+    for (var i = 0; i < vids.length; i++) {
+      var path = vids[i] && vids[i].path;
+      if (liveDemoPathOk(path)) { try { await storage.ref(path).delete(); } catch (e) { /* already gone */ } }
+    }
+  }
+  try {
+    var photos = await ref.collection('photos').get();
+    var gone = [];
+    photos.forEach(function (d) { gone.push(d.ref.delete()); });
+    await Promise.all(gone);
+  } catch (e) { /* best effort */ }
+  await ref.delete();
+  return true;
+}
+// Deletes every demo older than keepDays; answers how many went.
+async function liveDemoSweep(keepDays) {
+  if (!wheelTeacher()) return 0;
+  var rows = await liveDemoRecordings();
+  var old = window.LiveClass.pure.demoStale(rows, Date.now(), keepDays);
+  var n = 0;
+  for (var i = 0; i < old.length; i++) { try { if (await liveDemoRemove(old[i])) n++; } catch (e) {} }
+  return n;
+}
+var liveDemoStore = {
+  loadSession: liveDemoLoadSession, saveSession: liveDemoSaveSession,
+  savePhoto: liveDemoSavePhoto, loadPhoto: liveDemoLoadPhoto,
+  recordings: liveDemoRecordings, remove: liveDemoRemove, sweep: liveDemoSweep
+};
+
 /* ---- which slot is on now (Singapore time) ---- */
 function liveClassGuessSlot() {
   var now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Singapore' }));
@@ -34330,6 +34431,17 @@ async function liveClassRecSaved(job, result) {
   if (!wheelTeacher() || !currentUser || currentUser.uid !== job.uid) throw new Error('The recording belongs to the teacher’s account.');
   var video = { id: job.id, url: result.url, path: result.path, bytes: result.bytes || job.bytes, durationMs: job.durationMs,
     startedAt: job.startedAt, endedAt: job.endedAt, type: job.type, docs: job.docs.map(function (x) { return x.id; }) };
+  if (job.demo) {
+    // 🧪 A demo's video goes to the demo's own record and nowhere else: no
+    // worksheet pill, no lesson record, nothing a student can list.
+    var dref = /^\d{1,16}$/.test(String(job.epoch)) ? db.collection('users').doc(job.uid).collection('liveDemo').doc(String(job.epoch)) : null;
+    if (dref) {
+      video.docs = [];
+      var dfield = {}; dfield[job.id] = video;
+      await dref.set({ v: 1, demo: true, epoch: Number(job.epoch), startedAt: Number(job.startedAt) || Number(job.epoch) || 0, slotLabel: '🧪 Demo', videos: dfield }, { merge: true });
+    }
+    return;
+  }
   var ref = /^\d{1,16}$/.test(String(job.epoch)) ? db.collection('users').doc(job.uid).collection('liveClass').doc(String(job.epoch)) : null;
   if (ref) {
     var field = {}; field[job.id] = video;
@@ -34430,6 +34542,8 @@ function liveClassInit() {
     teacherUid: liveClassRecTeacherUid,
     currentDoc: function () { return currentDocId ? { id: currentDocId, name: docName || '' } : null; },
     recordings: liveClassRecordings,
+    // 🧪 Demo mode (v1.223.0): the demo's own hidden record and recordings.
+    demo: liveDemoStore,
     centre: function () { return 'Polymath Learning Centre'; }
   });
   $('liveClassBtn').addEventListener('click', function () {
@@ -34451,6 +34565,11 @@ function liveClassRoleChanged() {
   // → an anonymous account, then the "Who are you?" list.
   if (LIVE_OPEN && !liveClassOpenHandled && liveClass && authStateKnown()) {
     liveClassOpenHandled = true;
+    // 🧪 `?live&demo[=Name]` on the teacher's own account (another tab, the
+    // phone): a demo STUDENT window, no teacher window. Anyone else gets the
+    // ordinary class door — the demo is never mentioned to them.
+    var demoAsk = window.LiveClass.pure.demoFromSearch(location.search);
+    if (r === 'teacher' && demoAsk) { liveClass.demoHere(demoAsk.name); return; }
     if (r !== 'none') { liveClass.open(); return; }
     if (!currentUser) {
       auth.signInAnonymously().catch(function () { toast('Sign in with Google to join the live class.'); });
@@ -46407,9 +46526,9 @@ loadAiNotePrefs();
 <script src="student-heroes.js?v=1.213.0"></script>
 <script src="live-cams.js"></script>
 <script>liveCamsInit();</script>
-<script src="live-class-record.js?v=1.208.0"></script>
+<script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
-<script src="live-class.js?v=1.222.0"></script>
+<script src="live-class.js?v=1.223.0"></script>
 <script>liveClassInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
 <script src="question-apps.js"></script>

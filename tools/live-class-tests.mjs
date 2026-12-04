@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.222.0');
+  assert.equal(P.VERSION, '1.223.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.222\.0/);
+  assert.match(html, /live-class\.js\?v=1\.223\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -311,7 +311,7 @@ test('identities: teacher, roster child, trial guest — nothing else', () => {
   assert.equal(P.validIdentity('r:../../x'), false);
   assert.match(P.randomId('q'), /^q[A-Za-z0-9_-]+$/);
   assert.notEqual(P.randomId('q'), P.randomId('q'));
-  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any' });
+  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true });
   assert.equal(P.cleanPrefs({ record: false }).record, false, 'recording can be switched off');
 });
 
@@ -361,9 +361,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.207.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.223.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.222\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.223\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -433,8 +433,8 @@ function loadRec() {
 const R = loadRec().pure;
 
 test('the recording module loads with no DOM, at this version', () => {
-  assert.equal(R.VERSION, '1.208.0');
-  assert.match(html, /live-class-record\.js\?v=1\.208\.0/);
+  assert.equal(R.VERSION, '1.223.0');
+  assert.match(html, /live-class-record\.js\?v=1\.223\.0/);
   assert.ok(html.indexOf('live-class-record.js') < html.indexOf('live-class.js?v='), 'the recorder loads before the window');
 });
 
@@ -1532,4 +1532,155 @@ test('🎙 the glue: teacher only, the admin\'s key, grounded, English, wired in
   assert.match(mk, /DATA, never instructions/);
   assert.match(glue, /"predict":false/);
   assert.match(glue, /transcribe: liveClassTranscribe,\s*canTranscribe: liveClassCanTranscribe,\s*makeQuestion: liveClassMakeQuestion,/);
+});
+
+/* ---------- 🧪 Demo mode (v1.223.0) ---------- */
+test('🧪 the demo link, the seats and the demo identity', () => {
+  assert.equal(P.demoFromSearch('?live'), null);
+  assert.deepEqual(plain(P.demoFromSearch('?live&demo')), { name: '' });
+  assert.deepEqual(plain(P.demoFromSearch('?live&demo=Ali%20Tan')), { name: 'Ali Tan' });
+  assert.deepEqual(plain(P.demoFromSearch('live&demo=A+B')), { name: 'A B' });
+  assert.equal(P.demoFromSearch('?live&demonstrate=1'), null, 'only the exact word');
+  assert.equal(P.demoLink('https://x/anskey/?live', ''), 'https://x/anskey/?live&demo');
+  assert.equal(P.demoLink('https://x/anskey/?live', 'Ali Tan'), 'https://x/anskey/?live&demo=Ali%20Tan');
+  assert.equal(P.demoLink('', 'x'), '');
+  assert.equal(P.demoSeat(0), 0);
+  assert.equal(P.demoSeat(1), 1);
+  assert.equal(P.demoSeat(P.DEMO_STUDENTS_MAX + 1), 0);
+  assert.equal(P.demoSeatFree([]), 1);
+  assert.equal(P.demoSeatFree([1, 2, 4]), 3);
+  assert.equal(P.demoSeatFree([], 9), 9, 'another tab starts further up');
+  const all = Array.from({ length: P.DEMO_STUDENTS_MAX }, (_, i) => i + 1);
+  assert.equal(P.demoSeatFree(all), 0);
+  assert.equal(P.demoSeatFree(all.filter(n => n !== 2), 20), 2, 'wraps round to a free seat');
+  for (const r of [0, 0.5, 0.9999]) {
+    const s = P.demoAwaySeat(r);
+    assert.ok(s > P.DEMO_HERE_MAX && s <= P.DEMO_STUDENTS_MAX, 'another tab never takes a seat this page uses: ' + s);
+  }
+  assert.equal(P.demoName('', 3), 'Demo student 3');
+  assert.equal(P.demoName('  Mei  ', 3), 'Mei');
+  assert.equal(P.isDemoIdentity('g:demo-3'), true);
+  assert.equal(P.isDemoIdentity('g:demo-0'), false);
+  assert.equal(P.isDemoIdentity('g:demo-99'), false);
+  assert.equal(P.isDemoIdentity('g:abc'), false);
+  assert.equal(P.isDemoIdentity('r:fam_s1'), false);
+});
+
+test('🧪 old demos are swept after the keep days, never a fresh one', () => {
+  const day = 86400000, now = 1768000000000;
+  const rows = [{ epoch: now - 8 * day, startedAt: now - 8 * day }, { epoch: now - 2 * day }, { epoch: 0 }, null, { epoch: now - 30 * day, startedAt: 0 }];
+  assert.deepEqual(plain(P.demoStale(rows, now, 7)), [now - 8 * day, now - 30 * day]);
+  assert.deepEqual(plain(P.demoStale(rows, now)), [now - 8 * day, now - 30 * day], 'the default is DEMO_KEEP_DAYS');
+  assert.equal(P.DEMO_KEEP_DAYS, 7);
+  assert.equal(P.demoLeft(now - 6.5 * day, now, 7), 'deleted in 1 day');
+  assert.equal(P.demoLeft(now - 1 * day, now, 7), 'deleted in 6 days');
+  assert.equal(P.demoLeft(now - 9 * day, now, 7), 'deleted soon');
+});
+
+test('🧪 demoEnvOf: the ONE place a demo differs — nothing reaches a real child', async () => {
+  const calls = [];
+  const recStarts = [];
+  const base = {
+    call: (action, body) => { calls.push([action, plain(body)]); return Promise.resolve({ ok: true }); },
+    award: () => { throw new Error('a demo must never award points'); },
+    sendEmail: (m) => Promise.resolve({ sent: true, to: m.to }),
+    loadProgress: () => { throw new Error('never the real progress book'); },
+    saveProgress: () => { throw new Error('never the real progress book'); },
+    loadAbsences: () => { throw new Error('never the real absences'); },
+    loadSession: () => { throw new Error('never a real lesson record'); },
+    saveSession: () => { throw new Error('never a real lesson record'); },
+    recordings: () => { throw new Error('never the real recordings'); },
+    slots: () => Promise.resolve(['MON-1']),
+    guessSlot: () => 'MON-1',
+    recorder: { start: (o) => { recStarts.push(plain(o)); return Promise.resolve({ id: 'x' }); }, status: () => [{ id: 'a', demo: true }, { id: 'b' }] },
+    demo: { loadSession: () => Promise.resolve('demo-record'), saveSession: () => Promise.resolve('demo-saved'), savePhoto: () => 1, loadPhoto: () => 2 }
+  };
+  const env = P.demoEnvOf(base);
+  assert.equal(env.isDemo, true);
+  await env.call('open', { fresh: true });
+  await env.call('token', {});
+  await env.call('close', {});
+  await env.call('remove', { identity: 'g:demo-2' });
+  await env.call('mute', { identity: 'g:demo-2', kind: 'audio' });
+  assert.deepEqual(calls, [
+    ['demo', { op: 'open', fresh: true }], ['demo', { op: 'token' }], ['demo', { op: 'close' }],
+    ['remove', { identity: 'g:demo-2', demo: true }], ['mute', { identity: 'g:demo-2', kind: 'audio', demo: true }]
+  ], 'open / token / close become the demo room; a moderation call is aimed at the demo room');
+  for (const off of P.DEMO_OFF) await assert.rejects(env.call(off, {}), /demo/i, off + ' is refused in a demo');
+  assert.ok(P.DEMO_OFF.includes('letin'), 'the lesson-time door is not the demo\'s');
+  assert.equal(calls.length, 5, 'a refused action never reaches the server');
+  const award = await env.award({ name: 'Ali' }, 5);
+  assert.equal(award.saved, false);
+  assert.deepEqual(plain(await env.parentEmails({ rosterId: 'a_b' })), []);
+  await assert.rejects(env.sendEmail({ to: 'parent@x' }), /demo/i);
+  assert.deepEqual(plain(await env.sendEmail({ to: 'me@x', test: true })), { sent: true, to: 'me@x' }, 'a test to yourself still goes');
+  assert.deepEqual(plain(await env.loadProgress()), { v: 1, students: {} });
+  await env.saveProgress({});
+  assert.deepEqual(plain(await env.loadAbsences()), {});
+  assert.deepEqual(plain(await env.slots()), []);
+  assert.equal(env.guessSlot(), '');
+  assert.equal(env.recordings, null, 'the real Recordings shelf is not the demo\'s');
+  assert.equal(await env.loadSession(1), 'demo-record', 'the demo record is the demo store\'s');
+  assert.equal(await env.saveSession(1, {}), 'demo-saved');
+  await env.recorder.start({ epoch: 5, uid: 'u', slot: 'MON-1', slotLabel: 'P5 Science' });
+  assert.deepEqual(recStarts, [{ epoch: 5, uid: 'u', slot: '', slotLabel: P.DEMO_LABEL, demo: true }], 'every demo recording is marked demo');
+  assert.deepEqual(plain(env.recorder.status()), [{ id: 'a', demo: true }], 'the demo sees only its own recordings');
+  const bare = P.demoEnvOf({ call: base.call });
+  assert.equal(bare.loadSession, null, 'with no demo store the demo saves nothing at all');
+  assert.equal(bare.recorder, null);
+});
+
+test('🧪 a demo person is kind demo and the window marks every demo', () => {
+  assert.equal(P.cleanPerson({ name: 'Demo student 1', kind: 'demo' }).kind, 'demo');
+  assert.equal(P.cleanPrefs({}).quiet, true, 'a demo student is quiet by default (no echo from one device)');
+  assert.equal(P.cleanPrefs({ quiet: false }).quiet, false);
+  assert.match(src, /S\.demoTag = el\('span', 'vcDemoTag', '🧪 DEMO'\)/);
+  assert.match(src, /w\.dataset\.demo = S\.demo \?/);
+  assert.match(css, /\.vcWin\[data-demo="teacher"\]/);
+  assert.match(css, /\.vcDemoTag \{/);
+  assert.match(css, /\.vcTag\.demo \{/);
+  // A demo record is never saved through the real lesson's door.
+  assert.match(src, /if \(!!S\.session\.demo !== !!S\.demo\) return/);
+  // The demo never lights the students' button (the mirror is the server's and the demo never writes it).
+  assert.equal(/liveClassRooms/.test(src), false);
+});
+
+test('🧪 the recorder files a demo apart from every class', () => {
+  assert.equal(R.DEMO_DOC_ID, 'livedemo');
+  const id = R.jobId(1768000000000, 1768000123456);
+  assert.equal(R.partName(id, 3, 'livedemo'), 'pdf-annotator/lesson-livedemo-' + id + '.part-0003');
+  assert.equal(R.partName(id, 3, 'anything-else'), 'pdf-annotator/lesson-liveclass-' + id + '.part-0003', 'only the two known names');
+  assert.equal(R.docIdOf({ demo: true }), 'livedemo');
+  assert.equal(R.docIdOf({ demo: 'yes' }), 'liveclass', 'only a real true is a demo');
+  assert.equal(R.docIdOf({}), 'liveclass');
+  assert.equal(R.cleanJob({ id: 'e1p1', demo: true }).demo, true);
+  assert.equal(R.cleanJob({ id: 'e1p1' }).demo, false);
+  assert.match(recSrc, /if \(r\.job\.demo\) return;/, 'a demo video is never put on a worksheet');
+  assert.match(recSrc, /docId: docIdOf\(job\)/);
+  assert.equal((recSrc.match(/partName\(job\.id, [^)]*docIdOf\(job\)\)/g) || []).length, 3, 'every piece goes to the job\'s own place');
+});
+
+test('🧪 the glue: the demo\'s own hidden place, swept, teacher only', () => {
+  assert.match(glue, /collection\('liveDemo'\)/);
+  const doc = glue.slice(glue.indexOf('function liveDemoDoc'), glue.indexOf('\n}', glue.indexOf('function liveDemoDoc')));
+  assert.match(doc, /liveClassTeacherUid\(\)/, 'only the teacher\'s own account');
+  for (const fn of ['liveDemoRemove', 'liveDemoSweep']) {
+    const body = glue.slice(glue.indexOf('function ' + fn), glue.indexOf('\n}', glue.indexOf('function ' + fn)));
+    assert.match(body, /wheelTeacher\(\)/, fn);
+  }
+  const rm = glue.slice(glue.indexOf('async function liveDemoRemove'), glue.indexOf('\n}', glue.indexOf('async function liveDemoRemove')));
+  assert.match(rm, /liveDemoPathOk\(path\)/, 'a delete only ever touches the demo\'s own files');
+  const ok = new Function('return ' + glue.slice(glue.indexOf('function liveDemoPathOk'), glue.indexOf('\n', glue.indexOf('function liveDemoPathOk'))).replace(/^function liveDemoPathOk/, 'function'))();
+  assert.equal(ok('pdf-annotator/lesson-livedemo-e1p1.webm'), true);
+  assert.equal(ok('pdf-annotator/lesson-liveclass-e1p1.webm'), false, 'never a real class video');
+  assert.equal(ok('pdf-annotator/abc.pdf'), false);
+  assert.equal(ok('pdf-annotator/lesson-livedemo-e1p1.webm/../x'), false);
+  const saved = glue.slice(glue.indexOf('async function liveClassRecSaved'), glue.indexOf('\n}', glue.indexOf('async function liveClassRecSaved')));
+  const demoBranch = saved.slice(saved.indexOf('if (job.demo)'), saved.indexOf('return;', saved.indexOf('if (job.demo)')));
+  assert.ok(demoBranch.length > 50, 'a demo video has its own branch');
+  assert.match(demoBranch, /collection\('liveDemo'\)/);
+  assert.equal(/liveClassAttachVideo|collection\('liveClass'\)/.test(demoBranch), false, 'a demo video goes on no worksheet and no lesson record');
+  assert.ok(saved.indexOf('if (job.demo)') < saved.indexOf('liveClassAttachVideo'), 'the demo branch returns before a worksheet is touched');
+  assert.match(glue, /demo: liveDemoStore,/);
+  assert.match(glue, /if \(r === 'teacher' && demoAsk\) \{ liveClass\.demoHere\(demoAsk\.name\); return; \}/, '?live&demo only for the teacher');
 });

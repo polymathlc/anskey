@@ -224,7 +224,7 @@ var recorder = who === 'teacher' ? LiveClassRecord.create({
   compose: function (req) { return fetch('/compose', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req) }).then(function (r) { return r.json(); }); },
   plan: function (b, ms) { return LessonAudioFinalize.plan(b, ms); },
   finishWhole: function (b) { return b; },
-  saved: function (job, res) { window.recSaved.push({ id: job.id, path: res.path, durationMs: job.durationMs, docs: job.docs }); return Promise.resolve(); },
+  saved: function (job, res) { window.recSaved.push({ id: job.id, path: res.path, durationMs: job.durationMs, docs: job.docs, demo: !!job.demo }); return Promise.resolve(); },
   canUpload: function () { return true; },
   currentDoc: function () { return { id: 'ws1', name: 'Worksheet 1' }; }
 }) : null;
@@ -252,6 +252,16 @@ window.lc = LiveClass.create({
     for (var r = 0; r < n; r++) { var row = []; for (var c = 0; c < n; c++) row.push(!!qr.isDark(r, c)); rows.push(row); }
     return rows;
   },
+  // 🧪 The demo's own store: kept apart from window.saved (the real lessons).
+  demo: who === 'teacher' ? {
+    loadSession: function (e) { return Promise.resolve((window.demoSaved = window.demoSaved || {})[e] || null); },
+    saveSession: function (e, s) { (window.demoSaved = window.demoSaved || {})[e] = s; return Promise.resolve(); },
+    savePhoto: function () { return Promise.resolve(); },
+    loadPhoto: function () { return Promise.resolve(''); },
+    recordings: function () { return Promise.resolve(window.demoRows || []); },
+    remove: function (e) { window.demoRemoved = (window.demoRemoved || []).concat([e]); return Promise.resolve(true); },
+    sweep: function (days) { window.demoSwept = days; return Promise.resolve(0); }
+  } : undefined,
   loadSession: function (e) { return Promise.resolve(window.saved[e] || null); },
   saveSession: function (e, s) { window.saved[e] = s; return Promise.resolve(); },
   savePhoto: function (e, ref, d) { window.photos[ref] = d; return Promise.resolve(); },
@@ -801,6 +811,51 @@ try {
         Math.abs(dur - rec.durationMs / 1000) < 4 && pr.streams.some(x => x.codec_type === 'video') && pr.streams.some(x => x.codec_type === 'audio'));
     } catch (e) { console.log('    (no ffprobe: the file is not inspected)'); }
   }
+
+  /* ---------- 6. 🧪 demo mode: the teacher and their own demo students ---------- */
+  console.log('Demo mode');
+  const realSaved = await T.evaluate(() => Object.keys(window.saved).length);
+  const realMail = await T.evaluate(() => window.sentMail.length);
+  const realAwards = await T.evaluate(() => window.awards.length);
+  const mirrorBefore = JSON.stringify(store.get('liveClassRooms/main') || null);
+  await T.evaluate(() => window.lc.close());
+  await T.click('#liveClassBtn');
+  ok('🧪 the start screen has the Demo mode card', await until(() => T.locator('.vcDemoCard').isVisible(), 15000));
+  ok('…old demos are swept when the window opens', await until(() => T.evaluate(() => window.demoSwept === 7), 5000));
+  ok('…with the student link for another tab or the phone', /\?live&demo$/.test(await T.locator('.vcDemoUrl').textContent()));
+  await shot(T, '09-demo-card');
+  await T.locator('.vcDemoGo').click();
+  ok('Start demo → the demo is live, marked 🧪 DEMO', await until(() => T.evaluate(() => { var w = document.getElementById('vcWin'); return w && w.dataset.mode === 'live' && w.dataset.demo === 'teacher'; }), 30000)
+    && await T.locator('#vcWin .vcDemoTag').isVisible());
+  const demoState = store.get('ansKeyLiveClassState/demo') || {};
+  ok('…in its own room, never the class room', demoState.open === true && /^polymath-demo-/.test(demoState.room || ''), JSON.stringify(demoState));
+  ok('…and students are never told: the public mirror did not change', JSON.stringify(store.get('liveClassRooms/main') || null) === mirrorBefore);
+  const sStatus = await S1.evaluate(() => fetch('/api', { method: 'POST', headers: { 'content-type': 'application/json', 'x-who': 's1' }, body: JSON.stringify({ action: 'status' }) }).then(r => r.json()));
+  ok('…a student asking the server sees no class and no demo', !sStatus.open && !('demo' in sStatus) && !/demo/i.test(JSON.stringify(sStatus)), JSON.stringify(sStatus));
+  const sDemo = await S1.evaluate(() => fetch('/api', { method: 'POST', headers: { 'content-type': 'application/json', 'x-who': 's1' }, body: JSON.stringify({ action: 'demo', op: 'join', n: 1 }) }).then(r => r.status));
+  ok('…and cannot join it', sDemo === 403, String(sDemo));
+  await T.locator('.vcCtl.vcDemoAdd').click();
+  ok('👤 + Student opens a demo STUDENT window on the same screen', await until(() => T.evaluate(() => { var w = document.getElementById('vcWinDemo1'); return !!(w && w.dataset.demo === 'student' && w.dataset.mode === 'live'); }), 30000),
+    await T.evaluate(() => { var w = document.getElementById('vcWinDemo1'); return w ? w.dataset.mode + ' ' + w.textContent.slice(0, 200) : 'no window'; }));
+  ok('…the teacher sees Demo student 1 join, tagged 🧪 Demo', await until(() => T.evaluate(() => Object.values(window.lc.state().session.people).some(p => p.kind === 'demo' && p.name === 'Demo student 1')), 20000));
+  // A second teacher page: the ↗ Student tab (or the phone) joins too.
+  const TD = await openPage('teacher');
+  await TD.evaluate(() => window.lc.demoHere('Mei'));
+  ok('↗ another tab joins as a demo student, on a seat above this page\'s', await until(() => TD.evaluate(() => [...document.querySelectorAll('.vcWin[data-demo="student"]')].some(w => w.dataset.mode === 'live' && Number(w.id.replace('vcWinDemo', '')) > 6)), 30000));
+  ok('…and the teacher sees both demo students', await until(() => T.evaluate(() => Object.values(window.lc.state().session.people).filter(p => p.kind === 'demo' && p.here).length === 2), 20000),
+    JSON.stringify(await T.evaluate(() => Object.values(window.lc.state().session.people).map(p => p.name + ':' + p.kind + ':' + p.here))));
+  await shot(T, '10-demo-side-by-side');
+  await T.locator('#vcWin .vcCtl.vcEnd').click();
+  ok('End demo closes the demo room', await until(() => (store.get('ansKeyLiveClassState/demo') || {}).open === false, 15000), JSON.stringify(store.get('ansKeyLiveClassState/demo')));
+  ok('…and this page\'s demo student window with it', await until(() => T.evaluate(() => !document.getElementById('vcWinDemo1') || document.getElementById('vcWinDemo1').hidden), 10000));
+  ok('the demo\'s record is the demo store\'s, never a lesson\'s', await until(() => T.evaluate(() => Object.keys(window.demoSaved || {}).length > 0), 10000)
+    && await T.evaluate(() => Object.keys(window.saved).length) === realSaved);
+  ok('no points, no parent email in a demo', await T.evaluate(() => window.sentMail.length) === realMail && await T.evaluate(() => window.awards.length) === realAwards);
+  ok('the public mirror never moved', JSON.stringify(store.get('liveClassRooms/main') || null) === mirrorBefore);
+  const demoRec = await until(() => T.evaluate(() => window.recSaved.find(r => r.demo)), 60000) && await T.evaluate(() => window.recSaved.find(r => r.demo));
+  ok('📼 the demo recording is filed in the demo\'s own place, on no worksheet', !!demoRec && /lesson-livedemo-/.test(demoRec.path) && demoRec.docs.length === 0,
+    JSON.stringify(demoRec) + ' ' + JSON.stringify(await T.evaluate(() => window.toasts.slice(-4))));
+  await TD.ctx.close();
 
   ok('no page errors', errors.length === 0, errors.join('\n'));
   ok('the server reported nothing unexpected', reports.length === 0, reports.join('\n'));

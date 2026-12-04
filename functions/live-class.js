@@ -255,8 +255,36 @@ function alertMailId(kind, day, slotId, rosterId) {
   return (kind === 'catchup' ? CATCHUP_MAIL_PREFIX : ABSENT_MAIL_PREFIX) + day + '-' + String(slotId).replace(/[^A-Za-z0-9-]/g, '') + '-' + String(rosterId).replace(/[^A-Za-z0-9_-]/g, '');
 }
 
-const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'report', 'attendance', 'trial']);
-const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance']);
+const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'report', 'attendance', 'trial', 'demo']);
+const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo']);
+
+/* ---------- 🧪 Demo mode (v1.223.0) ----------
+   A practice room only the teacher can see or enter. The teacher opens it,
+   and joins it AS STUDENTS too (from this device, another tab or their own
+   phone signed in to the same account) to try every part of the class.
+   - Its state is `ansKeyLiveClassState/demo`, server-only, beside (never
+     instead of) the real class's `main`: a real class and a demo can run at
+     the same time and neither ever sees the other.
+   - The public mirror `liveClassRooms/main` is NEVER written for a demo, so no
+     child's 🎥 button glows, no waiting window opens and nothing says the
+     teacher is live.
+   - Every demo op is TEACHER_ACTIONS: a student's account (Google or
+     anonymous) is refused before anything is read, so no child can get a
+     token into it, whatever they type.
+   - The room's name carries a random part (`polymath-demo-<epoch>-<hex>`) and
+     is handed only to the teacher's own account.
+   - No lesson-time door, no roster, no slot, no attendance, no parent email,
+     no make-up or PIN rule: none of the real class's limits apply. A demo
+     student is `g:demo-<n>` with kind `demo` (n = 1…DEMO_STUDENTS_MAX), named
+     whatever the teacher types. */
+const DEMO_ROOM_PREFIX = 'polymath-demo-';
+const DEMO_OPS = Object.freeze(['status', 'open', 'token', 'join', 'close']);
+const DEMO_STUDENTS_MAX = 30;
+const DEMO_TTL_SECONDS = 12 * 3600;
+function demoRoomFor(epoch, salt) { return DEMO_ROOM_PREFIX + String(epoch) + '-' + String(salt || ''); }
+function demoSeat(v) { const n = Math.floor(Number(v)); return n >= 1 && n <= DEMO_STUDENTS_MAX ? n : 0; }
+function demoIdentity(n) { const k = demoSeat(n); return k ? 'g:demo-' + k : ''; }
+function isDemoIdentity(id) { return /^g:demo-\d{1,2}$/.test(String(id || '')) && !!demoSeat(String(id).slice(7)); }
 // 🔗 Personal links and PINs (v1.210.0). A child's own link carries a code
 // the server can CHECK but nobody can make: the roster key, a generation
 // (bumped when a link is lost) and an HMAC over both, keyed from the same
@@ -958,6 +986,8 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
   const doorNow = typeof lessonClock === 'function' ? lessonClock : now;
   const configRef = db.collection(CONFIG_COLLECTION).doc('livekit');
   const stateRef = db.collection(STATE_COLLECTION).doc('main');
+  // 🧪 The demo room's own switch: server-only, never mirrored.
+  const demoRef = db.collection(STATE_COLLECTION).doc('demo');
   const mirrorRef = db.collection(MIRROR_COLLECTION).doc('main');
   const settingsRef = db.collection(CONFIG_COLLECTION).doc('settings');
   const passesRef = db.collection(CONFIG_COLLECTION).doc('passes');
@@ -1082,8 +1112,8 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     if (cfg.broken) fail(409, 'keys_unreadable', 'The saved LiveKit secret can no longer be read. Paste the keys again in ⚙ Settings.');
     return cfg;
   }
-  async function readState() {
-    const snap = await stateRef.get();
+  async function readState(ref) {
+    const snap = await (ref || stateRef).get();
     const d = snap.exists ? snap.data() : {};
     return {
       open: d.open === true,
@@ -1322,9 +1352,14 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
         const cfg = await readConfig(false);
         out.configured = !!cfg;
         if (cfg) { out.url = cfg.url; out.apiKey = maskKey(cfg.apiKey); }
+        // 🧪 Only the teacher is ever told a demo exists.
+        out.demo = demoPublic(await readState(demoRef));
       }
       return out;
     }
+
+    // 🧪 The demo room (TEACHER_ACTIONS: a student never gets this far).
+    if (body.action === 'demo') return demoAction(actor, body, t);
 
     if (body.action === 'config') {
       const cfg = await readConfig(true);
@@ -1622,12 +1657,14 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     }
 
     if (body.action === 'mute' || body.action === 'remove' || body.action === 'readmit') {
-      const state = await readState();
+      // 🧪 The same three, aimed at the demo room when the request says so.
+      const ref = body.demo === true ? demoRef : stateRef;
+      const state = await readState(ref);
       if (body.action === 'readmit') {
         const identity = cleanIdentity(body.identity);
         if (!identity || identity.startsWith('t:')) fail(400, 'invalid_request', 'Choose a student to let back in.');
         const removed = { ...state.removed }; delete removed[identity];
-        await stateRef.set({ ...state, removed });
+        await ref.set({ ...state, removed });
         return { readmitted: identity };
       }
       if (!state.open || !state.room) fail(409, 'class_closed', 'The class is not running.');
@@ -1638,7 +1675,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
         const removed = { ...state.removed, [identity]: t };
         const keys = Object.keys(removed);
         if (keys.length > LIVE_CLASS_LIMITS.removedMax) keys.sort((a, b) => removed[a] - removed[b]).slice(0, keys.length - LIVE_CLASS_LIMITS.removedMax).forEach(k => delete removed[k]);
-        await stateRef.set({ ...state, removed });
+        await ref.set({ ...state, removed });
         try { await roomService(fetchImpl, cfg, 'RemoveParticipant', { room: state.room, identity }, t); }
         catch (error) { if (error.upstream !== 404) throw error; }
         return { removed: identity };
@@ -1669,12 +1706,73 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     fail(400, 'invalid_request', 'Choose a valid live class action.');
   }
 
-  function teacherToken(cfg, actor, state, t) {
+  function teacherToken(cfg, actor, state, t, demo) {
     return signAccessToken({
       apiKey: cfg.apiKey, apiSecret: cfg.apiSecret, identity: 't:' + actor.uid, name: 'Teacher', now: t,
-      ttlSeconds: LIVE_CLASS_LIMITS.teacherTtlSeconds, video: grantsFor('teacher', state.room),
-      attributes: { role: 'teacher', uid: actor.uid }, metadata: { role: 'teacher' }
+      ttlSeconds: demo ? DEMO_TTL_SECONDS : LIVE_CLASS_LIMITS.teacherTtlSeconds, video: grantsFor('teacher', state.room),
+      attributes: demo ? { role: 'teacher', uid: actor.uid, demo: '1' } : { role: 'teacher', uid: actor.uid },
+      metadata: demo ? { role: 'teacher', demo: true } : { role: 'teacher' }
     });
+  }
+
+  /* ---- 🧪 demo mode ---- */
+  function demoPublic(state) {
+    return { open: state.open === true, epoch: state.epoch, startedAt: state.startedAt, closedAt: state.closedAt };
+  }
+  function demoOut(state, cfg, actor, t) {
+    return { demo: true, open: true, epoch: state.epoch, room: state.room, slot: '', slotLabel: '🧪 Demo', startedAt: state.startedAt,
+      closedAt: 0, letIn: true, gate: { open: true, reason: 'demo' }, url: cfg.url, token: teacherToken(cfg, actor, state, t, true), identity: 't:' + actor.uid };
+  }
+  async function demoAction(actor, body, t) {
+    const op = DEMO_OPS.includes(body.op) ? body.op : '';
+    if (!op) fail(400, 'invalid_request', 'Choose a valid demo action.');
+    if (op === 'status') return demoPublic(await readState(demoRef));
+    if (op === 'open') {
+      const cfg = await requireConfig();
+      const prev = await readState(demoRef);
+      let state = prev;
+      // Reopening keeps the running demo (a reloaded tab lands back in it);
+      // `fresh` throws everyone out and starts an empty one.
+      if (!prev.open || !prev.room || body.fresh === true) {
+        if (prev.open && prev.room) {
+          try { await roomService(fetchImpl, cfg, 'DeleteRoom', { room: prev.room }, t); }
+          catch (error) { report('live_class_demo_delete', error); }
+        }
+        const epoch = nextEpoch(prev.epoch, t);
+        state = { open: true, epoch, room: demoRoomFor(epoch, randomBytes(6).toString('hex')), slot: '', startedAt: t, closedAt: 0,
+          teacherUid: actor.uid, removed: {}, letIn: true, demo: true };
+        await demoRef.set(state);
+      }
+      return demoOut(state, cfg, actor, t);
+    }
+    if (op === 'close') {
+      const prev = await readState(demoRef);
+      const state = { ...prev, open: false, closedAt: t, letIn: false, demo: true };
+      await demoRef.set(state);
+      if (prev.room) {
+        try { const cfg = await requireConfig(); await roomService(fetchImpl, cfg, 'DeleteRoom', { room: prev.room }, t); }
+        catch (error) { report('live_class_demo_delete', error); }
+      }
+      return { demo: true, ...demoPublic(state) };
+    }
+    const state = await readState(demoRef);
+    if (!state.open || !state.room) fail(409, 'demo_closed', 'The demo is not running. Start it from 🎥 Live class → 🧪 Demo mode.');
+    const cfg = await requireConfig();
+    if (op === 'token') return demoOut(state, cfg, actor, t);
+    // op === 'join': a demo student's token, for the teacher's own account.
+    const n = demoSeat(body.n);
+    if (!n) fail(400, 'invalid_request', 'Choose a demo student from 1 to ' + DEMO_STUDENTS_MAX + '.');
+    const identity = demoIdentity(n);
+    if (state.removed[identity]) fail(403, 'removed', 'You took this demo student out. Press “Let back in” on the teacher’s People list first.');
+    const name = cleanName(body.name, 'Demo student ' + n);
+    const token = signAccessToken({
+      apiKey: cfg.apiKey, apiSecret: cfg.apiSecret, identity, name, now: t,
+      ttlSeconds: DEMO_TTL_SECONDS, video: grantsFor('student', state.room),
+      attributes: { role: 'student', kind: 'demo', uid: actor.uid, demo: '1', home: '🧪 Demo' },
+      metadata: { role: 'student', kind: 'demo', rosterId: '' }
+    });
+    return { demo: true, open: true, epoch: state.epoch, room: state.room, slot: '', slotLabel: '🧪 Demo', startedAt: state.startedAt,
+      url: cfg.url, token, identity, name, kind: 'demo', rosterId: '', n };
   }
 
   async function handler(req, res) {
@@ -1715,5 +1813,6 @@ module.exports = {
   PASS_LIMITS_PIN: PIN_LIMITS, STUDY_PIN_LIMITS, STUDY_UID_PREFIX, PROFILES_COLLECTION, LIVE_CLASS_ORIGINS,
   TRIAL_BOOKINGS, TRIAL_LINKS, parseTrialLive, trialLiveMac, trialLiveCode, trialLiveRefusal, trialWrongClass,
   liveClassOrigin, studyUid, subjectWords, slotSubjects, studySubject, studyLevel, studyProfileDoc, passCode, parsePass, checkPass, cleanPin, pinFor, cleanPasses, ensurePasses, pinOwner, pinTriesAllowed, pinTriesAfterMiss, passRows,
+  DEMO_ROOM_PREFIX, DEMO_OPS, DEMO_STUDENTS_MAX, DEMO_TTL_SECONDS, demoRoomFor, demoSeat, demoIdentity, isDemoIdentity,
   cleanName, cleanIdentity, cleanSlot, rosterLists, enrolledStudents, slotChoices, slotLabel, familyState, rosterKey, splitRosterKey, sgMonth, roomFor, nextEpoch, grantsFor, sealSecret, openSecret, roomService
 };
