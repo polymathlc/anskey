@@ -5,6 +5,21 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 👁 v1.224.0 — Live class: see each question as your students see it
+
+- **👁 Student view** sits in the bottom-left corner of your live class: a phone-sized student screen showing
+  the question the class is on, drawn by the very same code that draws it on a child's device, from the very
+  same data a child is sent — so the answer never shows until you press 💡 Show the answer, exactly as for them.
+- It follows every question you push. **◀ ▶** step back to earlier ones ("follow the class" returns), **▭ / 📱**
+  switches between tablet and phone width, **–** shrinks it to a pill, **✕** turns it off and **👁 Student view**
+  on the bar brings it back (remembered on this device).
+- **👁 See it as a student** in the question composer shows a draft before you push it, picture included,
+  with 📤 Push it and Back to editing.
+- **Try it**: tap an option or type an answer on the preview. It stays on your screen — nothing is sent, saved,
+  marked or counted — and the line under it says what the key would make of it (✓ at once, ✗, or "waits for
+  your mark").
+- Works in a real class and in 🧪 Demo mode (where demo students still show the live, two-way version).
+
 ## 🧪 v1.223.0 — Live class: Demo mode, a practice class only you can see
 
 - **🧪 Demo mode** is a card on the live class start screen. **Start demo** opens a practice class in its own

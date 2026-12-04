@@ -985,3 +985,59 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
   font-size: 0.88rem;
 }
 @media print { .vcDemoTag { display: none; } }
+
+/* ---------- 👁 Student view (v1.224.0): the class's screen, on the teacher's ----------
+   The card inside is the real .vcQ a child's screen draws (drawStudentCard);
+   only the frame round it is new. It sits in the bottom-left of the stage, over
+   the tiles (your own camera keeps the bottom-right), never over the bar. */
+.vcPv {
+  position: absolute; left: 12px; top: 12px; bottom: 12px; z-index: 6;
+  width: min(var(--pv-w, 340px), calc(100% - 24px));
+  overflow: hidden;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 10px 12px;
+  border-radius: 22px;
+  background: #fbfaf7;
+  border: 1px solid #d9d6cf;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.38);
+}
+.vcPv[hidden] { display: none; }
+.vcPv.draft { border-color: #e8a54b; box-shadow: 0 0 0 3px rgba(232, 165, 75, 0.35), 0 14px 40px rgba(0, 0, 0, 0.38); }
+.vcPv.min { top: auto; width: auto; padding: 0; overflow: visible; background: none; border: 0; box-shadow: none; }
+.vcPvPill { min-height: 40px; padding: 6px 14px; border-radius: 999px; background: #fff; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); font-weight: 600; }
+.vcPvHead { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; padding: 0 4px; }
+.vcPvTitle { font-weight: 700; font-size: 13.5px; }
+.vcPvHead .vcIcon { min-width: 30px; min-height: 30px; padding: 2px 6px; font-size: 13px; }
+.vcPvScreen {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 16px;
+  background: #14161a;
+  border: 6px solid #1f2126;
+}
+.vcPvVideo {
+  position: absolute; inset: 0;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding-top: 18px;
+  color: #6f737b; font-size: 12px;
+  pointer-events: none;
+}
+/* The pop-up's own layer, but in the flow so the screen scrolls a tall card. */
+.vcPvLayer { position: relative; inset: auto; min-height: 100%; padding: 46px 8px 8px; align-items: flex-end; }
+.vcPvLayer .vcQ { max-height: none; max-width: none; border-radius: 14px; padding: 14px; }
+.vcPvLayer .vcQ .vcOpts:not(.vcOptsTable) { grid-template-columns: 1fr; }
+.vcPv[style*="520px"] .vcPvLayer .vcQ .vcOpts:not(.vcOptsTable) { grid-template-columns: 1fr 1fr; }
+.vcPvFoot { flex: 0 0 auto; display: grid; gap: 6px; padding: 0 4px; font-size: 12.5px; line-height: 1.45; }
+.vcPvState { color: var(--ink-soft, #555); font-weight: 600; }
+.vcPvNote { color: var(--ink-soft, #555); }
+.vcPvNote:empty { display: none; }
+.vcPvFoot .vcRow { display: flex; gap: 8px; flex-wrap: wrap; }
+.vcPvFoot .vcLinkBtn { display: inline; margin: 0; padding: 0 2px; font-size: inherit; }
+.vcPvCtl.on { background: #e8f0fe; border-color: #b6ccf5; }
+.vcPvBtn { background: #e8f0fe; border-color: #b6ccf5; }
+@media (max-width: 760px) {
+  .vcPv { left: 8px; top: 8px; bottom: 8px; width: min(300px, calc(100% - 16px)); }
+}
+@media print { .vcPv { display: none; } }
