@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.223.0');
+  assert.equal(P.VERSION, '1.224.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.223\.0/);
+  assert.match(html, /live-class\.js\?v=1\.224\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -311,7 +311,7 @@ test('identities: teacher, roster child, trial guest — nothing else', () => {
   assert.equal(P.validIdentity('r:../../x'), false);
   assert.match(P.randomId('q'), /^q[A-Za-z0-9_-]+$/);
   assert.notEqual(P.randomId('q'), P.randomId('q'));
-  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true });
+  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone' });
   assert.equal(P.cleanPrefs({ record: false }).record, false, 'recording can be switched off');
 });
 
@@ -361,9 +361,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.223.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.224.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.223\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.224\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -1683,4 +1683,86 @@ test('🧪 the glue: the demo\'s own hidden place, swept, teacher only', () => {
   assert.ok(saved.indexOf('if (job.demo)') < saved.indexOf('liveClassAttachVideo'), 'the demo branch returns before a worksheet is touched');
   assert.match(glue, /demo: liveDemoStore,/);
   assert.match(glue, /if \(r === 'teacher' && demoAsk\) \{ liveClass\.demoHere\(demoAsk\.name\); return; \}/, '?live&demo only for the teacher');
+});
+
+/* ---------- 👁 Student view (v1.224.0) ---------- */
+const pvQ = (id, extra) => P.cleanQuestion(Object.assign({ id, kind: 'mcq', text: 'Which is a solid?', options: ['Ice', 'Steam', 'Water'], answer: 0, to: 'all', at: 1, n: 1, open: false }, extra || {}));
+
+test('👁 previewPick: a draft first, then a pinned question, then the one the class is on', () => {
+  const a = pvQ('qa', { n: 1 }), b = pvQ('qb', { n: 2, open: true }), c = pvQ('qc', { n: 3 });
+  assert.equal(P.previewPick([], '', null), null, 'nothing to show before the first question');
+  assert.equal(P.previewPick([a, b, c], '', null).q.id, 'qb', 'the newest OPEN question');
+  assert.equal(P.previewPick([a, c], '', null).q.id, 'qc', 'else the newest');
+  const pinned = P.previewPick([a, b, c], 'qa', null);
+  assert.equal(pinned.q.id, 'qa'); assert.equal(pinned.pinned, true);
+  assert.equal(P.previewPick([a, b], 'gone', null).q.id, 'qb', 'a pin to a question that is not there follows the class');
+  const d = pvQ('qd', { open: true });
+  const drafted = P.previewPick([a, b], 'qa', d);
+  assert.equal(drafted.q.id, 'qd'); assert.equal(drafted.draft, true, 'a draft being checked wins');
+});
+
+test('👁 previewStep: ◀ ▶ walk the questions, past the newest follows the class again', () => {
+  const list = [pvQ('q1'), pvQ('q2'), pvQ('q3')];
+  assert.equal(P.previewStep(list, 'q2', -1), 'q1');
+  assert.equal(P.previewStep(list, 'q1', -1), 'q1', 'never before the first');
+  assert.equal(P.previewStep(list, 'q2', 1), 'q3');
+  assert.equal(P.previewStep(list, 'q3', 1), '', 'past the newest = follow');
+  assert.equal(P.previewStep(list, 'nope', -1), 'q3');
+  assert.equal(P.previewStep([], 'q1', 1), '');
+});
+
+test('👁 previewShape is the shape a child\'s device holds: never the answer until it is shown', () => {
+  const q = pvQ('qs', { open: true, accepted: undefined });
+  const s = plain(P.previewShape(q, { index: 0, text: 'A. Ice' }));
+  assert.notEqual(s.answer, 0, 'the answer never reaches the preview of an open question');
+  assert.equal(s.accepted, undefined); assert.equal(s.model, undefined);
+  assert.equal(s.open, true);
+  assert.equal(s.revealed, undefined);
+  assert.deepEqual(plain(P.previewShape(q, null)), plain(P.cleanQuestion(P.questionForStudent(q))), 'exactly what is pushed');
+  const closed = plain(P.previewShape(Object.assign({}, q, { open: false }), { index: 0, text: 'A. Ice' }));
+  assert.equal(closed.open, false); assert.equal(closed.revealed, undefined, 'closed is not revealed');
+  const shown = plain(P.previewShape(Object.assign({}, q, { open: false, revealed: true }), { index: 0, text: 'A. Ice' }));
+  assert.deepEqual(shown.revealed, { text: 'A. Ice', index: 0 }, 'shown once the teacher shows it');
+  const cz = P.cleanQuestion({ id: 'qz', kind: 'cloze', text: '', parts: ['Plants use ', 0, ' to make food.'], keys: [['light']], model: 'Plants use light to make food.', open: true, at: 1, n: 1, to: 'all' });
+  const czs = plain(P.previewShape(cz, null));
+  assert.equal(czs.keys, undefined, 'a keyword question shows its gaps, never the words');
+  assert.equal(czs.model, undefined);
+  assert.deepEqual(czs.parts, ['Plants use ', 0, ' to make food.']);
+});
+
+test('👁 previewStatus and previewMarkWord say it in words', () => {
+  assert.equal(P.previewStatus(pvQ('q1', { open: true, n: 3 })), 'Q3 · sent to the class · open');
+  assert.equal(P.previewStatus(pvQ('q1', { open: false, n: 2, to: ['g:a', 'g:b'] })), 'Q2 · sent to 2 students · closed');
+  assert.equal(P.previewStatus(Object.assign(pvQ('q1', { n: 1 }), { revealed: true })), 'Q1 · sent to the class · answer shown');
+  assert.match(P.previewStatus(pvQ('q1'), { draft: true }), /not sent yet/);
+  assert.match(P.previewMarkWord(pvQ('q1'), 0), /✓ at once/);
+  assert.match(P.previewMarkWord(pvQ('q1'), 2), /✗/);
+  assert.match(P.previewMarkWord(pvQ('q1', { predict: true }), 2), /never marked wrong/);
+  assert.equal(P.previewMarkWord(pvQ('q1'), null), '');
+  const open = P.cleanQuestion({ id: 'qo', kind: 'open', text: 'Explain why.', at: 1, n: 1, to: 'all', open: true });
+  assert.match(P.previewMarkWord(open, 'Because'), /your mark/);
+});
+
+test('👁 ONE renderer: the child\'s pop-up and the teacher\'s preview both draw through drawStudentCard', () => {
+  assert.equal((src.match(/function drawStudentCard\(/g) || []).length, 1);
+  assert.equal((src.match(/drawStudentCard\(/g) || []).length, 3, 'defined once, called by paintQuestion and paintPreview only');
+  const card = src.slice(src.indexOf('function drawStudentCard('), src.indexOf('function submit(q, draft)'));
+  assert.equal(/S\.(mine|images|questions|qLayer|popMin|draft)\b/.test(card), false, 'the card reads only its view, never the window\'s own state');
+  assert.match(card, /!V\.preview\) setTimeout/, 'the preview never takes the focus from the teacher');
+  const pv = src.slice(src.indexOf('function previewView('), src.indexOf('function previewDraft('));
+  assert.equal(/send\(|sendTeacher\(|flushOutbox|saveOutbox|saveSoon|setEntry|S\.session\s*=/.test(pv), false, 'a try in the preview is never sent, saved or counted');
+  const paint = src.slice(src.indexOf('function paintPreview('), src.indexOf('/* ===', src.indexOf('function paintPreview(')));
+  assert.match(paint, /previewShape\(q, revealOf\(q\)\)/, 'the preview is the child\'s shape of the question');
+  assert.match(paint, /textContent|el\(/);
+  assert.equal(/innerHTML/.test(paint), false);
+});
+
+test('👁 the glue: the bar button, the composer button, the preview follows a push', () => {
+  assert.match(src, /ctl\('vcPvCtl', '👁 Student view'/);
+  assert.match(src, /btn\('vcPvBtn', '👁 See it as a student'/);
+  const send = src.slice(src.indexOf('function sendQuestion('), src.indexOf('/* ---------- 📝 Answers'));
+  assert.match(send, /S\.pv\.pin = ''; S\.pv\.draftQ = null/, 'after a push the preview follows the class');
+  assert.match(src, /paintPreview\(true\);\n/, 'a soft side repaint refreshes it without wiping a try being typed');
+  assert.match(css, /\.vcPv \{[^}]*left: 12px; top: 12px; bottom: 12px/, 'bottom-left: the teacher\'s own camera keeps the bottom-right');
+  assert.match(css, /@media print \{ \.vcPv \{ display: none; \} \}/);
 });

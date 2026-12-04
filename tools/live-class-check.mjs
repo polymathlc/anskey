@@ -576,6 +576,14 @@ try {
   await until(() => T.locator('.vcAsk .vcThumb').isVisible());
   ok('📸 puts the worksheet in the question', await T.locator('.vcAsk .vcThumb').isVisible());
   await shot(T, '04-teacher-ask');
+  // 👁 Student view (v1.224.0): the draft as a child will see it, before it is pushed.
+  await T.locator('.vcAskFoot .vcPvBtn').click();
+  ok('👁 See it as a student shows the draft on a student\'s screen', await until(() => T.locator('.vcPv.draft .vcQ .vcOpt', { hasText: 'Iron' }).isVisible(), 5000));
+  ok('…with the worksheet picture and the words "not sent yet"', await until(() => T.evaluate(() => { var i = document.querySelector('.vcPv .vcQImg'); return !!(i && i.naturalWidth > 0); }), 5000) && /not sent yet/.test(await T.locator('.vcPvState').textContent()));
+  ok('…and no student has it yet', !(await S1.locator('.vcQ').isVisible()));
+  await shot(T, '04b-student-view-draft');
+  await T.locator('.vcPv button', { hasText: 'Back to editing' }).click();
+  ok('Back to editing puts the draft preview away', await until(() => T.evaluate(() => { var b = document.querySelector('.vcPv'); return !b || b.hidden; }), 3000));
   await T.click('.vcAskFoot .vcPrimary');
   ok('the teacher moves to Answers', await until(() => T.locator('.vcSide .vcTab.on', { hasText: 'Answers' }).isVisible()));
   for (const [S, who] of [[S1, 'Amy'], [S2, 'Zoe'], [S3, 'Bella']]) {
@@ -589,6 +597,14 @@ try {
   ok('Amy is told her answer arrived', await until(() => S1.locator('.vcQStatus', { hasText: 'Your teacher has your answer' }).isVisible()));
   await until(() => T.evaluate(() => document.querySelectorAll('.vcAns').length === 2));
   ok('both answers land on the teacher\'s board', await T.evaluate(() => document.querySelectorAll('.vcAns').length) === 2);
+  ok('👁 the Student view follows the pushed question', await until(() => T.locator('.vcPv:not(.draft) .vcPvState', { hasText: 'Q1 · sent to the class · open' }).isVisible(), 5000));
+  ok('…drawn exactly as Amy\'s screen draws it', JSON.stringify(await T.evaluate(() => [...document.querySelectorAll('.vcPv .vcQ .vcOpt')].map(x => x.textContent))) === JSON.stringify(await S1.evaluate(() => [...document.querySelectorAll('.vcQ .vcOpt')].map(x => x.textContent))));
+  ok('…and it never shows the answer while the question is open', await T.evaluate(() => !document.querySelector('.vcPv .vcOpt.right')));
+  await T.locator('.vcPv .vcQ .vcOpt').nth(1).click();
+  ok('🧪 the teacher can try it: the note says nothing was sent', await until(() => T.locator('.vcPvNote', { hasText: 'nothing was sent' }).isVisible(), 3000) && /✗/.test(await T.locator('.vcPvNote').textContent()));
+  await T.waitForTimeout(1200);
+  ok('…and the try is not an answer on the board', await T.evaluate(() => document.querySelectorAll('.vcAns').length) === 2);
+  await shot(T, '05b-student-view-try');
   ok('the key marks Iron right and Wood wrong', await T.evaluate(() => document.querySelectorAll('.vcAns.ok').length === 1 && document.querySelectorAll('.vcAns.no').length === 1));
   ok('the board says who is still owed an answer', /Bella Koh/.test(await T.locator('.vcWaiting').textContent()));
   ok('the class split is drawn', await T.evaluate(() => document.querySelectorAll('.vcBarRow').length === 3));
@@ -612,6 +628,9 @@ try {
   await T.locator('.vcAnsHead button', { hasText: 'Show the answer' }).click();
   ok('Bella (who did not answer) is shown the answer', await until(() => S3.locator('.vcQStatus', { hasText: 'Answer: A. Iron' }).isVisible()));
   ok('Zoe sees her choice marked wrong', await until(() => S2.locator('.vcOpt.wrong').isVisible()));
+  ok('👁 the Student view shows the answer once it is shown', await until(() => T.locator('.vcPv .vcOpt.right', { hasText: 'Iron' }).isVisible(), 5000) && /answer shown/.test(await T.locator('.vcPvState').textContent()));
+  await T.locator('.vcPv .vcPvHead button[title^="Turn Student view off"]').click();
+  ok('✕ turns it off, and 👁 on the bar brings it back', await until(() => T.evaluate(() => document.querySelector('.vcPv').hidden), 3000) && await (async () => { await T.locator('.vcCtl.vcPvCtl').click(); return until(() => T.locator('.vcPv .vcQ').isVisible(), 3000); })());
 
   // Fill in the blank, with Zoe's wifi down when she answers.
   await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();

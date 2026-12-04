@@ -18,6 +18,26 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 👁 Live class: Student view (v1.224.0)
+
+- **ONE card renderer**: `drawStudentCard(q, V, keepDraft)` in `live-class.js` draws the question card for BOTH the
+  child's pop-up (`paintQuestion` → `studentView()`) and the teacher's preview (`paintPreview` → `previewView()`).
+  A view `V` = `{questions, mine, images, repaint, submit, hide, done, camera, preview}`; the card reads nothing
+  from `S.*` (the test fails on `S.mine` / `S.images` / `S.questions` / `S.qLayer` / `S.popMin` / `S.draft` inside
+  it) and takes no focus when `V.preview`. Never draw a second copy of the card.
+- **The preview is the child's shape**: pure `previewShape(q, revealOf(q))` = `cleanQuestion(questionForStudent(q))`,
+  closed when closed, `revealed` only once shown. `previewPick(questions, pin, draftQ)` (draft → pin → newest open →
+  newest), `previewStep` (◀ ▶; past the newest = follow), `previewStatus`, `previewMarkWord` (`autoMark` in words).
+- **A teacher's try is never an answer**: `previewView().submit` writes only `S.pv.mine` (no `send`, outbox, session
+  or `setEntry`; tested). `S.pv` resets with the session. `paintSide` repaints it (`paintPreview(true)` keeps an
+  answer being typed in it). `sendQuestion` unpins it and drops the draft. Composer `👁 See it as a student`
+  (`previewDraft`, picture under `PV_IMG`), bar `👁 Student view` (`prefs.studentView`, default on; `pvSize`
+  phone 340 / tablet 520). `.vcPv` is the stage's left column (`top`/`bottom` 12px): the teacher's camera keeps
+  the bottom-right. No server change.
+- Run `node --test tools/live-class-tests.mjs` and `node tools/live-class-check.mjs` (draft preview with picture,
+  follows the push, same options as Amy's screen, no answer while open, a try is not on the board, answer shown,
+  ✕ / 👁 toggle).
+
 ## 🧪 Live class: Demo mode (v1.223.0)
 
 - **Server** (`functions/live-class.js`, action `demo`, TEACHER_ACTIONS): ops `status` / `open` / `token` / `join` /

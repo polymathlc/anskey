@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.223.0';
+  var VERSION = '1.224.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -1610,6 +1610,64 @@
     return { video: { displaySurface: 'browser', frameRate: { ideal: SCREEN.fps, max: SCREEN.fps } }, audio: false,
       preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude', monitorTypeSurfaces: 'exclude' };
   }
+  /* 👁 Student view (v1.224.0): the teacher sees each question as the
+     class does. These are the pure halves; the window draws the card with
+     the very drawStudentCard a child's screen uses. */
+  var PV_SIZES = ['phone', 'tablet'];
+  var PV_WIDTH = { phone: 340, tablet: 520 };
+  var PV_IMG = 'ipreview';
+  // Which question the preview shows: a draft being checked before it is
+  // sent wins, then a question the teacher stepped to (pin), then the one
+  // the class is on (the newest open, else the newest).
+  function previewPick(questions, pin, draftQ) {
+    if (draftQ) return { q: draftQ, draft: true };
+    var list = Array.isArray(questions) ? questions : [];
+    if (pin) for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === pin) return { q: list[i], draft: false, pinned: true };
+    for (var j = list.length - 1; j >= 0; j--) if (list[j] && list[j].open) return { q: list[j], draft: false };
+    return list.length ? { q: list[list.length - 1], draft: false } : null;
+  }
+  // Step to the question before / after the one showing (dir −1 / +1); ''
+  // means "follow the class again" (stepping past the newest).
+  function previewStep(questions, shownId, dir) {
+    var list = Array.isArray(questions) ? questions : [];
+    var at = -1;
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === shownId) at = i;
+    if (at === -1) return list.length ? list[list.length - 1].id : '';
+    var to = at + (dir < 0 ? -1 : 1);
+    if (to < 0) return list[0].id;
+    if (to >= list.length) return '';
+    return list[to].id;
+  }
+  // The question in the shape a CHILD's device holds it: questionForStudent
+  // (never the answer) through cleanQuestion, closed when the teacher closed
+  // it, and the answer only once the teacher has shown it.
+  function previewShape(q, reveal) {
+    var s = cleanQuestion(questionForStudent(q));
+    if (!s) return null;
+    if (q.revealed) { s.open = false; s.revealed = reveal && typeof reveal === 'object' ? { text: str(reveal.text), index: reveal.index } : { text: '' }; }
+    else if (!q.open) s.open = false;
+    return s;
+  }
+  // The line under the card: who the question went to and where it stands.
+  function previewStatus(q, opts) {
+    opts = opts || {};
+    if (!q) return '';
+    if (opts.draft) return 'Draft — not sent yet. This is how it will look.';
+    var who = q.to === 'all' || !Array.isArray(q.to) ? 'the class' : q.to.length + ' student' + (q.to.length === 1 ? '' : 's');
+    var state = q.revealed ? 'answer shown' : q.open ? 'open' : 'closed';
+    return 'Q' + (q.n || '?') + ' · sent to ' + who + ' · ' + state;
+  }
+  // What the key would make of the teacher's own try, said in words. A ✓
+  // the key can give at once, anything else the teacher (or the AI) judges.
+  function previewMarkWord(q, value) {
+    if (!q || value == null || value === '') return '';
+    if (q.predict) return 'A prediction is never marked wrong on the child’s screen.';
+    var m = autoMark(q, value);
+    if (m === true) return 'The key marks this ✓ at once.';
+    if (m === false) return 'The key would mark this ✗ (you can still change it).';
+    return q.kind === 'mcq' ? 'No answer is set, so you mark it yourself.' : 'This one waits for ' + (q.kind === 'open' ? 'your mark (or the AI’s suggestion).' : 'the AI’s suggestion and your mark.');
+  }
+
   function cleanPrefs(p) {
     p = p && typeof p === 'object' ? p : {};
     return { classmates: p.classmates === true, lowData: p.lowData === true, mirror: p.mirror !== false, autoLow: p.autoLow !== false,
@@ -1625,7 +1683,11 @@
       makeWant: MAKE_WANTS.indexOf(p.makeWant) !== -1 ? p.makeWant : 'any',
       // 🧪 v1.223.0: a demo student window plays the class with its sound OFF
       // unless asked (the teacher's own speakers into their own microphone).
-      quiet: p.quiet !== false };
+      quiet: p.quiet !== false,
+      // 👁 v1.224.0: the teacher's Student view — the card exactly as a
+      // child's screen shows it — on unless switched off; phone or tablet width.
+      studentView: p.studentView !== false,
+      pvSize: PV_SIZES.indexOf(p.pvSize) !== -1 ? p.pvSize : 'phone' };
   }
 
   /* 🔗 Personal links and PINs (v1.210.0). The server makes and checks the
@@ -2012,6 +2074,8 @@
     clozeAuto: clozeAuto, gapCount: gapCount, cleanKeyItems: cleanKeyItems, keyItemCompose: keyItemCompose, letter: letter, validImage: validImage,
     encode: encode, decode: decode, chunkImage: chunkImage, makeAssembler: makeAssembler,
     outboxAdd: outboxAdd, outboxAck: outboxAck, outboxDue: outboxDue,
+    previewPick: previewPick, previewStep: previewStep, previewShape: previewShape, previewStatus: previewStatus, previewMarkWord: previewMarkWord,
+    PV_SIZES: PV_SIZES, PV_WIDTH: PV_WIDTH,
     emptySession: emptySession, cleanPerson: cleanPerson, personJoined: personJoined, personLeft: personLeft, minutesPresent: minutesPresent,
     recordAnswer: recordAnswer, markOf: markOf, questionStats: questionStats, roster: roster,
     VERDICTS: VERDICTS, cleanMark: cleanMark, markWord: markWord, cleanVerdict: cleanVerdict, cleanVerdicts: cleanVerdicts,
@@ -3899,6 +3963,10 @@
       live.appendChild(S.bar);
       S.body.appendChild(live);
       if (S.role === 'teacher') {
+        // 👁 Student view: the class's screen, in the corner of the stage.
+        S.pvBox = el('div', 'vcPv');
+        S.pvBox.hidden = true;
+        S.stage.appendChild(S.pvBox);
         S.side = el('div', 'vcSide');
         S.body.appendChild(S.side);
         paintSide();
@@ -3956,6 +4024,8 @@
         }));
         var hands = Object.keys(S.hands).length;
         S.bar.appendChild(ctl(hands ? 'vcHands' : '', '✋ ' + hands, hands ? hands + ' hand' + (hands === 1 ? '' : 's') + ' up' : 'No hands up', !!hands, function () { S.tab = 'people'; paintSide(); }));
+        var pvOn = S.prefs.studentView !== false;
+        S.bar.appendChild(ctl('vcPvCtl', '👁 Student view', pvOn ? 'Hide what your students see' : 'See each question as your students see it', pvOn, function () { setStudentView(!pvOn); }));
         if (S.demo) {
           // 🧪 Be a student in your own demo: a window here, or another tab.
           var kidsHere = liveKids().length;
@@ -5068,6 +5138,27 @@
       }
       return null;
     }
+    /* 👁 THE ONE STUDENT CARD (v1.224.0). The card a child answers on is
+       drawn by drawStudentCard and nothing else, for the child's own pop-up
+       (paintQuestion → studentView) AND for the teacher's 👁 Student view
+       (paintPreview → previewView), so what the teacher sees there IS what
+       the class sees. A view says where things live and what a press does:
+         questions / mine / images — the maps the card reads,
+         repaint() — draw it again, submit(q, draft) — an answer,
+         hide() / done(q) — the – and OK buttons, camera — 🎦 Snap source,
+         preview — true on the teacher's copy: nothing takes the focus.
+       A copy that reads S.* directly, or a second renderer, is how the
+       preview and the child's screen drift apart. */
+    function studentView() {
+      return {
+        questions: S.questions, mine: S.mine, images: S.images, preview: false,
+        repaint: paintQuestion,
+        submit: submit,
+        hide: function () { S.popMin = true; paintQuestion(); paintControls(); },
+        done: function (q) { q.dismissed = true; paintQuestion(); paintControls(); },
+        camera: media('self', 'camera')
+      };
+    }
     function paintQuestion() {
       if (!S.qLayer || S.role !== 'student') return;
       var q = questionToShow();
@@ -5076,18 +5167,25 @@
       if (!q || S.popMin) { S.popup = null; return; }
       var keepDraft = S.popup === q.id && S.draft;
       S.popup = q.id;
-      var mine = S.mine[q.id] || {};
+      var drawn = drawStudentCard(q, studentView(), keepDraft);
+      S.draft = drawn.draft;
+      S.qLayer.appendChild(drawn.card);
+    }
+    function drawStudentCard(q, V, keepDraft) {
+      var paintQuestion = V.repaint;   // every redraw below goes back through the view
+      var submit = V.submit;
+      var mine = V.mine[q.id] || {};
       var card = el('div', 'vcQ');
       card.setAttribute('role', 'dialog');
       card.setAttribute('aria-label', 'Question from your teacher');
       var head = el('div', 'vcQHead');
       head.appendChild(el('span', 'vcQTag' + (q.predict ? ' predict' : q.again ? ' again' : ''), (q.n ? 'Q' + q.n + ' · ' : '') + (q.predict ? '🔮 Predict' : q.again ? '🔁 Answer again' : KIND_LABEL[q.kind])));
-      var hide = btn('vcIcon', '–', 'Hide the question for now', function () { S.popMin = true; paintQuestion(); paintControls(); });
+      var hide = btn('vcIcon', '–', 'Hide the question for now', function () { V.hide(); });
       head.appendChild(hide);
       card.appendChild(head);
       if (q.text) card.appendChild(el('div', 'vcQText', q.text));
       if (q.img) {
-        var src = S.images[q.img.ref];
+        var src = V.images[q.img.ref];
         if (src) {
           var img = el('img', 'vcQImg');
           img.alt = 'The question’s picture';
@@ -5102,7 +5200,7 @@
       // reminds the child what they predicted (their own device remembers).
       if (q.predict && !q.revealed) card.appendChild(el('p', 'vcPredictHint', 'There is no wrong answer yet — say what you think, and how sure you are.'));
       if (q.again) {
-        var firstQ = S.questions[q.again], firstMine = S.mine[q.again];
+        var firstQ = V.questions[q.again], firstMine = V.mine[q.again];
         var was = firstQ && firstMine && firstMine.v != null ? answerText(firstQ, firstMine.v) : '';
         var aHint = el('p', 'vcPredictHint again');
         aHint.appendChild(el('span', null, was ? 'You predicted: ' : 'Now that we have learned it, answer again.'));
@@ -5117,7 +5215,6 @@
       card.appendChild(body);
       var closed = !q.open;
       var draft = keepDraft || { v: mine.v != null ? mine.v : null, photo: mine.photo || '', sure: mine.sure || 0 };
-      S.draft = draft;
       if (q.kind === 'mcq') {
         // 📋 Options printed as a table (option-table.js, v1.220.0): every option
         // written as the same "Heading: cell; …" pairs is drawn as that table —
@@ -5170,7 +5267,7 @@
         body.appendChild(row);
         var syncSend = function () { sendBtn.disabled = closed || !oneLine(input.value, 200); };
         syncSend();
-        if (!closed && !mine.sent) setTimeout(function () { try { input.focus({ preventScroll: true }); } catch (e) {} }, 30);
+        if (!closed && !mine.sent && !V.preview) setTimeout(function () { try { input.focus({ preventScroll: true }); } catch (e) {} }, 30);
       } else if (q.kind === 'cloze') {
         // 🔤 The sentence with its gaps: one box per missing keyword.
         var words = Array.isArray(draft.v) ? draft.v.slice() : [];
@@ -5217,7 +5314,7 @@
         body.appendChild(cTools);
         var syncCloze = function () { sendCloze.disabled = closed || !boxes.some(function (b) { return oneLine(b.value, 5); }); };
         syncCloze();
-        if (!closed && !mine.sent && boxes[0]) setTimeout(function () { try { boxes[0].focus({ preventScroll: true }); } catch (e) {} }, 30);
+        if (!closed && !mine.sent && !V.preview && boxes[0]) setTimeout(function () { try { boxes[0].focus({ preventScroll: true }); } catch (e) {} }, 30);
       } else {
         var ta = el('textarea', 'vcOpen');
         ta.placeholder = 'Write your answer here';
@@ -5239,7 +5336,7 @@
           });
           tools.appendChild(file);
           tools.appendChild(btn('', draft.photo ? '📷 Change photo' : '📷 Add a photo of my working', 'Take or choose a photo', function () { if (!closed) { focusPhotoSoon(); file.click(); } }));
-          var camVid = media('self', 'camera');
+          var camVid = V.camera;
           if (camVid) tools.appendChild(btn('', '🎦 Snap from my camera', 'Take a picture from your video camera — hold your work up to it', function () {
             if (closed) return;
             snapVideo(camVid).then(function (d) { if (d) { draft.photo = d; mine.dirty = true; paintQuestion(); } });
@@ -5299,9 +5396,9 @@
       status.textContent = text;
       card.appendChild(status);
       if (closed && (q.revealed || mine.ok != null)) {
-        card.appendChild(btn('vcDone', 'OK', null, function () { q.dismissed = true; paintQuestion(); paintControls(); }));
+        card.appendChild(btn('vcDone', 'OK', null, function () { V.done(q); }));
       }
-      S.qLayer.appendChild(card);
+      return { card: card, draft: draft };
     }
     function submit(q, draft) {
       if (!q.open) return;
@@ -5368,6 +5465,148 @@
     }
     function closeBigPhoto() { if (S.bigPhoto) { S.bigPhoto.remove(); S.bigPhoto = null; } }
 
+    /* ================================================================
+       👁 STUDENT VIEW (v1.224.0) — the teacher sees the question as the
+       class sees it, drawn by the SAME drawStudentCard a child's screen uses,
+       from the SAME shape a child's device is sent (questionForStudent: never
+       the answer, until the teacher shows it). A phone-sized screen sits in
+       the corner of the teacher's stage and follows the question the class is
+       on; ◀ ▶ step through earlier ones; the composer's 👁 shows a draft
+       before it is pushed. The teacher can try it: an answer typed here stays
+       on this screen (pv.mine) and is NEVER sent, saved, marked or counted —
+       the line under the card only says what the key would make of it.
+       ================================================================ */
+    function pvState() {
+      if (!S.pv) S.pv = { pin: '', draftQ: null, draftImg: '', mine: {}, cardDraft: null, popup: '', min: false, last: null };
+      return S.pv;
+    }
+    function previewHere() { return S.role === 'teacher' && !!S.session && S.prefs.studentView !== false; }
+    function previewTarget() {
+      var pv = pvState();
+      if (!S.session) return null;
+      return previewPick(S.session.questions, pv.pin, pv.draftQ);
+    }
+    // Every question in its student shape, keyed by id: a second round
+    // (🔁 Answer again) reads its first round from here, as a child's does.
+    function previewQuestions(extra) {
+      var map = {};
+      (S.session ? S.session.questions : []).forEach(function (q) { var sq = previewShape(q, revealOf(q)); if (sq) map[sq.id] = sq; });
+      if (extra) map[extra.id] = extra;
+      return map;
+    }
+    function previewView(map, images) {
+      var pv = pvState();
+      return {
+        questions: map, mine: pv.mine, images: images, preview: true,
+        repaint: function () { paintPreview(false); },
+        submit: function (q, draft) {
+          if (!q.open) return;
+          var value = cleanAnswer(q.kind, draft.v);
+          if ((value == null || value === '') && !draft.photo) return;
+          // Kept on this screen only: no outbox, no send, no session write.
+          pv.mine[q.id] = { aid: 'preview', v: value, photo: draft.photo || '', sent: true, acked: true, ok: null, pts: 0,
+            sure: (q.predict || q.again) ? cleanSure(draft.sure) : 0 };
+          pv.last = { qid: q.id, value: value };
+          paintPreview(false);
+        },
+        hide: function () { pv.min = true; paintPreview(false); },
+        done: function () { say('On a student’s screen, OK puts the card away.'); },
+        camera: null
+      };
+    }
+    function previewDraft() {
+      var c = S.compose;
+      if (!c || !S.session) return;
+      var cz = c.kind === 'cloze' ? clozeFrom(c.model, c.gapPick) : null;
+      if (c.kind === 'cloze' && !cz) { say('Tap at least one word of the answer to blank it out, then look again.'); return; }
+      var img = c.img && validImage(c.img) ? { ref: PV_IMG, n: 1 } : null;
+      var q = cleanQuestion({
+        id: randomId('q'), kind: c.kind, text: c.text, options: c.options, answer: c.answer,
+        accepted: c.accepted, model: c.model, photo: c.photo, img: img, to: 'all', at: now(), n: S.session.questions.length + 1, open: true,
+        parts: cz ? cz.parts : null, keys: cz ? cz.keys : null, predict: c.predict === true && c.kind !== 'cloze', again: c.again || ''
+      });
+      if (!q) { say(c.kind === 'mcq' ? 'Add the question (or a picture) and at least two options to see it.' : 'Type the question, or add a picture, to see it.'); return; }
+      var pv = pvState();
+      pv.draftQ = q; pv.draftImg = img ? c.img : ''; pv.min = false;
+      delete pv.mine[q.id];
+      if (S.prefs.studentView === false) { S.prefs.studentView = true; savePrefs(); paintControls(); }
+      paintPreview(false);
+    }
+    function previewClearDraft() { var pv = pvState(); pv.draftQ = null; pv.draftImg = ''; }
+    function setStudentView(on) {
+      S.prefs.studentView = !!on; savePrefs();
+      if (on) pvState().min = false;
+      paintPreview(false); paintControls();
+    }
+    // soft = "something changed elsewhere": a teacher typing in the preview's
+    // own answer box keeps what they typed.
+    function paintPreview(soft) {
+      var box = S.pvBox;
+      if (!box) return;
+      var a = document.activeElement;
+      if (soft && a && box.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) return;
+      clear(box);
+      var pv = pvState();
+      var pick = previewHere() ? previewTarget() : null;
+      box.hidden = !pick;
+      box.className = 'vcPv' + (pv.min ? ' min' : '') + (pick && pick.draft ? ' draft' : '');
+      if (!pick) return;
+      var size = PV_SIZES.indexOf(S.prefs.pvSize) !== -1 ? S.prefs.pvSize : 'phone';
+      box.style.setProperty('--pv-w', PV_WIDTH[size] + 'px');
+      if (pv.min) {
+        box.appendChild(btn('vcPvPill', '👁 Student view', 'Show the question as your students see it', function () { pv.min = false; paintPreview(false); }));
+        return;
+      }
+      var q = pick.q;
+      var sq = pick.draft ? previewShape(q, null) : previewShape(q, revealOf(q));
+      var head = el('div', 'vcPvHead');
+      head.appendChild(el('span', 'vcPvTitle', '👁 What students see'));
+      head.appendChild(el('span', 'vcBarGap'));
+      if (!pick.draft && S.session.questions.length > 1) {
+        head.appendChild(btn('vcIcon', '◀', 'The question before', function () { pv.pin = previewStep(S.session.questions, q.id, -1); paintPreview(false); }));
+        head.appendChild(btn('vcIcon', '▶', 'The question after (past the newest, it follows the class again)', function () { pv.pin = previewStep(S.session.questions, q.id, 1); paintPreview(false); }));
+      }
+      head.appendChild(btn('vcIcon', size === 'phone' ? '▭' : '📱', size === 'phone' ? 'Tablet width' : 'Phone width', function () {
+        S.prefs.pvSize = size === 'phone' ? 'tablet' : 'phone'; savePrefs(); paintPreview(false);
+      }));
+      head.appendChild(btn('vcIcon', '–', 'Make it small', function () { pv.min = true; paintPreview(false); }));
+      head.appendChild(btn('vcIcon', '✕', 'Turn Student view off (👁 on the bar brings it back)', function () { setStudentView(false); }));
+      box.appendChild(head);
+      var screen = el('div', 'vcPvScreen');
+      screen.setAttribute('aria-label', 'A student’s screen');
+      screen.appendChild(el('div', 'vcPvVideo', '🎥 your video and worksheet'));
+      var layer = el('div', 'vcQLayer vcPvLayer');
+      screen.appendChild(layer);
+      box.appendChild(screen);
+      if (sq) {
+        var images = S.images;
+        if (pick.draft && pv.draftImg) { images = Object.assign({}, S.images); images[PV_IMG] = pv.draftImg; }
+        var keep = pv.popup === sq.id && pv.cardDraft;
+        pv.popup = sq.id;
+        var drawn = drawStudentCard(sq, previewView(previewQuestions(pick.draft ? sq : null), images), keep);
+        pv.cardDraft = drawn.draft;
+        drawn.card.setAttribute('aria-label', 'Preview of the question on a student’s screen');
+        layer.appendChild(drawn.card);
+      }
+      var foot = el('div', 'vcPvFoot');
+      foot.appendChild(el('div', 'vcPvState', previewStatus(q, { draft: pick.draft }) + (pick.pinned ? ' · ' : '')));
+      if (pick.pinned) foot.lastChild.appendChild(btn('vcLinkBtn', 'follow the class', 'Show the question the class is on', function () { pv.pin = ''; paintPreview(false); }));
+      var tried = pv.mine[q.id];
+      var note = el('div', 'vcPvNote');
+      if (tried && pv.last && pv.last.qid === q.id) {
+        note.appendChild(el('span', null, '🧪 Your try stays here — nothing was sent. ' + previewMarkWord(q, pv.last.value) + ' '));
+        note.appendChild(btn('vcLinkBtn', '↺ Try again', 'Clear your try', function () { delete pv.mine[q.id]; pv.last = null; pv.cardDraft = null; paintPreview(false); }));
+      } else note.textContent = sq && sq.open ? 'Try it: an answer here stays on this screen and is never sent.' : '';
+      foot.appendChild(note);
+      if (pick.draft) {
+        var row = el('div', 'vcRow');
+        row.appendChild(btn('vcPrimary', '📤 Push it', 'Send this question to the class', function () { var c = S.compose; previewClearDraft(); sendQuestion(c, true); }));
+        row.appendChild(btn('', 'Back to editing', 'Close the preview of the draft', function () { previewClearDraft(); paintPreview(false); }));
+        foot.appendChild(row);
+      }
+      box.appendChild(foot);
+    }
+
 
     /* ================================================================
        THE TEACHER'S SIDE PANEL: Ask · Answers · People · Reports
@@ -5388,7 +5627,7 @@
     // nobody is typing in it, so a question half-written is never wiped.
     function paintSide(soft) {
       if (!S.side || S.role !== 'teacher' || !S.session) return;
-      if (soft && typingInSide()) { paintTabs(); return; }
+      if (soft && typingInSide()) { paintTabs(); paintPreview(true); return; }
       var keepScroll = S.sideBody ? S.sideBody.scrollTop : 0;
       clear(S.side);
       S.sideTabs = el('div', 'vcTabs');
@@ -5405,6 +5644,7 @@
       else if (tab === 'zoom') paintZoom(S.sideBody);
       else paintReports(S.sideBody);
       if (soft) S.sideBody.scrollTop = keepScroll;
+      paintPreview(true);
     }
     function paintTabs() {
       if (!S.sideTabs) return;
@@ -6276,6 +6516,7 @@
       var foot = el('div', 'vcRow vcAskFoot');
       var sendBtn = btn('vcPrimary', '📤 Push the question', null, function () { sendQuestion(c, true); });
       foot.appendChild(sendBtn);
+      foot.appendChild(btn('vcPvBtn', '👁 See it as a student', 'Show this question on a student’s screen before you push it — nothing is sent', function () { previewDraft(); }));
       foot.appendChild(btn('', 'Clear', null, function () { S.compose = blankCompose(c.kind); paintSide(); }));
       if (c.ai) foot.appendChild(el('span', 'vcMuted', '✨ read by ' + aiName() + ' — check the answer'));
       card.appendChild(foot);
@@ -6460,6 +6701,7 @@
       S.session = Object.assign({}, S.session, { questions: S.session.questions.concat([q]) });
       saveSoon();
       pushQuestion(q);
+      if (S.pv) { S.pv.pin = ''; S.pv.draftQ = null; S.pv.draftImg = ''; S.pv.min = false; }
       if (fromComposer) S.compose = blankCompose(c.kind);
       S.focusQ = q.id;
       S.tab = 'answers';
@@ -7526,7 +7768,7 @@
       if (S.mirrorOff) { try { S.mirrorOff(); } catch (e) {} S.mirrorOff = null; }
       talkStop(true, true);
       S.talk = null;
-      S.session = null; S.reports = {}; S.compose = null; S.images = {}; S.removed = {}; S.outbox = {};
+      S.session = null; S.reports = {}; S.compose = null; S.images = {}; S.removed = {}; S.outbox = {}; S.pv = null;
       S.progress = null; S.progressState = '';
       S.status = null; S.lists = null; S.box = null; S.me = null; S.passOff = false; S.trialOff = false;
     }
