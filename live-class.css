@@ -911,3 +911,77 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 :root[data-theme="dark"] .vcMind { background: #1f1a2c; border-color: #4a3a70; }
 :root[data-theme="dark"] .vcMindStuck { background: #3a1d1b; color: #ffb3ab; }
 @media (prefers-reduced-motion: reduce) { .vcCtl.vcTalkOn::before { animation: none; } }
+
+/* =====================================================================
+   🧪 Demo mode (v1.223.0): a practice class only the teacher can see.
+   Amber everywhere a demo shows, so a demo window is never mistaken for
+   a real class (and the other way round).
+   ===================================================================== */
+.vcDemoTag {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #fff3cd;
+  color: #8a5a00;
+  border: 1px solid #f0d27a;
+}
+.vcDemoTag[hidden] { display: none; }
+.vcWin[data-demo="teacher"], .vcWin[data-demo="student"] {
+  border: 2px solid #f0c24a;
+  box-shadow: 0 0 0 4px rgba(240, 194, 74, .18), var(--shadow-modal, 0 10px 30px rgba(0,0,0,.12));
+}
+.vcWin[data-demo="teacher"] .vcHead, .vcWin[data-demo="student"] .vcHead {
+  background: repeating-linear-gradient(135deg, #fffaf0 0 14px, #fff4dc 14px 28px);
+}
+.vcWin[data-demo="student"] .vcHead { background: repeating-linear-gradient(135deg, #f4fbf6 0 14px, #e7f5ec 14px 28px); }
+.vcWin[data-demo="student"] { border-color: #8fcfa4; box-shadow: 0 0 0 4px rgba(143, 207, 164, .2), var(--shadow-modal, 0 10px 30px rgba(0,0,0,.12)); }
+
+.vcTag.demo { background: #fff3cd; color: #8a5a00; }
+
+.vcDemoCard {
+  border: 1px dashed #f0c24a;
+  background: linear-gradient(180deg, #fffdf6, #fff);
+}
+.vcDemoCard > * + * { margin-top: 14px; }
+.vcDemoHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.vcDemoHead h3, .vcDemoHead h4 { margin: 0; }
+.vcDemoBadge {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fff3cd;
+  color: #8a5a00;
+}
+.vcDemoFacts { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 0.9rem; line-height: 1.5; color: var(--ink-soft, #555); }
+.vcDemoName { display: grid; gap: 6px; max-width: 360px; }
+.vcDemoName input {
+  padding: 9px 12px;
+  border: 1px solid var(--line, #ececea);
+  border-radius: 10px;
+  font: inherit;
+  background: #fff;
+}
+.vcDemoGo { min-height: 42px; padding-left: 18px; padding-right: 18px; }
+.vcDemoUrl { font-size: 12.5px; word-break: break-all; }
+.vcDemoQr { display: flex; justify-content: center; padding: 12px; }
+.vcDemoQr[hidden] { display: none; }
+.vcDemoQr svg { width: 180px; height: 180px; background: #fff; padding: 8px; border-radius: 10px; border: 1px solid var(--line, #ececea); }
+.vcDemoRecs { margin-top: 20px; }
+.vcSmallBtn { font-size: 12px; padding: 5px 10px; min-height: 0; }
+
+.vcDemoAdd, .vcDemoTab { background: #fff3cd; border-color: #f0d27a; }
+.vcDemoAdd:hover:not(:disabled), .vcDemoTab:hover:not(:disabled) { background: #ffe9a8; }
+.vcDemoSound { background: #e7f5ec; border-color: #b9e0c5; }
+.vcDemoNote {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fff3cd;
+  color: #6b4700;
+  font-size: 0.88rem;
+}
+@media print { .vcDemoTag { display: none; } }

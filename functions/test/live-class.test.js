@@ -1090,3 +1090,117 @@ test('🎟 a one-week class link visit opens any lesson of its class while the l
   db.store.set('trialLinks/Tok234abcdefghijkmnopq', { expiresAtMs: WED_1655 + 3 * 86400000, revoked: true });
   assert.equal((await h.call({ action: 'token', pick: { kind: 'trialpass', code } }, { as: anonUser })).body.error.code, 'trial_ended');
 });
+
+/* ---------- 🧪 demo mode (v1.223.0) ---------- */
+test('🧪 demo helpers: seats 1…30, g:demo-n identities, an unguessable room', () => {
+  assert.equal(lc.demoSeat(1), 1);
+  assert.equal(lc.demoSeat('7'), 7);
+  assert.equal(lc.demoSeat(0), 0);
+  assert.equal(lc.demoSeat(lc.DEMO_STUDENTS_MAX + 1), 0);
+  assert.equal(lc.demoSeat('x'), 0);
+  assert.equal(lc.demoIdentity(3), 'g:demo-3');
+  assert.equal(lc.demoIdentity(99), '');
+  assert.equal(lc.isDemoIdentity('g:demo-3'), true);
+  assert.equal(lc.isDemoIdentity('g:demo-0'), false);
+  assert.equal(lc.isDemoIdentity('r:famA_sA1'), false);
+  assert.equal(lc.cleanIdentity(lc.demoIdentity(12)), 'g:demo-12', 'a demo student can be muted and removed like any student');
+  assert.equal(lc.demoRoomFor(5, 'ab12'), 'polymath-demo-5-ab12');
+  assert.ok(!lc.demoRoomFor(5, 'ab12').startsWith(lc.ROOM_PREFIX), 'never a real class room name');
+  assert.deepEqual([...lc.DEMO_OPS], ['status', 'open', 'token', 'join', 'close']);
+});
+
+test('🧪 only the teacher can open, enter or even hear of the demo', async () => {
+  const h = harness();
+  await h.call(KEYS);
+  for (const op of ['status', 'open', 'token', 'join', 'close']) {
+    for (const who of [studentUser, anonUser]) {
+      const r = await h.call({ action: 'demo', op, n: 1 }, { as: who });
+      assert.equal(r.statusCode, 403, op + ' is refused to a student');
+      assert.equal(r.body.error.code, 'teacher_only');
+    }
+  }
+  const open = await h.call({ action: 'demo', op: 'open' }, { as: teacherUser });
+  assert.equal(open.statusCode, 200);
+  const st = await h.call({ action: 'status' }, { as: studentUser });
+  assert.equal(st.body.demo, undefined, 'a student\'s status never says a demo is running');
+  assert.equal(st.body.open, false, 'and the real class is still closed for them');
+  const tst = await h.call({ action: 'status' }, { as: teacherUser });
+  assert.equal(tst.body.demo.open, true, 'the teacher is told, to offer Rejoin');
+  assert.equal((await h.call({ action: 'demo', op: 'hack' }, { as: teacherUser })).statusCode, 400);
+});
+
+test('🧪 a demo is never mirrored, needs no slot or lesson time, and lets the teacher in as students', async () => {
+  const db = fakeDb(ROSTER);
+  // Sunday 3am in Singapore: no lesson anywhere near.
+  const h = harness({ db, clock: { t: Date.UTC(2027, 0, 16, 19, 0) } });
+  await h.call(KEYS);
+  const opened = await h.call({ action: 'demo', op: 'open' });
+  assert.equal(opened.statusCode, 200);
+  assert.equal(opened.body.demo, true);
+  assert.match(opened.body.room, /^polymath-demo-\d+-[0-9a-f]{12}$/);
+  assert.equal(opened.body.gate.open, true, 'no lesson-time door');
+  assert.equal(db.store.get('liveClassRooms/main'), undefined, 'the public mirror is never written');
+  assert.ok(!db.writes.some(([p]) => p.startsWith('liveClassRooms/')), 'nothing lights a student\'s button');
+  assert.ok(!db.writes.some(([p]) => p.startsWith('mail/') || p.startsWith('officeSettings/')), 'no email, no attendance');
+  assert.equal(db.store.get('ansKeyLiveClassState/main'), undefined, 'the real class is untouched');
+  const tclaims = lc.readAccessToken(opened.body.token, SECRET);
+  assert.equal(tclaims.sub, 't:teacher');
+  assert.equal(tclaims.video.room, opened.body.room);
+  assert.equal(tclaims.video.roomAdmin, true);
+  assert.equal(tclaims.exp - tclaims.nbf, lc.DEMO_TTL_SECONDS + 10);
+
+  const kid = await h.call({ action: 'demo', op: 'join', n: 2, name: '  Pretend   Pupil ' });
+  assert.equal(kid.statusCode, 200);
+  assert.equal(kid.body.identity, 'g:demo-2');
+  assert.equal(kid.body.name, 'Pretend Pupil');
+  assert.equal(kid.body.kind, 'demo');
+  const kclaims = lc.readAccessToken(kid.body.token, SECRET);
+  assert.equal(kclaims.video.room, opened.body.room);
+  assert.equal(kclaims.video.roomAdmin, undefined, 'a demo student has a student\'s grants');
+  assert.deepEqual(kclaims.video.canPublishSources, ['camera', 'microphone']);
+  assert.equal(kclaims.attributes.kind, 'demo');
+  assert.equal(kclaims.attributes.role, 'student');
+  const plain = await h.call({ action: 'demo', op: 'join', n: 5 });
+  assert.equal(plain.body.name, 'Demo student 5');
+  assert.equal((await h.call({ action: 'demo', op: 'join', n: 0 })).statusCode, 400);
+  assert.equal((await h.call({ action: 'demo', op: 'join', n: 31 })).statusCode, 400);
+
+  // A real student's token never reaches the demo room, whatever they pick.
+  const real = await h.call({ action: 'token', pick: { kind: 'trial', name: 'Sneaky Kid' } }, { as: studentUser });
+  assert.equal(real.body.error.code, 'class_closed');
+});
+
+test('🧪 a demo and a real class run side by side without touching each other', async () => {
+  const db = fakeDb(ROSTER);
+  const h = harness({ db });
+  await h.call(KEYS);
+  const real = await h.call({ action: 'open', slot: SLOT });
+  const demo = await h.call({ action: 'demo', op: 'open' });
+  assert.notEqual(real.body.room, demo.body.room);
+  const again = await h.call({ action: 'demo', op: 'open' });
+  assert.equal(again.body.room, demo.body.room, 'reopening keeps the demo running');
+  const tok = await h.call({ action: 'demo', op: 'token' });
+  assert.equal(tok.body.room, demo.body.room);
+  const kid = await h.call({ action: 'token', pick: { kind: 'roster', id: 'famA_sA1' } }, { as: studentUser });
+  assert.equal(lc.readAccessToken(kid.body.token, SECRET).video.room, real.body.room, 'a real student lands in the real class');
+  h.current.user = teacherUser;
+  // Removing a demo student is the demo's business only.
+  const rm = await h.call({ action: 'remove', identity: 'g:demo-1', demo: true });
+  assert.equal(rm.statusCode, 200);
+  assert.ok(h.lk.calls.some(c => c.method === 'RemoveParticipant' && c.body.room === demo.body.room));
+  assert.deepEqual(Object.keys(db.store.get('ansKeyLiveClassState/main').removed), [], 'the real class keeps its own list');
+  assert.equal((await h.call({ action: 'demo', op: 'join', n: 1 })).body.error.code, 'removed');
+  await h.call({ action: 'readmit', identity: 'g:demo-1', demo: true });
+  assert.equal((await h.call({ action: 'demo', op: 'join', n: 1 })).statusCode, 200);
+  const mirrorBefore = JSON.stringify(db.store.get('liveClassRooms/main'));
+  const fresh = await h.call({ action: 'demo', op: 'open', fresh: true });
+  assert.notEqual(fresh.body.room, demo.body.room, 'a fresh demo is a new room');
+  assert.ok(h.lk.calls.some(c => c.method === 'DeleteRoom' && c.body.room === demo.body.room), 'the old demo room is ended');
+  const closed = await h.call({ action: 'demo', op: 'close' });
+  assert.equal(closed.body.open, false);
+  assert.ok(h.lk.calls.some(c => c.method === 'DeleteRoom' && c.body.room === fresh.body.room));
+  assert.equal(JSON.stringify(db.store.get('liveClassRooms/main')), mirrorBefore, 'the mirror never moved');
+  assert.equal(db.store.get('ansKeyLiveClassState/main').open, true, 'the real class is still running');
+  assert.equal((await h.call({ action: 'demo', op: 'join', n: 1 })).body.error.code, 'demo_closed');
+  assert.equal((await h.call({ action: 'demo', op: 'token' })).body.error.code, 'demo_closed');
+});

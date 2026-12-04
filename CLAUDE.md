@@ -18,6 +18,30 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🧪 Live class: Demo mode (v1.223.0)
+
+- **Server** (`functions/live-class.js`, action `demo`, TEACHER_ACTIONS): ops `status` / `open` / `token` / `join` /
+  `close` on `ansKeyLiveClassState/demo` — its OWN state doc and room (`DEMO_ROOM_PREFIX` + epoch + random), never
+  `main`, never the public mirror `liveClassRooms/main`, no slot, no gate, no attendance, no catch-up mail. Demo
+  students are the teacher's own account with `g:demo-<n>` identities (`demoIdentity`, seats 1…`DEMO_STUDENTS_MAX`).
+  `mute` / `remove` / `readmit` take `demo: true` to act on the demo room. A student's `status` carries no `demo`.
+- **`demoEnvOf(base)` in live-class.js is THE one place a demo differs**: open/token/close → `demo` ops, `DEMO_OFF`
+  actions refused, the record/photos from `base.demo` (the glue's `liveDemoStore`), and award / parentEmails /
+  sendEmail (except `test: true`) / progress / absences / slots / guessSlot neutralised; the recorder wrapper marks
+  every job `demo: true`. Never let a demo reach a real env hook — a demo point or parent email is a real one.
+  `saveNow` refuses a session whose `demo` flag differs from the window's.
+- **Demo students on this page** are second `create()` instances (`env.demoSeat`, window `vcWinDemo<n>`, `quiet`
+  pref = their audio muted, camera off), at most `DEMO_HERE_MAX`; `demoHere(name)` (the glue's `?live&demo[=Name]`,
+  teacher only) starts its seat search at `demoAwaySeat` so another tab never takes this page's seat.
+- **Recordings**: `live-class-record.js` files a demo job under `DEMO_DOC_ID` `livedemo` (`docIdOf`, `partName(id,i,docId)`),
+  never notes a worksheet. The glue's `liveClassRecSaved` sends a demo job to `users/{uid}/liveDemo/{epoch}.videos`
+  only and returns before `liveClassAttachVideo`. `liveDemoRemove` deletes only `liveDemoPathOk` paths;
+  `liveDemoSweep` (the window's `sweepDemo`, once a visit) deletes demos older than `DEMO_KEEP_DAYS` (7).
+  The bucket's shared read rule still applies to the file (a URL nobody is given).
+- Run `node --test tools/live-class-tests.mjs`, `npm --prefix functions test` and `node tools/live-class-check.mjs`
+  (section 6: demo card, start, mirror unchanged, a student refused, a student window on the same screen, another
+  tab, End demo, the record and the recording filed apart). Needs the `ansKeyLiveClass` deploy.
+
 ## 🎙 Live class: speech → question, 🔮 Predict cards (v1.222.0)
 
 - **The transcript is the window's** (`live-class.js`, the 🎙 `talk` tab, `talk*` functions): engine `ai` records a
