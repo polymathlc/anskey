@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.224.0';
+  var VERSION = '1.225.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -62,6 +62,7 @@
     rejoinTries: 6
   };
   var WIN_KEY = 'polymath.liveClass.win.v1';
+  var STUDENT_WIN_KEY = 'polymath.liveClass.win.v2:student';   // 🖥 v1.225.0: the bigger first window reaches everyone once
   var PREF_KEY = 'polymath.liveClass.prefs.v1';
   var OUTBOX_PREFIX = 'polymath.liveClass.outbox.v1:';
   var PICK_KEY = 'polymath.liveClass.pick.v1';
@@ -1613,6 +1614,66 @@
   /* 👁 Student view (v1.224.0): the teacher sees each question as the
      class does. These are the pure halves; the window draws the card with
      the very drawStudentCard a child's screen uses. */
+  /* 🖥 v1.225.0 — the teacher's video on a child's screen is BIG by default,
+     and the child can make it bigger or smaller.
+
+     The window: a student's first window takes about two thirds of the screen
+     (it was half, which left the teacher's face a postage stamp beside the
+     worksheet). Its remembered box lives under a NEW key (`STUDENT_WIN_KEY`),
+     so every child gets the new size once; a size the child drags after that
+     is kept, exactly as before.
+
+     The picture-in-picture: while the teacher shares the worksheet, the
+     teacher's camera sits in the bottom-right corner of the stage. It used to
+     be 18% of the stage and never more than 168px. It now starts at
+     `PIP.def` of the stage's width, and the child resizes it — the ⇱ corner
+     (drag), − / + (one step each, for a finger), or a double-tap (small ⇄
+     large). The size is a FRACTION of the stage (`prefs.pipW`), so it still
+     fits after the window is resized or the iPad is turned; `pipWidth` is the
+     one place a fraction becomes pixels, and it never lets the picture run off
+     the stage on a phone. */
+  var STUDENT_WIN = { w: 980, h: 740, fw: 0.66, fh: 0.84, minW: 360, minH: 300 };
+  var PIP = { def: 0.34, min: 0.14, max: 0.72, big: 0.55, step: 0.08, minPx: 112, pad: 12, ratio: 16 / 9 };
+  function studentWinBox(vw, vh) {
+    vw = Number(vw) || 1024; vh = Number(vh) || 768;
+    var w = Math.max(Math.min(STUDENT_WIN.minW, vw - 16), Math.min(STUDENT_WIN.w, vw * STUDENT_WIN.fw));
+    var h = Math.max(Math.min(STUDENT_WIN.minH, vh - 16), Math.min(STUDENT_WIN.h, vh * STUDENT_WIN.fh));
+    return { w: Math.round(w), h: Math.round(h), x: Math.round(Math.max(8, vw - w - 16)), y: Math.round(Math.max(8, Math.min(70, vh - h - 8))) };
+  }
+  function cleanPipFrac(v) {
+    var n = Number(v);
+    if (v === null || v === '' || !isFinite(n)) return PIP.def;
+    return Math.round(Math.max(PIP.min, Math.min(PIP.max, n)) * 1000) / 1000;
+  }
+  // The picture's width in pixels on a stage of this size: the fraction of the
+  // stage's width, never under PIP.minPx (unless the stage itself is smaller),
+  // never wider than the stage, and never taller than the stage at 16:9.
+  function pipWidth(frac, stageW, stageH) {
+    var sw = Math.max(0, Number(stageW) || 0), sh = Math.max(0, Number(stageH) || 0);
+    if (!sw) return 0;
+    var room = Math.max(0, sw - 2 * PIP.pad);
+    var tall = sh ? Math.max(0, (sh - 2 * PIP.pad) * PIP.ratio) : room;
+    var most = Math.min(room, tall);
+    var w = cleanPipFrac(frac) * sw;
+    w = Math.max(Math.min(PIP.minPx, most), Math.min(most, w));
+    return Math.round(w);
+  }
+  // A drag of the top-left corner (the picture is pinned bottom-right): moving
+  // the corner up and left grows it. The drag is projected onto the picture's
+  // own diagonal, so a pull along either edge still resizes it.
+  function pipDragFrac(startW, dx, dy, stageW) {
+    var sw = Number(stageW) || 0;
+    if (!sw) return PIP.def;
+    var r = PIP.ratio, d = -((Number(dx) || 0) * r + (Number(dy) || 0)) * r / (r * r + 1);
+    return cleanPipFrac(((Number(startW) || 0) + d) / sw);
+  }
+  // − / + / double-tap.
+  function pipStep(frac, dir) {
+    var f = cleanPipFrac(frac);
+    if (dir === 'toggle') return f < (PIP.def + PIP.big) / 2 ? PIP.big : PIP.def;
+    return cleanPipFrac(f + (dir < 0 ? -PIP.step : PIP.step));
+  }
+
   var PV_SIZES = ['phone', 'tablet'];
   var PV_WIDTH = { phone: 340, tablet: 520 };
   var PV_IMG = 'ipreview';
@@ -1687,7 +1748,10 @@
       // 👁 v1.224.0: the teacher's Student view — the card exactly as a
       // child's screen shows it — on unless switched off; phone or tablet width.
       studentView: p.studentView !== false,
-      pvSize: PV_SIZES.indexOf(p.pvSize) !== -1 ? p.pvSize : 'phone' };
+      pvSize: PV_SIZES.indexOf(p.pvSize) !== -1 ? p.pvSize : 'phone',
+      // 🖥 v1.225.0: how big the teacher's camera is beside a shared worksheet
+      // on THIS child's screen (a fraction of the stage's width).
+      pipW: cleanPipFrac(p.pipW) };
   }
 
   /* 🔗 Personal links and PINs (v1.210.0). The server makes and checks the
@@ -2076,6 +2140,8 @@
     outboxAdd: outboxAdd, outboxAck: outboxAck, outboxDue: outboxDue,
     previewPick: previewPick, previewStep: previewStep, previewShape: previewShape, previewStatus: previewStatus, previewMarkWord: previewMarkWord,
     PV_SIZES: PV_SIZES, PV_WIDTH: PV_WIDTH,
+    STUDENT_WIN: STUDENT_WIN, STUDENT_WIN_KEY: STUDENT_WIN_KEY, studentWinBox: studentWinBox,
+    PIP: PIP, cleanPipFrac: cleanPipFrac, pipWidth: pipWidth, pipDragFrac: pipDragFrac, pipStep: pipStep,
     emptySession: emptySession, cleanPerson: cleanPerson, personJoined: personJoined, personLeft: personLeft, minutesPresent: minutesPresent,
     recordAnswer: recordAnswer, markOf: markOf, questionStats: questionStats, roster: roster,
     VERDICTS: VERDICTS, cleanMark: cleanMark, markWord: markWord, cleanVerdict: cleanVerdict, cleanVerdicts: cleanVerdicts,
@@ -2178,7 +2244,7 @@
     // capture at a time, and the teacher's own window is already using it).
     if (S.demoAs && typeof storedPrefs.cameraOff !== 'boolean') S.prefs.cameraOff = true;
     function savePrefs() { writeJson(local(), S.demoAs ? DEMO_PREF_KEY : PREF_KEY, S.prefs); }
-    function winKey() { return WIN_KEY + ':' + (S.demoAs ? 'demo' : S.role); }
+    function winKey() { return S.demoAs ? WIN_KEY + ':demo' : S.role === 'student' ? STUDENT_WIN_KEY : WIN_KEY + ':' + S.role; }
     function now() { return Date.now(); }
 
     /* ---------- the window frame ---------- */
@@ -2241,7 +2307,7 @@
       wireResize(S.grip);
       document.body.appendChild(w);
       S.win = w;
-      root.addEventListener('resize', function () { if (!S.win.hidden) placeWindow(); });
+      root.addEventListener('resize', function () { if (!S.win.hidden) { placeWindow(); sizePip(); } });
       return w;
     }
 
@@ -2254,7 +2320,7 @@
         return { w: dw, h: dh, x: vw - dw - 16 - step, y: 90 + step };
       }
       if (S.role === 'teacher') return { w: Math.min(1100, vw * 0.72), h: Math.min(760, vh * 0.8), x: vw * 0.26, y: 70 };
-      return { w: Math.min(620, vw * 0.5), h: Math.min(560, vh * 0.72), x: vw - Math.min(620, vw * 0.5) - 16, y: 70 };
+      return studentWinBox(vw, vh);
     }
     function placeWindow() {
       var w = S.win, vw = root.innerWidth || 1024, vh = root.innerHeight || 768;
@@ -2281,6 +2347,7 @@
       S.fullBtn.textContent = S.view === 'full' ? '⤡' : '⤢';
       placeWindow();
       layout();
+      sizePip();
     }
     function rememberBox() { if (S.box && !S.demoAs) writeJson(local(), winKey(), S.box); }
     function wireDrag(handle) {
@@ -2314,7 +2381,7 @@
         S.box.w = rs.w + e.clientX - rs.x; S.box.h = rs.h + e.clientY - rs.y;
         placeWindow(); layout();
       });
-      function end(e) { if (rs && e.pointerId === rs.id) { rs = null; rememberBox(); } }
+      function end(e) { if (rs && e.pointerId === rs.id) { rs = null; rememberBox(); sizePip(); } }
       grip.addEventListener('pointerup', end);
       grip.addEventListener('pointercancel', end);
     }
@@ -3944,6 +4011,7 @@
       S.main.appendChild(S.mainEmpty);
       S.grid = el('div', 'vcGrid');
       S.pip = el('div', 'vcPip');
+      if (S.role !== 'teacher') buildPipControls();
       S.self = el('div', 'vcSelf');
       S.strip = el('div', 'vcStrip');
       S.qLayer = el('div', 'vcQLayer');
@@ -4567,6 +4635,70 @@
       if (m) { try { m.el.remove(); } catch (e) {} delete S.mediaEls[key]; }
       paintControls(); layout();
     }
+    /* 🖥 v1.225.0 — the teacher's camera beside a shared worksheet, sized by
+       the child. The controls are built once with the picture and are never
+       videos, so the clean-up in layout() (which removes stale <video>s only)
+       leaves them alone. */
+    function buildPipControls() {
+      var pip = S.pip;
+      if (S.pipObs) { try { S.pipObs.disconnect(); } catch (e) {} S.pipObs = null; }
+      pip.classList.add('vcPipSized');
+      var grip = el('div', 'vcPipGrip');
+      grip.title = 'Drag to make your teacher bigger or smaller';
+      grip.setAttribute('aria-hidden', 'true');
+      var tools = el('div', 'vcPipTools');
+      var less = btn('vcPipBtn', '−', 'Make your teacher smaller', function () { setPip(pipStep(S.prefs.pipW, -1), true); });
+      var more = btn('vcPipBtn', '+', 'Make your teacher bigger', function () { setPip(pipStep(S.prefs.pipW, 1), true); });
+      tools.appendChild(less); tools.appendChild(more);
+      pip.appendChild(grip); pip.appendChild(tools);
+      S.pipLess = less; S.pipMore = more;
+      var rs = null;
+      grip.addEventListener('pointerdown', function (e) {
+        if (e.button > 0) return;
+        rs = { id: e.pointerId, x: e.clientX, y: e.clientY, w: pip.getBoundingClientRect().width || 0 };
+        try { grip.setPointerCapture(e.pointerId); } catch (err) {}
+        pip.classList.add('resizing');
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      grip.addEventListener('pointermove', function (e) {
+        if (!rs || e.pointerId !== rs.id) return;
+        setPip(pipDragFrac(rs.w, e.clientX - rs.x, e.clientY - rs.y, S.stage ? S.stage.clientWidth : 0), false);
+      });
+      function end(e) {
+        if (!rs || e.pointerId !== rs.id) return;
+        rs = null;
+        pip.classList.remove('resizing');
+        savePrefs();
+      }
+      grip.addEventListener('pointerup', end);
+      grip.addEventListener('pointercancel', end);
+      grip.addEventListener('lostpointercapture', end);
+      pip.addEventListener('dblclick', function (e) {
+        if (e.target && e.target.closest && e.target.closest('button')) return;
+        setPip(pipStep(S.prefs.pipW, 'toggle'), true);
+      });
+      if (root.ResizeObserver && S.stage) {
+        try { S.pipObs = new root.ResizeObserver(function () { sizePip(); }); S.pipObs.observe(S.stage); } catch (e) {}
+      }
+    }
+    function setPip(frac, save) {
+      S.prefs.pipW = cleanPipFrac(frac);
+      sizePip();
+      if (save) savePrefs();
+    }
+    function sizePip() {
+      if (!S.pip || !S.stage || S.role === 'teacher') return;
+      var sw = S.stage.clientWidth || 0, sh = S.stage.clientHeight || 0;
+      if (!sw) return;
+      var w = pipWidth(S.prefs.pipW, sw, sh);
+      S.pip.style.width = w + 'px';
+      S.stage.style.setProperty('--vc-pip-w', (S.pip.hidden ? 0 : w) + 'px');
+      if (S.pipLess) S.pipLess.disabled = cleanPipFrac(S.prefs.pipW) <= PIP.min;
+      if (S.pipMore) S.pipMore.disabled = cleanPipFrac(S.prefs.pipW) >= PIP.max || w >= pipWidth(PIP.max, sw, sh);
+      S.pip.classList.toggle('tiny', w < 170);
+    }
+
     function put(container, node) {
       if (!container || !node) return;
       if (node.parentNode !== container) {
@@ -4666,6 +4798,7 @@
       }
       S.main.classList.toggle('screen', !!screen);
       if (screen && cam) { put(S.pip, cam); S.pip.hidden = false; } else S.pip.hidden = true;
+      sizePip();
       if (selfCam && !S.prefs.hideSelf) put(S.self, selfCam);
       else if (selfCam && selfCam.parentNode) selfCam.remove();
       S.self.hidden = !selfCam || S.prefs.hideSelf;

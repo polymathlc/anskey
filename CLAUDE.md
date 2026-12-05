@@ -18,6 +18,20 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🖥 Live class: the teacher big on a student's screen (v1.225.0)
+
+- `studentWinBox(vw, vh)` (`STUDENT_WIN`) is a student's first window (two thirds of the screen, up to 980 × 740).
+  It is remembered under `STUDENT_WIN_KEY` (`polymath.liveClass.win.v2:student`), a NEW key so the old half-size
+  box is retired once; the teacher and demo windows keep `WIN_KEY`.
+- The teacher's camera beside a shared worksheet (`.vcPip.vcPipSized`, students only: `buildPipControls`) is
+  `prefs.pipW`, a FRACTION of the stage width (`cleanPipFrac`, `PIP.def` 0.34, `min`…`max`). `pipWidth` is the one
+  place it becomes pixels (floor `PIP.minPx`, never wider than the stage or taller at 16:9); `sizePip` applies it
+  (layout, window resize, a stage ResizeObserver) and sets `--vc-pip-w` so `.vcStrip` keeps clear of it.
+  `pipDragFrac` projects a drag of the ⇱ corner onto the diagonal (an edge pull still resizes), `pipStep` is
+  − / + and the double-tap toggle. Controls are not videos, so layout's video clean-up leaves them alone.
+- Run `node --test tools/live-class-tests.mjs` and `node tools/live-class-check.mjs` (Amy's window > 800px,
+  the camera starts > 200px, + grows it, a corner drag shrinks it, remembered, stays in the stage).
+
 ## 👁 Live class: Student view (v1.224.0)
 
 - **ONE card renderer**: `drawStudentCard(q, V, keepDraft)` in `live-class.js` draws the question card for BOTH the

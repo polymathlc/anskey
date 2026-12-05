@@ -5,6 +5,15 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🖥 v1.225.0 — Live class: your video is bigger on a student's screen, and they can size it
+
+- **A student's live class window opens bigger**: about two thirds of the screen (up to 980 × 740), where it was
+  half. Every student gets the new size once; a size they drag after that is remembered as before. The corner
+  grip is a little larger so it is easier to find.
+- **Your camera beside a shared worksheet starts at a third of the stage** (it was 18%, never over 168px), and
+  the student sizes it: drag the ⇱ corner, press − / +, or double-tap it (small ⇄ large). The size is remembered
+  on their device, scales with the window, and never runs off the stage on a phone.
+
 ## 👁 v1.224.0 — Live class: see each question as your students see it
 
 - **👁 Student view** sits in the bottom-left corner of your live class: a phone-sized student screen showing
