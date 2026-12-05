@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.224.0');
+  assert.equal(P.VERSION, '1.225.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.224\.0/);
+  assert.match(html, /live-class\.js\?v=1\.225\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -311,7 +311,7 @@ test('identities: teacher, roster child, trial guest — nothing else', () => {
   assert.equal(P.validIdentity('r:../../x'), false);
   assert.match(P.randomId('q'), /^q[A-Za-z0-9_-]+$/);
   assert.notEqual(P.randomId('q'), P.randomId('q'));
-  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone' });
+  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34 });
   assert.equal(P.cleanPrefs({ record: false }).record, false, 'recording can be switched off');
 });
 
@@ -361,9 +361,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.224.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.225.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.224\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.225\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -1765,4 +1765,64 @@ test('👁 the glue: the bar button, the composer button, the preview follows a 
   assert.match(src, /paintPreview\(true\);\n/, 'a soft side repaint refreshes it without wiping a try being typed');
   assert.match(css, /\.vcPv \{[^}]*left: 12px; top: 12px; bottom: 12px/, 'bottom-left: the teacher\'s own camera keeps the bottom-right');
   assert.match(css, /@media print \{ \.vcPv \{ display: none; \} \}/);
+});
+
+// 🖥 v1.225.0 — the teacher's video is big on a child's screen, and the child sizes it.
+test('a student window opens big, and its old remembered size is retired once', () => {
+  const big = plain(P.studentWinBox(1440, 900));
+  assert.equal(big.w, 950, 'two thirds of a laptop screen');
+  assert.ok(big.w > 620, 'bigger than the old 620px window');
+  assert.ok(big.h >= 740 || big.h >= 900 * 0.8, 'tall too');
+  assert.ok(big.x + big.w <= 1440 - 8 && big.x >= 8, 'on screen');
+  const ipad = plain(P.studentWinBox(1024, 768));
+  assert.ok(ipad.w > 1024 * 0.5, 'more than half an iPad');
+  assert.ok(ipad.y + ipad.h <= 768 - 8, 'fits the iPad');
+  const tiny = plain(P.studentWinBox(320, 400));
+  assert.ok(tiny.w <= 320 - 16 && tiny.h <= 400 - 16, 'a phone never gets a window wider than itself');
+  assert.equal(P.STUDENT_WIN_KEY, 'polymath.liveClass.win.v2:student');
+  assert.match(src, /S\.role === 'student' \? STUDENT_WIN_KEY/, 'the student window reads the new key');
+  assert.match(src, /return studentWinBox\(vw, vh\);/, 'defaultBox uses studentWinBox');
+});
+
+test('the teacher camera beside a shared worksheet: fraction → pixels', () => {
+  assert.equal(P.cleanPipFrac(undefined), P.PIP.def);
+  assert.equal(P.cleanPipFrac('x'), P.PIP.def);
+  assert.equal(P.cleanPipFrac(5), P.PIP.max);
+  assert.equal(P.cleanPipFrac(0), P.PIP.min);
+  assert.ok(P.PIP.def * 900 > 168, 'the default is bigger than the old 168px cap on a laptop stage');
+  assert.equal(P.pipWidth(0.34, 900, 600), 306);
+  // never wider than the stage, never taller than it at 16:9
+  assert.ok(P.pipWidth(0.72, 900, 200) <= (200 - 24) * 16 / 9 + 1);
+  assert.ok(P.pipWidth(0.72, 300, 900) <= 300 - 24);
+  // a floor that a phone stage can still hold
+  assert.equal(P.pipWidth(0.14, 400, 300), 112);
+  assert.ok(P.pipWidth(0.14, 100, 80) <= 100 - 24);
+  assert.equal(P.pipWidth(0.3, 0, 0), 0);
+});
+
+test('the teacher camera resizes by its corner, by − / + and by a double-tap', () => {
+  // dragging the top-left corner up-left grows it, down-right shrinks it
+  const grow = P.pipDragFrac(300, -160, -90, 1000);
+  const shrink = P.pipDragFrac(300, 160, 90, 1000);
+  assert.ok(grow > 0.3 && shrink < 0.3, 'diagonal drag');
+  assert.ok(P.pipDragFrac(300, -100, 0, 1000) > 0.3, 'a pull along the top edge alone still grows it');
+  assert.ok(P.pipDragFrac(300, 0, -100, 1000) > 0.3, 'a pull along the side alone still grows it');
+  assert.equal(P.pipDragFrac(300, -5000, -5000, 1000), P.PIP.max);
+  assert.equal(P.pipDragFrac(300, 5000, 5000, 1000), P.PIP.min);
+  assert.equal(P.pipStep(0.34, 1), 0.42);
+  assert.equal(P.pipStep(0.34, -1), 0.26);
+  assert.equal(P.pipStep(P.PIP.max, 1), P.PIP.max);
+  assert.equal(P.pipStep(P.PIP.def, 'toggle'), P.PIP.big);
+  assert.equal(P.pipStep(P.PIP.big, 'toggle'), P.PIP.def);
+  assert.equal(P.cleanPrefs({ pipW: 0.5 }).pipW, 0.5, 'the size is remembered with the other choices');
+});
+
+test('the sizing controls are the student’s and are written safely', () => {
+  assert.match(src, /if \(S\.role !== 'teacher'\) buildPipControls\(\);/);
+  const sect = src.slice(src.indexOf('function buildPipControls'), src.indexOf('function put(container, node)'));
+  assert.ok(sect.length > 500);
+  assert.doesNotMatch(sect, /innerHTML/);
+  assert.match(sect, /savePrefs\(\)/, 'a drag is remembered when it ends');
+  assert.match(css, /\.vcPipGrip \{/);
+  assert.match(css, /right: calc\(var\(--vc-pip-w/, 'classmates never slide under a bigger teacher');
 });

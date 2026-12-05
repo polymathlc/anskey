@@ -253,8 +253,49 @@
 .vcPip[hidden], .vcSelf[hidden], .vcStrip[hidden] { display: none; }
 .vcPip .vcVideo, .vcSelf .vcVideo { width: 100%; height: 100%; object-fit: cover; }
 .vcVideo.mirror { transform: scaleX(-1); }
+
+/* ---------- 🖥 v1.225.0: the teacher's camera, sized by the child ----------
+   Beside a shared worksheet the teacher's camera sits bottom-right. It starts
+   at a third of the stage (live-class.js PIP.def) and the child resizes it:
+   the ⇱ corner (drag), − / + (one step), or a double-tap. The width is set in
+   px by sizePip(); the 16:9 height follows it. */
+.vcPip.vcPipSized { width: 34%; max-width: calc(100% - 24px); max-height: calc(100% - 24px); z-index: 3; }
+.vcPip.vcPipSized .vcVideo { object-fit: contain; background: #000; }
+.vcPipGrip {
+  position: absolute; left: 0; top: 0; width: 30px; height: 30px; z-index: 2;
+  cursor: nwse-resize; touch-action: none;
+  border-bottom-right-radius: 10px;
+  background:
+    linear-gradient(315deg, transparent 50%, rgba(255,255,255,.85) 50%, transparent 58%, transparent 66%, rgba(255,255,255,.85) 66%, transparent 74%),
+    rgba(0,0,0,.35);
+  opacity: .75;
+  transition: opacity .15s;
+}
+.vcPipTools {
+  position: absolute; right: 6px; top: 6px; z-index: 2;
+  display: flex; gap: 4px;
+  opacity: .8;
+  transition: opacity .15s;
+}
+.vcPipBtn {
+  min-width: 30px; min-height: 30px; padding: 0 6px;
+  border-radius: 999px; border: 0;
+  background: rgba(0,0,0,.55); color: #fff !important;
+  font-size: 17px; font-weight: 700; line-height: 1;
+  cursor: pointer;
+}
+.vcPipBtn:disabled { opacity: .35; cursor: default; }
+.vcPip:hover .vcPipGrip, .vcPip:hover .vcPipTools, .vcPip.resizing .vcPipGrip { opacity: 1; }
+.vcPip.resizing { outline: 2px solid var(--accent-deep, #e8a54b); }
+.vcPip.tiny .vcPipTools { right: 3px; top: 3px; }
+.vcPip.tiny .vcPipBtn { min-width: 24px; min-height: 24px; font-size: 14px; }
+.vcPip.tiny .vcPipGrip { width: 22px; height: 22px; }
+@media (hover: none) {
+  /* A finger has no hover: the controls stay clear enough to find. */
+  .vcPipGrip, .vcPipTools { opacity: .9; }
+}
 .vcStrip {
-  position: absolute; left: 12px; bottom: 12px; right: calc(min(26%, 220px) + 24px);
+  position: absolute; left: 12px; bottom: 12px; right: calc(var(--vc-pip-w, min(26%, 220px)) + 24px);
   display: flex; gap: 8px; overflow-x: auto; z-index: 2;
 }
 .vcStrip .vcTile { flex: 0 0 120px; }
@@ -451,7 +492,7 @@
 .vcWin[data-view="mini"] .vcQ { padding: 10px 12px; gap: 8px; }
 .vcWin[data-view="mini"] .vcQText { font-size: 14px; }
 .vcGrip {
-  position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; z-index: 8; touch-action: none;
+  position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; cursor: nwse-resize; z-index: 8; touch-action: none;
   background: linear-gradient(135deg, transparent 50%, var(--ink-faint, #8a8a84) 50%, transparent 58%, transparent 66%, var(--ink-faint, #8a8a84) 66%, transparent 74%);
   opacity: .55;
 }
@@ -479,6 +520,7 @@
   .vcCtl { min-height: 44px; padding: 6px 10px; }
   .vcSearch, .vcField input, .vcField textarea, .vcBlank, .vcQ textarea { font-size: 16px; } /* iOS zooms into anything smaller */
   .vcPip { width: 28%; }
+  .vcPip.vcPipSized { width: 40%; }
   .vcSelf { width: 18%; }
 }
 @media (max-width: 420px) {

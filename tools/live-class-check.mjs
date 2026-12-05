@@ -463,6 +463,27 @@ try {
   const [vw, vh] = String(dims || '0x0').split('x').map(Number);
   const area = await T.evaluate(() => { var r = document.getElementById('viewerArea').getBoundingClientRect(); return r.width / r.height; });
   ok('what Amy sees is the worksheet area\'s shape (' + dims + '), not the whole tab', vh > 0 && Math.abs(vw / vh - area) < 0.06, 'area ' + area.toFixed(3));
+  /* 🖥 v1.225.0 — the teacher is big on Amy's screen, and Amy sizes the camera. */
+  const winW = await S1.evaluate(() => document.getElementById('vcWin').getBoundingClientRect().width);
+  ok('Amy\'s window opens bigger than the old 620px (two thirds of the screen)', winW > 800, String(winW));
+  const pipShown = await until(() => S1.evaluate(() => { var p = document.querySelector('.vcPip'); return !!(p && !p.hidden && p.querySelector('video')); }), 15000);
+  if (pipShown) {
+    const pipW = () => S1.evaluate(() => Math.round(document.querySelector('.vcPip').getBoundingClientRect().width));
+    const w0 = await pipW();
+    ok('the teacher\'s camera beside the worksheet starts big (over the old 168px cap)', w0 > 200, String(w0));
+    await S1.locator('.vcPip .vcPipBtn', { hasText: '+' }).click();
+    const w1 = await pipW();
+    ok('+ makes the teacher bigger', w1 > w0, w0 + ' → ' + w1);
+    const g = await S1.evaluate(() => { var r = document.querySelector('.vcPipGrip').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await S1.mouse.move(g.x, g.y); await S1.mouse.down(); await S1.mouse.move(g.x + 120, g.y + 68, { steps: 6 }); await S1.mouse.up();
+    const w2 = await pipW();
+    ok('dragging the ⇱ corner down-right makes the teacher smaller', w2 < w1, w1 + ' → ' + w2);
+    const saved = await S1.evaluate(() => JSON.parse(localStorage.getItem('polymath.liveClass.prefs.v1') || '{}').pipW);
+    ok('…and the size is remembered on this device', typeof saved === 'number' && saved > 0, String(saved));
+    const inside = await S1.evaluate(() => { var p = document.querySelector('.vcPip').getBoundingClientRect(), s = document.querySelector('.vcStage').getBoundingClientRect(); return p.left >= s.left && p.top >= s.top && p.right <= s.right + 1 && p.bottom <= s.bottom + 1; });
+    ok('the teacher\'s camera stays inside the stage', inside);
+    await shot(S1, '02b-student-teacher-camera-sized');
+  } else console.log('  (no teacher camera beside the share in this run — picture-in-picture sizing not exercised)');
   ok('the teacher sees Amy\'s tile', await until(() => T.evaluate(() => [...document.querySelectorAll('.vcTileName')].some(e => e.textContent === 'Amy Tan'))));
   ok('Amy\'s video reaches the teacher', await until(() => T.evaluate(() => { var t = [...document.querySelectorAll('.vcTile')].find(x => x.querySelector('.vcTileName').textContent === 'Amy Tan'); var v = t && t.querySelector('video'); return !!(v && v.videoWidth > 0); }), 20000));
 
