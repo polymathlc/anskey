@@ -1415,6 +1415,102 @@ test('🔑 a guest needs the teacher\'s password; misses are counted; the teache
   assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1', code: '2468' }, { as: anon2 })).statusCode, 200);
 });
 
+/* ---------- 📒 v1.229.0: every child's live questions and mistakes, on their own record ---------- */
+const EP = 1768294800000;
+function learnRow(qid, m, extra = {}) {
+  return { id: EP + '-' + qid, ep: EP, qid, at: EP + 1000, n: 1, k: 'mcq', q: 'Which conducts heat best?', ans: 'B. Iron', mine: 'A. Wood', m, by: 'key',
+    kq: { kind: 'mcq', text: 'Which conducts heat best?', options: ['Wood', 'Iron'], answer: 1 }, ...extra };
+}
+function learnBody(people, extra = {}) {
+  return { action: 'learn', epoch: EP, slot: SLOT, slotLabel: 'Wed 5pm · P5 Science', people, ...extra };
+}
+
+test('learn: only the teacher files a child\'s live record', async () => {
+  const h = harness();
+  const res = await h.call(learnBody([{ identity: 'r:famA_sA1', name: 'Amy Tan', rows: [learnRow('q1', 'wrong')] }]), { as: studentUser });
+  assert.equal(res.statusCode, 403);
+  assert.equal(h.db.store.has('studentProfiles/office-famA-sA1'), false);
+});
+
+test('learn: a roster child\'s rows go on their /office record, made from /office when new', async () => {
+  const h = harness();
+  const res = await h.call(learnBody([{ identity: 'r:famA_sA1', name: 'Amy Tan', rows: [learnRow('q1', 'wrong'), learnRow('q2', 'correct', { q: 'Water boils at?', k: 'blank', kq: { kind: 'blank', text: 'Water boils at ___', accepted: ['100'] } })] }]));
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.equal(res.body.filed, 1);
+  const doc = h.db.store.get('studentProfiles/office-famA-sA1');
+  assert.ok(doc, 'the record was made');
+  assert.equal(doc.name, 'Amy Tan');
+  assert.equal(doc.liveBook.rows.length, 2);
+  assert.equal(doc.liveBook.rows[0].sub, 'science', 'the lesson\'s subject is stamped on each row');
+  assert.equal(doc.liveBook.rows[0].lvl, 'P5');
+  assert.equal(doc.liveBook.lessons.length, 1);
+  assert.equal(doc.liveBook.lessons[0].wrong, 1);
+  assert.deepEqual(doc.liveMistakes.map(m => m.id), ['live-' + EP + '-q1'], 'only the wrong answer is a mistake');
+  assert.equal(doc.liveMistakes[0].v, 'wrong');
+  assert.equal(doc.liveMistakes[0].src, 'live');
+});
+
+test('learn: sent again, a row is REPLACED — a mark changed to right leaves the mistakes', async () => {
+  const h = harness();
+  await h.call(learnBody([{ identity: 'r:famA_sA1', name: 'Amy Tan', rows: [learnRow('q1', 'wrong')] }]));
+  await h.call(learnBody([{ identity: 'r:famA_sA1', name: 'Amy Tan', rows: [learnRow('q1', 'correct', { by: 'teacher' })] }]));
+  const doc = h.db.store.get('studentProfiles/office-famA-sA1');
+  assert.equal(doc.liveBook.rows.length, 1, 'never twice');
+  assert.equal(doc.liveBook.rows[0].m, 'correct');
+  assert.equal(doc.liveBook.rows[0].by, 'teacher');
+  assert.deepEqual(doc.liveMistakes, []);
+  assert.equal(doc.liveBook.lessons.length, 1);
+});
+
+test('learn: a joined Google account with a record gets it too; one without is not made', async () => {
+  const db = fakeDb({ ...ROSTER, 'studentProfiles/kid1': { name: 'Amy (Google)', level: 'P5' } });
+  const h = harness({ db });
+  const res = await h.call(learnBody([
+    { identity: 'r:famA_sA1', name: 'Amy Tan', uid: 'kid1', rows: [learnRow('q1', 'partial')] },
+    { identity: 'g:anonXYZ123', name: 'Walk In', uid: 'anonXYZ123', rows: [learnRow('q1', 'wrong')] }
+  ]));
+  assert.equal(res.body.filed, 1);
+  assert.deepEqual(res.body.skipped.map(s => s.identity), ['g:anonXYZ123'], 'an anonymous join with no record keeps its answers in the lesson record');
+  assert.equal(h.db.store.get('studentProfiles/kid1').liveBook.rows[0].m, 'partial');
+  assert.equal(h.db.store.get('studentProfiles/kid1').level, 'P5', 'the rest of the record is untouched');
+  assert.equal(h.db.store.has('studentProfiles/anonXYZ123'), false);
+});
+
+test('learn: a walk-in\'s day record is filed; demo seats, trials, the teacher and other lessons never', async () => {
+  const db = fakeDb({ ...ROSTER, 'studentProfiles/guest-20270113-abc123': { name: 'Zed', guest: true } });
+  const h = harness({ db });
+  const res = await h.call(learnBody([
+    { identity: 'g:guest-20270113-abc123', name: 'Zed', uid: 'guest-20270113-abc123', rows: [learnRow('q1', 'wrong'), { ...learnRow('q2', 'wrong'), id: '123-q2' }] },
+    { identity: 'g:demo-1', name: 'Demo', rows: [learnRow('q1', 'wrong')] },
+    { identity: 't:teacher', name: 'T', rows: [learnRow('q1', 'wrong')] },
+    { identity: 'g:trial-ABCD', name: 'Trial', rows: [learnRow('q1', 'wrong')] }
+  ]));
+  assert.equal(res.statusCode, 200);
+  const z = h.db.store.get('studentProfiles/guest-20270113-abc123');
+  assert.deepEqual(z.liveBook.rows.map(r => r.id), [EP + '-q1'], 'a row of another lesson is not this call\'s to file');
+  assert.equal(h.db.store.has('studentProfiles/demo-1'), false);
+  assert.equal(h.db.store.has('studentProfiles/trial-ABCD'), false);
+  assert.deepEqual(res.body.skipped.map(s => s.identity), ['g:trial-ABCD']);
+});
+
+test('learn: the pure pieces — rows cleaned, a prediction never a mistake, the book capped', () => {
+  assert.equal(lc.cleanLearnRow({ id: 'x' }, { epoch: EP }), null);
+  const r = lc.cleanLearnRow({ ...learnRow('q9', 'wrong'), pred: true, q: 'x'.repeat(2000), by: 'evil' }, { epoch: EP, sub: 'math', lvl: 'P4', slot: SLOT });
+  assert.equal(r.q.length <= lc.LEARN_LIMITS.q + 1, true);
+  assert.equal(r.by, '');
+  assert.equal(r.sub, 'math');
+  assert.equal(lc.learnIsMistake(r), false, 'a prediction is a guess, not a mistake');
+  assert.equal(lc.cleanLearnQuestion({ kind: 'mcq', text: 'x', options: ['only one'] }), null);
+  let book = {};
+  for (let i = 0; i < lc.LEARN_LIMITS.rows + 20; i++) {
+    const rows = [lc.cleanLearnRow({ ...learnRow('q' + i, 'wrong'), at: EP + i }, { epoch: EP })];
+    book = { ...book, ...lc.mergeLiveBook(book, rows, { epoch: EP, slot: SLOT, slotLabel: 'x', at: EP }, EP) };
+  }
+  assert.equal(book.liveBook.rows.length, lc.LEARN_LIMITS.rows);
+  assert.ok(book.liveMistakes.length <= lc.LEARN_LIMITS.mistakes);
+  assert.equal(book.liveBook.rows[0].qid, 'q' + (lc.LEARN_LIMITS.rows + 19), 'the newest kept');
+});
+
 /* ---------- 🎛 v1.228.0: who may unmute / turn a camera on ---------- */
 test('perms: pure rules — an exception beats the class rule, all clears exceptions', () => {
   const st = { perms: {}, classPerms: { mic: false, cam: false } };

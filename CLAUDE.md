@@ -18,6 +18,43 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 😀 Live class: Zoom's basics, and 📒 every child's live record (v1.229.0)
+
+- **Pure** (`live-class.js`): `REACTIONS`, `STATUSES` (`cleanStatus`, `statusTally`); `VIEWS` (`cleanView`),
+  `galleryOrder`; `talkingWords`; `keyAction` (Alt+A/V/Y/H, Space = push to talk, never while `typing`);
+  `deviceRows` / `cleanDeviceId`. Prefs gain `view`, `camId`/`micId`/`spkId`, `ptt`.
+- **There is ONE chat: v1.228.0's messages** (`session.chat` keyed by identity, `t:'msg'`, `paintChat` /
+  `paintChatBox`). An earlier draft of this round had a second, class-wide chat; it was taken out when #273 landed,
+  and the test fails on `chatRoute(` / `t: 'chatlog'` / `cleanChats(` coming back. Alt+H = `toggleChat` (the
+  teacher's Messages tab, the child's box). Reactions (`onReact`, rate-limited) and status (`onStatus`,
+  `clearStatuses`) are relayed by the teacher's device. Devices change with `room.switchActiveDevice` (never by
+  leaving the call). Everything is textContent.
+- **One door per device**: `setMic` / `toggleCam` (bar, Alt+A/V and Space) refuse a student `myPerm` says no to, so a
+  key never gets round the 🔒 lock the button shows.
+- **📒 The live record**: pure `learnRows(session, identity)` (every question meant for the child while there;
+  `m` correct/partial/wrong/none, `by` teacher/ai/key — the teacher's confirmed mark wins, else Chung GPT's, else
+  the key's, so the automatic marks feed it) / `isMistake` (never a `pred`) / `learnPlan` (no demo, no teacher, no
+  `g:demo-n`) / `learnPrint` / `learnBatches` / `cleanLearnRow` (the one door to read a filed row) / `bookRows` /
+  `bookDocIds` (`office-<fam>-<child>` + the joined uid) / `booksMerge` / `revisitList` / `revisitCompose`
+  (`from:'book'`) / `mirrorOf` / `bookSummary`. The window: `learnSync(force)` (every `LEARN.everyMs` from
+  `teacherTick`, on any `setEntry`, and forced by `endClass`), `paintLearnNote` (reports), `paintRevisit` (Ask tab,
+  `env.loadBooks` = glue `liveClassLoadBooks`). `DEMO_OFF` includes `learn`; `demoEnvOf` blanks `loadBooks`.
+- **Server** (`functions/live-class.js`, action `learn`, TEACHER_ACTIONS, `LIVE_CLASS_LIMITS.learnBytes`):
+  `learnLesson` (epoch, slot, label, sub, lvl), `cleanLearnRow(r, lesson)` (a row of ANOTHER epoch is refused),
+  `mergeLiveBook` (rows keyed `<epoch>-<qid>` REPLACE, newest `LEARN_LIMITS.rows` kept; `lessons` summaries;
+  `liveMistakes` rebuilt from the book in Study Buddy's mirror shape with `src:'live'`, a `done` flag kept). An `r:`
+  child is filed on `studyUid(rosterId)` (made from /office via `studyProfileDoc` when missing) and on their joined
+  uid when that record exists; a `g:` child only on an EXISTING record (never `trial-`); returns `{filed, skipped,
+  records}`. Arrays only, so a merge write replaces them whole.
+- **The teacher's view**: `live-book.js` / `.css` (`window.LiveBook`: `open`, `count`, `asked`, `pure`), the
+  `🎥 Live (n)` button in `studentAdminRow`, teacher only (refused in `open`), reads only, textContent only, keys stop
+  at `.lbBack`. ✏️ Practise opens `LoPractice.open` with one group per lesson of `mirrorRow`s
+  (`LoPractice.norm(rows, '', 'mirror')`).
+- **Not here** (other repos): Study Buddy (polymathlc/tutor), the Science portal (cer) and /online do not read
+  `liveMistakes` / `liveBook` yet.
+- Run `node --test tools/live-class-tests.mjs tools/live-book-tests.mjs`, `npm --prefix functions test` and
+  `node tools/live-class-check.mjs`. Needs the `ansKeyLiveClass` deploy.
+
 ## 🎛 Live class: answer lock, automatic marks, per-student permissions, messages (v1.228.0)
 
 - **🔒 Lock**: `q.lock` (seconds, `cleanLockSecs`, `LOCK_CHOICES`, default `prefs.lockSecs` 10) survives `cleanQuestion` /

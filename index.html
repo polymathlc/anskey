@@ -4071,7 +4071,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.228.0">
+<link rel="stylesheet" href="live-class.css?v=1.229.0">
 <link rel="stylesheet" href="question-bank.css">
 <link rel="stylesheet" href="living-apps.css">
 <link rel="stylesheet" href="living-library.css">
@@ -4094,6 +4094,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="consult-alert.css">
 <link rel="stylesheet" href="consult-answer.css">
 <link rel="stylesheet" href="gap-view.css">
+<link rel="stylesheet" href="live-book.css?v=1.229.0">
 <link rel="stylesheet" href="lo-marks.css?v=1.188.0">
 <link rel="stylesheet" href="lo-view.css">
 <link rel="stylesheet" href="lo-practice.css?v=1.188.0">
@@ -6012,6 +6013,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
+<script src="live-book.js?v=1.229.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6080,7 +6082,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.228.0';
+var APP_VERSION = 'v1.229.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -33353,6 +33355,28 @@ function studentAdminRow(uid, p) {
     });
     row.appendChild(loBtn);
   }
+  /* 🎥 THE LIVE BOOK (v1.229.0): every question pushed to this child in a
+     live lesson, their answer and its mark, filed on their record by the
+     live class (functions/live-class.js `learn`) — see live-book.js. A
+     Google account linked to an /office record reads both. */
+  if (typeof LiveBook !== 'undefined' && LiveBook && LiveBook.open) {
+    var lbN = LiveBook.count(p), lbAsked = LiveBook.asked(p);
+    var lbBtn = document.createElement('button');
+    lbBtn.className = 'btn stuLiveBtn';
+    lbBtn.textContent = lbAsked ? '🎥 Live (' + lbN + ')' : '🎥 Live';
+    lbBtn.title = lbAsked
+      ? (p.name || 'This student') + ' was asked ' + lbAsked + ' question' + (lbAsked === 1 ? '' : 's') + ' in live lessons; ' + lbN + ' wrong or part right — see them and make practice'
+      : 'No live lesson questions on this record yet — they are filed when a live lesson ends';
+    lbBtn.addEventListener('click', function () {
+      var more = [];
+      if (p && /^office-[A-Za-z0-9-]+$/.test(String(p.officeUid || ''))) more.push(p.officeUid);
+      LiveBook.open({ db: db, uid: uid, profile: p, ids: more, collection: PROFILES_COLLECTION, toast: toast,
+                      isTeacher: function () { return !!(currentUser && isAdmin(currentUser) && !actingStudent); },
+                      ask: loPracticeAsk,
+                      parse: function (raw) { return _parseAIJson(raw); } });
+    });
+    row.appendChild(lbBtn);
+  }
   var actBtn = document.createElement('button');
   actBtn.className = 'btn btnPrimary';
   actBtn.textContent = 'Practise as';
@@ -34512,6 +34536,25 @@ function liveClassRecBoot() {
   if (wheelTeacher()) liveClassRec.boot();
 }
 
+/* 📒 v1.229.0 — the live record of the children in the room (their
+   earlier live-lesson mistakes, to ask again). Reads only: the server's
+   `learn` action is the one writer. Teacher only. */
+async function liveClassLoadBooks(want) {
+  if (liveClassRole() !== 'teacher' || !window.LiveClass) return {};
+  var P = window.LiveClass.pure;
+  var out = {};
+  await Promise.all((Array.isArray(want) ? want : []).slice(0, 60).map(async function (w) {
+    var profs = [];
+    for (var id of P.bookDocIds(w)) {
+      try { var snap = await db.collection(PROFILES_COLLECTION).doc(id).get(); if (snap.exists) profs.push(snap.data() || {}); }
+      catch (e) { /* a record nobody may read is simply not there */ }
+    }
+    var b = P.booksMerge(w.name, profs);
+    if (b.rows.length) out[w.identity] = b;
+  }));
+  return out;
+}
+
 function liveClassLink() {
   return location.origin + location.pathname + '?live';
 }
@@ -34550,6 +34593,8 @@ function liveClassInit() {
     loadProgress: liveClassLoadProgress,
     saveProgress: liveClassSaveProgress,
     loadAbsences: liveClassLoadAbsences,
+    // 📒 The live record of the children here (v1.229.0).
+    loadBooks: liveClassLoadBooks,
     // polymathlc.com.sg/live → "I have a PIN" opens the PIN tab (`?live&pin`).
     startTab: function () { return /(?:^|[?&])pin(?:[=&]|$)/.test(location.search.replace(/^\?/, '')) ? 'pin' : ''; },
     snapWorksheet: liveClassSnapWorksheet,
@@ -46652,7 +46697,7 @@ loadAiNotePrefs();
 <script>liveCamsInit();</script>
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
-<script src="live-class.js?v=1.228.0"></script>
+<script src="live-class.js?v=1.229.0"></script>
 <script>liveClassInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
 <script src="question-apps.js"></script>
