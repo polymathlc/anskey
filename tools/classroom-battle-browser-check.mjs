@@ -243,7 +243,7 @@ try {
   await page.evaluate(()=>{const s=__battleState();s.bossMp=0;s.charge=ClassroomBattleCore.bossById(s.bossId).chargeMax;__battleNotify('classroomBattles/teacher-fixture/classes/'+ClassroomBattleStore.classKey('P5 Science'));});
   check('low enemy mana allows a recovery attack instead of trapping a full charge',await page.locator('#cbAttack').isEnabled()&&await page.locator('#cbUltimate').isDisabled()&&await page.locator('#cbBossMp').textContent()==='0 / 60');
   await page.evaluate(()=>{__battleState().bossMp=60;__battleNotify('classroomBattles/teacher-fixture/classes/'+ClassroomBattleStore.classKey('P5 Science'));});
-  await page.evaluate(()=>{const s=__battleState();s.heroes.forEach(h=>h.hp=1);s.charge=ClassroomBattleCore.bossById(s.bossId).chargeMax;__battleNotify('classroomBattles/teacher-fixture/classes/'+ClassroomBattleStore.classKey('P5 Science'));});
+  await page.evaluate(()=>{const s=__battleState();s.heroes.forEach(h=>{h.hp=1;h.shield=0;});s.charge=ClassroomBattleCore.bossById(s.bossId).chargeMax;__battleNotify('classroomBattles/teacher-fixture/classes/'+ClassroomBattleStore.classKey('P5 Science'));});
   await page.click('#cbUltimate'); await page.click('#cbStop'); await settle();
   check('boss skill uses meter and team defeat allows a fresh encounter',await page.evaluate(()=>__battleState().status==='defeat'&&!document.getElementById('cbStart').disabled));
   await page.selectOption('#wheelClassSelect','P6 Science'); await page.waitForFunction(()=>!document.getElementById('cbStart').disabled);
