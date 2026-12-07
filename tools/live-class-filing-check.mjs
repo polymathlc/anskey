@@ -1,4 +1,4 @@
-/* 📮 Live class filing and ✅ worksheet done (v1.230.0), in real Chromium.
+/* 📮 Live class filing and ✅ worksheet done (v1.230.0), 📄 every lesson's key (v1.231.0), in real Chromium.
  *
  * Runs index.html's own glue against an in-memory Firestore and Storage, with
  * the real pdf.js and pdf-lib:
@@ -49,7 +49,7 @@ const ok = (name, cond, note) => {
 };
 
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, timezoneId: 'Asia/Singapore' });
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
@@ -262,6 +262,44 @@ const later = await page.evaluate(async (s) => {
   return { swept, pills: sci.filter((a) => a.type === 'video').length, playlist: window.__fs.get('pdfAnnotator/sciWs4').videoPlaylist };
 }, seeded);
 ok('a recording that finished uploading later is filed by the sweep', later.swept === 1 && later.pills === 2 && later.playlist.n === 2, JSON.stringify(later));
+
+/* ---- 📄 v1.231.0: every lesson leaves an answer key, live class or not ----
+   Zhi Kai: "Every lesson should export a new, more complete pdf until the
+   whole paper is completed." The 5pm Maths lesson had no live class: on the
+   teacher's visit that evening its worksheet gets tonight's key; the Science
+   worksheet (filed by its live class) and a worksheet with nothing written
+   on it get none. */
+const lessons = await page.evaluate(async () => {
+  const realNow = Date.now;
+  const fsd = window.__fs;
+  fsd.set('pdfAnnotator/blankWs', { name: 'P5 Untouched', storagePath: 'pdf-annotator/sci-ws4.pdf', ownerUid: 'teacher', onlineCourseId: 'b3', annotations: '[]' });
+  const b3 = { id: 'b3', title: 'P5 Science', level: 'P5', subject: 'science', day: 'Monday', slot: 0, worksheetIds: ['blankWs'], currentIndex: 0, clockAt: new Date(2026, 11, 6, 12).getTime() };
+  fsd.set('onlineCourses/b3', b3);
+  onlineCoursesRaw = Object.assign({}, onlineCoursesRaw, { b3 });
+  const before = window.__puts.length;
+  const toastsBefore = (window.__toasts || []).length;
+  try {
+    Date.now = () => new Date(2026, 11, 7, 22, 30).getTime();
+    const n = await lessonKeysSweep();
+    const math = fsd.get('pdfAnnotator/mathCover');
+    const bytes = window.__files.get('pdf-annotator/lesson-key-mathCover-2026-12-07.pdf');
+    const pages = bytes ? (await PDFLib.PDFDocument.load(bytes)).getPageCount() : 0;
+    const sciKeys = Object.keys(fsd.get('pdfAnnotator/sciWs4').answerKeys || {});
+    const blank = fsd.get('pdfAnnotator/blankWs').answerKeys || null;
+    const putsNow = window.__puts.slice(before);
+    const again = await lessonKeysSweep();
+    // A save on the Maths worksheet at 5:30pm next Monday files a NEW key for that day.
+    Date.now = () => new Date(2026, 11, 14, 17, 30).getTime();
+    const nextWeek = lcfClassToday('mathCover');
+    const notThat = lcfClassToday('sciWs4');
+    return { n, again, pages, key: math.answerKeys && math.answerKeys['2026-12-07'], sciKeys, blank, puts: putsNow,
+      toasts: (window.__toasts || []).slice(toastsBefore), nextWeek, notThat };
+  } finally { Date.now = realNow; }
+});
+ok('📄 the 5pm Maths lesson (no live class) gets tonight\'s answer key on its own worksheet', lessons.n === 1 && !!lessons.key && /lesson-key-mathCover-2026-12-07\.pdf/.test(decodeURIComponent(lessons.key.url)) && lessons.pages === 1, JSON.stringify(lessons));
+ok('📄 …the Science worksheet keeps the key its live class filed, and a blank worksheet gets none', lessons.sciKeys.join() === '2026-12-07' && lessons.blank === null && lessons.puts.filter((p) => /lesson-key-/.test(p)).length === 1, JSON.stringify(lessons.puts));
+ok('📄 …the teacher is told, and a second round does nothing more', lessons.again === 0 && lessons.toasts.some((t) => /1 lesson answer key put on Polymath Online/.test(t)), JSON.stringify(lessons.toasts));
+ok('📄 writing on it during next Monday\'s lesson files that day\'s key, not last week\'s', lessons.nextWeek === '2026-12-14' && lessons.notThat === '', lessons.nextWeek + ' / ' + lessons.notThat);
 
 /* ---- ✅ the class stays on a worksheet until it is done ---- */
 const done = await page.evaluate(async () => {

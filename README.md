@@ -5,6 +5,19 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 📄 v1.231.0 — Every lesson leaves a newer answer key PDF on Polymath Online
+
+- **Not only live classes.** Once any lesson is over (live class, a lesson recorded in Ans Key, or one taught in the
+  room with neither), the worksheet that class was on gets an answer key PDF filed under that lesson's day, in the
+  class's own slot on /online. It is built from everything written on the worksheet so far, so each lesson's PDF is
+  more complete than the last, and /online shows the newest first.
+- **It happens by itself** when Ans Key is open as the teacher: on opening, and every ten minutes after. Lessons of
+  the last 7 days that have no key yet are done; a worksheet with nothing written on it, or a day you filed a key for
+  by hand, is left alone.
+- **Writing on a class's worksheet during its lesson** now files that day's key on save, instead of updating last
+  week's.
+- The class still moves to the next worksheet only once the current one is done (v1.230.0).
+
 ## 📮 v1.230.0 — A live lesson files itself to its class; a class waits until the worksheet is done
 
 - **The recording goes to the lesson's own class.** A live class knows its lesson time (e.g. MON-3). When it ends, its

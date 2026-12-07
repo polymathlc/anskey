@@ -1,5 +1,5 @@
 /* 📮 Live class filing — which worksheet a live class's video and answer key
- * belong to (v1.230.0)
+ * belong to (v1.230.0; every lesson's key v1.231.0)
  *
  * A live class knows its LESSON TIME: the slot the server opened it for
  * (`MON-2` = Monday 5:00pm, from the /office timetable) and that slot's label
@@ -245,12 +245,85 @@
     };
   }
 
+  /* ---- 📄 Every lesson leaves an answer key (v1.231.0) ----
+     A live class files its own key (above). A lesson taught in the room
+     with no live class and no in-app recording left none: the key was only
+     ever refreshed on the day already filed. These two answers come from
+     the class lists and the lesson clock alone, so EVERY lesson of a class
+     gets a key on its own day, more complete each week, until the worksheet
+     is done and the class moves on. */
+  var LESSON_KEY_DAYS = 7;             // lessons this recent are given a key on a visit
+  var LESSON_KEYS_MAX = 8;             // at most this many keys built in one go
+  var EARLY_MS = 60 * 60 * 1000;       // writing an hour before the lesson counts as that lesson's
+  var DAY_MS = 24 * 60 * 60 * 1000;
+
+  function dayKeyOf(clock, ms) {
+    if (clock && typeof clock.sgDayKey === 'function') return str(clock.sgDayKey(ms));
+    return classDay(ms);
+  }
+
+  /* The lessons that ended in the last LESSON_KEY_DAYS days with no answer
+     key yet on their day (or a later one), newest first:
+       [{ docId, day, courseId, start, end }].
+     `keyDays` = { docId: ['YYYY-MM-DD', …] } (the days the worksheet
+     already has a key for), or null to list every lesson (to know which
+     worksheets to read). A later key is already more complete, so an older
+     lesson is never given one after it. */
+  function lessonKeyPlan(courses, clock, now, keyDays, opts) {
+    var n = Number(now) || 0;
+    if (!clock || typeof clock.lessonsBetween !== 'function' || !(n >= AT_MIN && n < AT_MAX)) return [];
+    opts = opts || {};
+    var days = Number(opts.days) > 0 ? Number(opts.days) : LESSON_KEY_DAYS;
+    var max = keyDays ? (Number(opts.max) > 0 ? Number(opts.max) : LESSON_KEYS_MAX) : 500;
+    var out = [], seen = {};
+    listOf(courses).forEach(function (c) {
+      if (c.archived || !idsOf(c).length) return;
+      var lessons;
+      try { lessons = clock.lessonsBetween(c.day, c.slot, n - days * DAY_MS, n + DAY_MS) || []; } catch (e) { lessons = []; }
+      lessons.forEach(function (lesson) {
+        if (!lesson || !(Number(lesson.end) <= n) || !(Number(lesson.start) > n - days * DAY_MS)) return;
+        var docId = courseDocAt(c, lesson.start, clock);
+        var day = dayKeyOf(clock, lesson.start);
+        if (!DOC_ID_RE.test(docId) || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+        if (keyDays) {
+          var have = Array.isArray(keyDays[docId]) ? keyDays[docId] : [];
+          if (have.some(function (k) { return str(k) >= day; })) return;
+        }
+        var k = docId + '|' + day;
+        if (seen[k]) return;
+        seen[k] = true;
+        out.push({ docId: docId, day: day, courseId: str(c.id), start: Number(lesson.start), end: Number(lesson.end) });
+      });
+    });
+    out.sort(function (p, q) { return q.start - p.start; });
+    return out.slice(0, max);
+  }
+
+  /* The day of a lesson of `docId` today, when the worksheet is what a
+     class is on for a lesson that has started (or starts within the hour):
+     the teacher writing on it now is that lesson's writing. '' otherwise. */
+  function taughtToday(courses, docId, clock, now) {
+    var n = Number(now) || 0;
+    if (!DOC_ID_RE.test(str(docId)) || !clock || typeof clock.lessonOn !== 'function') return '';
+    var today = dayKeyOf(clock, n);
+    var hit = '';
+    listOf(courses).forEach(function (c) {
+      if (hit || c.archived || idsOf(c).indexOf(str(docId)) < 0) return;
+      var lesson = null;
+      try { lesson = clock.lessonOn(c.day, c.slot, today); } catch (e) { lesson = null; }
+      if (!lesson || !(n >= Number(lesson.start) - EARLY_MS)) return;
+      if (courseDocAt(c, lesson.start, clock) === str(docId)) hit = today;
+    });
+    return hit;
+  }
+
   var api = {
     pure: {
       VERSION: VERSION, SETTLE_MS: SETTLE_MS, SWEEP_DAYS: SWEEP_DAYS, DOCS_MAX: DOCS_MAX,
       slotParts: slotParts, labelHints: labelHints, coursesFor: coursesFor, courseDocAt: courseDocAt,
       plan: plan, classDay: classDay, mark: mark, pillAction: pillAction, withoutPill: withoutPill,
-      needsFiling: needsFiling, filedRecord: filedRecord, videoIds: videoIds, openDocsOf: openDocsOf
+      needsFiling: needsFiling, filedRecord: filedRecord, videoIds: videoIds, openDocsOf: openDocsOf,
+      LESSON_KEY_DAYS: LESSON_KEY_DAYS, LESSON_KEYS_MAX: LESSON_KEYS_MAX, lessonKeyPlan: lessonKeyPlan, taughtToday: taughtToday
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

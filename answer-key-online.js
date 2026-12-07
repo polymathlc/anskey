@@ -184,7 +184,9 @@
     var lessonDay = ctx.lessonDay || '';
     if (trigger === 'lesson' || trigger === 'manual') return today;
     if (trigger === 'save') {
-      if (lessonDay === today || entryFor(entries, today)) return today;
+      // 📄 v1.231.0: a class's lesson today on this worksheet (the class lists
+      // and the lesson clock say so) is a class day too, live class or not.
+      if (lessonDay === today || ctx.classToday === today || entryFor(entries, today)) return today;
       return entries.length && validDay(entries[0].day) ? entries[0].day : '';
     }
     if (trigger === 'class') return validDay(ctx.classDay) ? ctx.classDay : '';

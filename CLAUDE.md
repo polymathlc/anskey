@@ -18,6 +18,23 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 📄 Every lesson leaves an answer key (v1.231.0)
+
+- **Pure** (`live-class-filing.js`): `lessonKeyPlan(courses, clock, now, keyDays|null, {days,max})` = every lesson of a
+  non-archived class that ENDED in the last `LESSON_KEY_DAYS` (7) days → `{docId, day, courseId, start, end}` (the
+  worksheet from `courseDocAt` at the lesson start, so a worksheet finished in that lesson is still that lesson's),
+  skipping a worksheet whose `answerKeys` already has that day or a LATER one; newest first, `LESSON_KEYS_MAX`.
+  `taughtToday(courses, docId, clock, now)` = today's SG day when a class's lesson today (from an hour before it) is on
+  this worksheet. Uses `LessonClock.lessonsBetween` / `lessonOn` / `sgDayKey`.
+- **Glue** (in the `📮 Live class filing — glue`, `📄 EVERY LESSON LEAVES AN ANSWER KEY`): `lessonKeysSweep` (on
+  `lcfChain`, after `liveClassFileSweep` in `liveClassFileSweepSoon`, and `lessonKeysSoon`'s 10-minute interval) reads
+  the candidate worksheets, skips blank ones / other owners, and builds through `lcfKeyFor` (the open worksheet via
+  `akoPublish('class')`, others headless via `akoPublishDoc`, which now returns `skip:blank` for no annotations).
+  `lcfKeysDone` remembers what is settled per uid. `akoContext.classToday` = `lcfClassToday(currentDocId)`, and
+  answer-key-online.js `dayFor('save')` treats it as a class day (a NEW day's key, not last week's overwritten).
+- Run `node --test tools/live-class-filing-tests.mjs tools/answer-key-online-tests.mjs` and
+  `node tools/live-class-filing-check.mjs` (now in Asia/Singapore time).
+
 ## 📮 Live class filing, answer keys online, worksheet done (v1.230.0)
 
 - **`live-class-filing.js`** (`window.LiveClassFiling.pure`): `plan(rec, courses, clock)` finds the class of the record's
