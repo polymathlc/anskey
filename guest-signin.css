@@ -80,6 +80,9 @@
 .emptyGuest p { margin: 0; color: #66625c; font-size: 0.92rem; line-height: 1.5; }
 .authRole.isGuest { color: #8a4b00; font-weight: 600; }
 
+/* The header has no room for a second sign-in button on a phone or a narrow
+   tablet window: there the start screen's big guest door is the way in. */
+@media (max-width: 900px) { .authGuestBtn { display: none !important; } }
 @media (max-width: 560px) {
   .gsBack { padding: 0; align-items: stretch; }
   .gsCard { width: 100%; max-height: none; border-radius: 0; }

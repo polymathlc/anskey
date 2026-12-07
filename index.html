@@ -32448,7 +32448,7 @@ function renderAuthArea() {
     // 👋 v1.226.0: a child in class signs in from the lesson's list instead.
     if (typeof guestSignInAvailable === 'function' && guestSignInAvailable()) {
       var gBtn = document.createElement('button');
-      gBtn.className = 'btn';
+      gBtn.className = 'btn authGuestBtn';
       gBtn.textContent = '👋 Guest';
       gBtn.title = 'In class? Tap your name on this lesson\'s list — no parent login needed';
       gBtn.addEventListener('click', guestSignInOpen);
