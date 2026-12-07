@@ -1415,7 +1415,7 @@ test('🔑 a guest needs the teacher\'s password; misses are counted; the teache
   assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1', code: '2468' }, { as: anon2 })).statusCode, 200);
 });
 
-/* ---------- 📒 v1.228.0: every child's live questions and mistakes, on their own record ---------- */
+/* ---------- 📒 v1.229.0: every child's live questions and mistakes, on their own record ---------- */
 const EP = 1768294800000;
 function learnRow(qid, m, extra = {}) {
   return { id: EP + '-' + qid, ep: EP, qid, at: EP + 1000, n: 1, k: 'mcq', q: 'Which conducts heat best?', ans: 'B. Iron', mine: 'A. Wood', m, by: 'key',
@@ -1509,4 +1509,72 @@ test('learn: the pure pieces — rows cleaned, a prediction never a mistake, the
   assert.equal(book.liveBook.rows.length, lc.LEARN_LIMITS.rows);
   assert.ok(book.liveMistakes.length <= lc.LEARN_LIMITS.mistakes);
   assert.equal(book.liveBook.rows[0].qid, 'q' + (lc.LEARN_LIMITS.rows + 19), 'the newest kept');
+});
+
+/* ---------- 🎛 v1.228.0: who may unmute / turn a camera on ---------- */
+test('perms: pure rules — an exception beats the class rule, all clears exceptions', () => {
+  const st = { perms: {}, classPerms: { mic: false, cam: false } };
+  assert.deepEqual(lc.sourcesFor(st, 'r:a'), ['camera', 'microphone']);
+  let c = lc.applyPermChange(st, { kind: 'mic', identity: 'r:a', allow: false });
+  assert.deepEqual(c.perms, { 'r:a': { mic: 'block' } });
+  assert.deepEqual(lc.sourcesFor({ ...st, ...c }, 'r:a'), ['camera']);
+  c = lc.applyPermChange({ ...st, ...c }, { kind: 'cam', identity: 'r:a', allow: false });
+  assert.deepEqual(lc.sourcesFor({ ...st, ...c }, 'r:a'), []);
+  const g = lc.grantsFor('student', 'room1', []);
+  assert.equal(g.canPublish, false, 'nothing allowed is canPublish false (an empty source list means every source to LiveKit)');
+  assert.equal(g.canPublishData, true, 'answers still flow');
+  assert.deepEqual(lc.grantsFor('student', 'room1', ['microphone']).canPublishSources, ['microphone']);
+  assert.deepEqual(lc.grantsFor('student', 'room1').canPublishSources, ['camera', 'microphone'], 'no list = as before');
+  const locked = lc.applyPermChange({ ...st, ...c }, { kind: 'mic', all: true, allow: false });
+  assert.deepEqual(locked.classPerms, { mic: true, cam: false });
+  assert.deepEqual(locked.perms, { 'r:a': { cam: 'block' } }, 'the class rule drops every mic exception, keeps the camera one');
+  const one = lc.applyPermChange({ ...st, ...locked }, { kind: 'mic', identity: 'r:b', allow: true });
+  assert.equal(lc.permAllowed({ ...st, ...one }, 'r:b', 'mic'), true, 'allowed one by one while the class is locked');
+  assert.equal(lc.permAllowed({ ...st, ...one }, 'r:c', 'mic'), false);
+  const back = lc.applyPermChange({ ...st, ...one }, { kind: 'mic', identity: 'r:b', allow: null });
+  assert.equal(lc.permAllowed({ ...st, ...back }, 'r:b', 'mic'), false, 'null goes back to the class rule');
+  assert.equal(lc.applyPermChange(st, { kind: 'mic', identity: 't:teacher', allow: false }), null, 'never the teacher');
+  assert.equal(lc.applyPermChange(st, { kind: 'screen', identity: 'r:a', allow: false }), null);
+  assert.deepEqual(lc.cleanPerms({ 'r:a': { mic: 'nope' }, 't:x': { mic: 'block' }, 'r:b': { cam: 'allow' } }), { 'r:b': { cam: 'allow' } });
+});
+
+test('allow: blocking a microphone mutes it, updates LiveKit and the next token', async () => {
+  const db = fakeDb(ROSTER);
+  const h = harness({ db });
+  await h.call(KEYS);
+  await h.call({ action: 'open', slot: SLOT });
+  assert.equal((await h.call({ action: 'allow', identity: 'r:famA_sA1', kind: 'mic', allow: false }, { as: studentUser })).statusCode, 403, 'teacher only');
+  h.current.user = teacherUser;
+  h.lk.setParticipants([
+    { identity: 't:teacher', tracks: [{ sid: 'TR_t', source: 'MICROPHONE' }] },
+    { identity: 'r:famA_sA1', tracks: [{ sid: 'TR_a', source: 'MICROPHONE' }, { sid: 'TR_ac', source: 'CAMERA' }] },
+    { identity: 'r:famB_sB1', tracks: [{ sid: 'TR_b', source: 'MICROPHONE' }] }
+  ]);
+  const res = await h.call({ action: 'allow', identity: 'r:famA_sA1', kind: 'mic', allow: false }, { as: teacherUser });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.perms, { 'r:famA_sA1': { mic: 'block' } });
+  assert.equal(res.body.muted, 1);
+  const upd = h.lk.calls.filter(c => c.method === 'UpdateParticipant');
+  assert.equal(upd.length, 1, 'only that student');
+  assert.equal(upd[0].body.identity, 'r:famA_sA1');
+  assert.deepEqual(upd[0].body.permission.can_publish_sources, ['CAMERA']);
+  assert.equal(upd[0].body.permission.can_publish_data, true);
+  const muted = h.lk.calls.filter(c => c.method === 'MutePublishedTrack').map(c => c.body.track_sid);
+  assert.deepEqual(muted, ['TR_a']);
+  // Their next token carries it.
+  h.lk.setParticipants([]);
+  const tok = await h.call({ action: 'token', pick: { kind: 'roster', id: 'famA_sA1' } }, { as: studentUser });
+  assert.equal(tok.statusCode, 200);
+  const claims = lc.readAccessToken(tok.body.token, SECRET);
+  assert.deepEqual(claims.video.canPublishSources, ['camera']);
+  // The class rule: every microphone locked, then one allowed.
+  h.current.user = teacherUser;
+  h.lk.setParticipants([{ identity: 'r:famB_sB1', tracks: [{ sid: 'TR_b', source: 'MICROPHONE' }] }]);
+  const all = await h.call({ action: 'allow', all: true, kind: 'mic', allow: false }, { as: teacherUser });
+  assert.deepEqual(all.body.classPerms, { mic: true, cam: false });
+  assert.deepEqual(all.body.perms, {});
+  const status = await h.call({ action: 'open', slot: SLOT }, { as: teacherUser });
+  assert.deepEqual(status.body.classPerms, { mic: true, cam: false }, 'the teacher is told on a reopen');
+  assert.equal((await h.call({ action: 'allow', all: true, kind: 'mic', allow: null }, { as: teacherUser })).statusCode, 400, 'the class has no "default" to go back to');
+  assert.equal((await h.call({ action: 'allow', identity: 'r:x', kind: 'nose', allow: true }, { as: teacherUser })).statusCode, 400);
 });

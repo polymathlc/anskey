@@ -5,13 +5,11 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
-## 🎥 v1.228.0 — The live class feels like Zoom, and every child's mistakes are kept on their own record
+## 🎥 v1.229.0 — The live class feels like Zoom, and every child's mistakes are kept on their own record
 
 **For the children (and the teacher):**
-- **💬 Chat.** A chat panel on every screen (the teacher's is the 💬 Chat tab). Children write to everyone or privately
-  to the teacher. The teacher chooses who children may chat with: **Everyone**, **Only the teacher**, or **Off**.
-  Every line goes through the teacher's device, so children never message each other directly, and a child who
-  joins late sees the chat so far. A line sent while the wifi drops is sent again when it comes back.
+- **💬 Chat** is v1.228.0's messages (each child and the teacher, and the teacher to everyone). **Alt+H** opens
+  them, and the 💬 button sits beside the new ones below.
 - **😀 Reactions** (👍 👏 ❤️ 😂 😮 🎉) float up the screen and show on the child's tile. **How I'm doing**:
   ✅ Yes, ❌ No, 🐢 Go slower, 🐇 Go faster, ☕ Away, shown on their tile and counted in People ("3 ✅ · 1 ❌"),
   with **Clear all**.
@@ -19,10 +17,10 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
   view. Remembered on the device.
 - **Who is talking**: a green ring round whoever speaks and "🗣 Ms Tan is talking" over the stage. A muted child's
   tile shows 🔇.
-- **Zoom's keys**: Alt+A mute, Alt+V camera, Alt+Y hand, Alt+H chat, and **hold Space to talk** while muted (never
-  while typing an answer). A child whose microphone the teacher mutes is told so.
+- **Zoom's keys**: Alt+A mute, Alt+V camera, Alt+Y hand, Alt+H messages, and **hold Space to talk** while muted
+  (never while typing an answer). The keys obey the teacher's 🔒 unmute and camera locks, like the buttons.
 - **⚙ Settings**: choose the camera, microphone and speaker in the call (no rejoin), a level meter to check the
-  microphone, mirror, push-to-talk, data saver and chat sound. The choices are remembered on the device.
+  microphone, mirror, push-to-talk and data saver. The choices are remembered on the device.
 
 **Each child's questions and mistakes, remembered:**
 - At the end of a lesson (and every two minutes during it) the teacher's device files every question each child
@@ -40,6 +38,24 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 - **🔁 Earlier mistakes of the children here** under Ask: questions the children in the room got wrong in earlier
   live lessons, with **📤 Ask them** or **Ask everyone** to push one again.
 - Needs the `ansKeyLiveClass` deploy (the functions workflow does it on merge).
+
+## 🎛 v1.228.0 — Live class: 10 seconds to change an answer, marks that count by themselves, each student's controls on their tile
+
+- **🔒 Students get 10 seconds to change a sent answer.** Before sending, the card says so; after sending, a countdown runs
+  on the child's screen, and then the answer is locked in. The teacher's device refuses a change sent after the lock (timed
+  on the child's own clock, so a slow wifi is never punished). Change the time in the Ask tab (🔒 *After sending, students
+  may change their answer for* 0–60 seconds; 0 = until you close it).
+- **✨ Marks count by themselves.** Once an answer is locked in, the key's mark (multiple choice, a blank it recognises) or
+  Chung GPT's mark (other blanks, open answers) counts at once, and the child is told. No Confirm needed. Tap ✓ ◐ ✗ to
+  change any mark; tap the same mark again to give it back to the automatic marking. If Chung GPT cannot answer, the key's
+  own mark is used. Switch it off in the Ask tab (*Marks count by themselves*) to go back to confirming.
+- **🎛 Every student's controls are on their tile**: 💬 message, 🎤/🔇 mute now or let them speak, 🔓/🔒 allow or stop them
+  unmuting, 📷/🚫/🔒📷 camera, ⋯ for the rest. The same controls are in 👥 People, with a **Whole class** row (🔇 Mute all,
+  🔒 Stop students unmuting, 🔒 Cameras off for all, 💬 Message everyone). The bar has **🔒 Unmute off / 🔓 Unmute on** for
+  the whole class. A stopped microphone or camera is enforced by the video server, not just hidden: the child's button
+  shows 🔒 and says why.
+- **💬 Messages**: a private line to one student (or 📣 everyone) from the new 💬 Messages tab or a tile. It pops up on
+  that child's screen only, and they can reply. Quick lines (*Please unmute and answer*, *Great work!*…) are one tap.
 
 ## 🔑 v1.227.0 — Guest sign-in: your password lets them in, and nothing waits for approval
 

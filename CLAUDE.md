@@ -18,18 +18,19 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
-## 💬 Live class: Zoom's basics, and 📒 every child's live record (v1.228.0)
+## 😀 Live class: Zoom's basics, and 📒 every child's live record (v1.229.0)
 
-- **Pure** (`live-class.js`): `CHAT` / `cleanChat` (the one door, `{id,at,from,name,text,to:'all'|'teacher'}`) /
-  `chatAdd` (never twice, time order) / `chatRoute(mode, to)` (`'refuse'|'teacher'|'all'`) / `chatVisible` (a child
-  sees lines to all and their OWN private lines only) / `chatUnread`; `REACTIONS`, `STATUSES` (`cleanStatus`,
-  `statusTally`); `VIEWS` (`cleanView`), `galleryOrder`; `talkingWords`; `keyAction` (Alt+A/V/Y/H, Space = push to
-  talk, never while `typing`); `deviceRows` / `cleanDeviceId`. Prefs gain `view`, `camId`/`micId`/`spkId`, `ptt`,
-  `chatMode` (teacher), `chatSound`.
-- **Chat is relayed by the TEACHER's device** (`onChat` → `chatRoute` → broadcast or keep), never child to child.
-  The session keeps `chat` (`cleanChats`); `onHello` sends a joiner `{t:'chatlog', list, mode}`; `chatRetry` on
-  Reconnected. Reactions (`onReact`, rate-limited) and status (`onStatus`, `clearStatuses`) go the same way.
-  Devices change with `room.switchActiveDevice` (never by leaving the call). Everything is textContent.
+- **Pure** (`live-class.js`): `REACTIONS`, `STATUSES` (`cleanStatus`, `statusTally`); `VIEWS` (`cleanView`),
+  `galleryOrder`; `talkingWords`; `keyAction` (Alt+A/V/Y/H, Space = push to talk, never while `typing`);
+  `deviceRows` / `cleanDeviceId`. Prefs gain `view`, `camId`/`micId`/`spkId`, `ptt`.
+- **There is ONE chat: v1.228.0's messages** (`session.chat` keyed by identity, `t:'msg'`, `paintChat` /
+  `paintChatBox`). An earlier draft of this round had a second, class-wide chat; it was taken out when #273 landed,
+  and the test fails on `chatRoute(` / `t: 'chatlog'` / `cleanChats(` coming back. Alt+H = `toggleChat` (the
+  teacher's Messages tab, the child's box). Reactions (`onReact`, rate-limited) and status (`onStatus`,
+  `clearStatuses`) are relayed by the teacher's device. Devices change with `room.switchActiveDevice` (never by
+  leaving the call). Everything is textContent.
+- **One door per device**: `setMic` / `toggleCam` (bar, Alt+A/V and Space) refuse a student `myPerm` says no to, so a
+  key never gets round the 🔒 lock the button shows.
 - **📒 The live record**: pure `learnRows(session, identity)` (every question meant for the child while there;
   `m` correct/partial/wrong/none, `by` teacher/ai/key — the teacher's confirmed mark wins, else Chung GPT's, else
   the key's, so the automatic marks feed it) / `isMistake` (never a `pred`) / `learnPlan` (no demo, no teacher, no
@@ -53,6 +54,33 @@ Guidance for Claude when working in this repo.
   `liveMistakes` / `liveBook` yet.
 - Run `node --test tools/live-class-tests.mjs tools/live-book-tests.mjs`, `npm --prefix functions test` and
   `node tools/live-class-check.mjs`. Needs the `ansKeyLiveClass` deploy.
+
+## 🎛 Live class: answer lock, automatic marks, per-student permissions, messages (v1.228.0)
+
+- **🔒 Lock**: `q.lock` (seconds, `cleanLockSecs`, `LOCK_CHOICES`, default `prefs.lockSecs` 10) survives `cleanQuestion` /
+  `questionForStudent`. The child's card (`drawStudentCard`) shows `.vcLockHint` before sending and a `.vcLock` countdown
+  after (`studentLockLeft` / `lockUntilFor`); once locked the card is closed. The teacher's `recordAnswer` asks
+  `editLocked(q, had, msg, t)` — the change's `at` against the FIRST answer's `firstAt`, both on the child's clock, plus
+  `LOCK_GRACE_MS`; else receive times — and acks `{locked:true, kept}`. Never time it on the teacher's clock alone: a
+  slow wifi would lock a child out of an answer they changed in time.
+- **✨ Automatic marks**: `autoCountPlan(session, q, t, aiOn)` (pure) is the ONE decision: only `entryFinal` answers, never
+  `held` (the teacher touched it), confirmed, predict, or still waiting for the AI (`aiStillComing`; an `aiFail` falls
+  back to the key). `autoCount` sets `ok` + `by` and sends `{t:'mark'}`; it runs on a 1 s tick (`autoTickStart`), after AI
+  results, on close and reveal. `prefs.autoCount` (default true) off = the old Confirm flow. `setMark` holds the mark;
+  the same tap again clears `held` and gives it back to the automatic mark. Only confirmed marks still leave the device.
+- **🎛 Permissions are the server's** (`functions/live-class.js`, action `allow`, teacher only, demo-aware):
+  `state.perms[identity] = {mic, cam}` and `state.classPerms` (`applyPermChange`, `permAllowed`: the student's own choice
+  first, then the class lock). Tokens carry `sourcesFor` → `canPublishSources` (empty = `canPublish:false`); a live change
+  mutes the now-disallowed tracks (`MutePublishedTrack`) and calls `UpdateParticipant`. The window's `setPerm` /
+  `muteNow` / `letSpeak` / tile strip (`paintTileCtl`), People rows + `classControls`, the bar's `vcMicLockCtl`. The
+  student's `myPerm` reads LiveKit's permissions plus `{t:'perm'}` and shows a 🔒 button that explains instead of failing.
+  `.vcPvOpen > .vcGrid` pads the tiles beside an open Student view so the controls are never under it.
+- **💬 Chat**: `session.chat[identity|'*']` lines `{id,f:'t'|'s',x,at,all}` (`cleanChat`, `chatAdd`, `CHAT` caps), the
+  💬 Messages tab (`paintChat`), the child's `.vcChatBox` (`paintChatBox`), `{t:'msg'}` both ways, the last `CHAT.rejoin`
+  lines in the rejoin state. A reply repaints the Messages tab even while the teacher types (draft and focus kept).
+- Run `node --test tools/live-class-tests.mjs`, `npm --prefix functions test` and `node tools/live-class-check.mjs`
+  (sections 3–3c run with automatic marks OFF to keep the Confirm flow covered; 3d checks the lock, automatic marks,
+  tile controls, the class lock and messages). Needs the `ansKeyLiveClass` deploy.
 
 ## 🔑 Guest password and no registration for guests (v1.227.0)
 

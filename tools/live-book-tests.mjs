@@ -1,4 +1,4 @@
-/* 🎥 The live book (v1.228.0): one child's live lesson questions, answers and
+/* 🎥 The live book (v1.229.0): one child's live lesson questions, answers and
    mistakes, read for the teacher, and made into practice.
    Run: node --test tools/live-book-tests.mjs */
 import test from 'node:test';
@@ -23,8 +23,8 @@ const profile = { name: 'Amy Tan', liveBook: { rows: [
 
 test('the version matches the window it belongs to', () => {
   assert.equal(LB.VERSION, /var VERSION = '([\d.]+)'/.exec(LC_SRC)[1]);
-  assert.match(HTML, /live-book\.js\?v=1\.228\.0/);
-  assert.match(HTML, /live-book\.css\?v=1\.228\.0/);
+  assert.match(HTML, /live-book.js\?v=1\.229\.0/);
+  assert.match(HTML, /live-book.css\?v=1\.229\.0/);
 });
 
 test('rows: one door, newest first, a broken row dropped', () => {
