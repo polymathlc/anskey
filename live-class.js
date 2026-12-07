@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.227.0';
+  var VERSION = '1.228.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -170,6 +170,9 @@
     if (validId(q.again) && q.again !== id && kind !== 'cloze') out.again = q.again;
     // 🎙 Where a question came from: the teacher's speech or a typed instruction.
     if (q.from === 'talk' || q.from === 'typed') out.from = q.from;
+    // 🔒 v1.228.0: seconds a child may change a sent answer (0 = until closed).
+    // A question saved before the lock existed has none, and keeps none.
+    if (q.lock != null) out.lock = cleanLockSecs(q.lock);
     return out;
   }
   // The part of a question a STUDENT's device is sent: never the answer.
@@ -187,6 +190,7 @@
     // 🔮 A prediction and its second round travel as flags only: never the answer.
     if (c.predict) out.predict = true;
     if (c.again) out.again = c.again;
+    if (c.lock != null) out.lock = c.lock;
     return out;
   }
 
@@ -463,7 +467,7 @@
   /* ---------- the teacher's record of the lesson ---------- */
   function emptySession(epoch, slot, startedAt) {
     return { v: 1, epoch: Number(epoch) || 0, slot: str(slot), startedAt: Number(startedAt) || 0, endedAt: 0,
-      questions: [], answers: {}, people: {}, notes: {}, talk: [] };
+      questions: [], answers: {}, people: {}, notes: {}, talk: [], chat: {} };
   }
   function cleanPerson(p) {
     return {
@@ -634,6 +638,8 @@
     var had = byQ[identity];
     if (had && had.aid === msg.aid) return { session: session, fresh: false, reason: 'duplicate', entry: had };
     if (!q.open) return { session: session, fresh: false, reason: 'closed', entry: had };
+    // 🔒 v1.228.0: a change after the lock is refused; the first answer stands.
+    if (editLocked(q, had, msg, now)) return { session: session, fresh: false, reason: 'locked', entry: had };
     var value = cleanAnswer(q.kind, msg.v);
     var hasPhoto = !!msg.ph && validId(msg.ph);
     if ((value == null || value === '') && !hasPhoto) return { session: session, fresh: false, reason: 'empty' };
@@ -645,6 +651,9 @@
     var sure = cleanSure(msg.s);
     if (sure && (q.predict || q.again)) entry.sure = sure;
     if (had) { entry.ok = null; entry.pts = had.pts || 0; }
+    // 🔒 The lock runs from the FIRST answer, on both clocks.
+    entry.firstAt = had ? (Number(had.firstAt) || Number(had.sentAt) || entry.sentAt) : entry.sentAt;
+    entry.firstRx = had ? (Number(had.firstRx) || Number(had.at) || now) : now;
     var nb = Object.assign({}, byQ); nb[identity] = entry;
     var answers = Object.assign({}, session.answers); answers[q.id] = nb;
     return { session: Object.assign({}, session, { answers: answers }), fresh: true, entry: entry };
@@ -750,6 +759,180 @@
   function choosersOf(session, q, option) {
     var byQ = (session && session.answers && session.answers[q.id]) || {};
     return Object.keys(byQ).filter(function (id) { return Number(byQ[id].v) === option && byQ[id].v !== '' && byQ[id].v != null; });
+  }
+
+  /* ================================================================
+     🔒 THE TEN-SECOND ANSWER LOCK (v1.228.0)
+     Once a student SENDS an answer to a pushed question they have
+     `q.lock` seconds (10 by default, the teacher's ⚙ choice, 0 = no lock)
+     to change it; then it is locked and the card says so. The clock starts
+     at their FIRST send and is never restarted by a change.
+       • The child's device enforces it (the card goes read-only and a
+         countdown shows how long is left) — studentLockLeft / studentLocked.
+       • The teacher's device enforces it AGAIN (editLocked): a change sent
+         after the lock is refused and the first answer stands. The two
+         times compared are BOTH the child's own clock (sentAt of the first
+         answer and of the change), so an answer held in an offline outbox
+         and delivered late is judged by when it was written, not when it
+         arrived; LOCK_GRACE_MS forgives a slow tap at the very end.
+     ================================================================ */
+  var LOCK_CHOICES = [0, 5, 10, 20, 30, 60];
+  var LOCK_DEFAULT = 10;
+  var LOCK_GRACE_MS = 2500;
+  function cleanLockSecs(v) {
+    var n = Math.floor(Number(v));
+    return LOCK_CHOICES.indexOf(n) !== -1 ? n : LOCK_DEFAULT;
+  }
+  function lockMsOf(q) { return q && q.lock > 0 ? q.lock * 1000 : 0; }
+  // How long this child may still change their answer, in ms; null when
+  // nothing is counting (no lock, or nothing sent yet).
+  function studentLockLeft(q, mine, t) {
+    var ms = lockMsOf(q);
+    if (!ms || !mine || !mine.sent || !(mine.lockUntil > 0)) return null;
+    return Math.max(0, mine.lockUntil - t);
+  }
+  function studentLocked(q, mine, t) {
+    var left = studentLockLeft(q, mine, t);
+    return left !== null && left <= 0;
+  }
+  // The child's own lock end for a send made at `t` (a change keeps the first).
+  function lockUntilFor(q, mine, t) {
+    var ms = lockMsOf(q);
+    if (!ms) return 0;
+    return mine && mine.sent && mine.lockUntil > 0 ? mine.lockUntil : t + ms;
+  }
+  function lockWords(leftMs) {
+    var s = Math.max(0, Math.ceil(leftMs / 1000));
+    return s + ' second' + (s === 1 ? '' : 's');
+  }
+  // Teacher's device: may this change replace the answer already held?
+  function editLocked(q, had, msg, t) {
+    var ms = lockMsOf(q);
+    if (!ms || !had) return false;
+    var first = Number(had.firstAt) || Number(had.sentAt) || 0;
+    var sent = Number(msg && msg.at) || 0;
+    if (first && sent) return sent - first > ms + LOCK_GRACE_MS;
+    var rx = Number(had.firstRx) || Number(had.at) || 0;
+    return rx ? t - rx > ms + LOCK_GRACE_MS : false;
+  }
+  // Teacher's device: is this answer final (it can no longer change)?
+  function entryFinal(q, e, t) {
+    if (!q || !e) return false;
+    if (!q.open) return true;
+    var ms = lockMsOf(q);
+    if (!ms) return false;
+    var rx = Number(e.firstRx) || Number(e.at) || 0;
+    return t >= rx + ms + LOCK_GRACE_MS;
+  }
+  // When it will be (for the board's "locks in 6 s").
+  function entryFinalIn(q, e, t) {
+    if (!q || !e || !q.open) return 0;
+    var ms = lockMsOf(q);
+    if (!ms) return null;
+    var rx = Number(e.firstRx) || Number(e.at) || 0;
+    return Math.max(0, rx + ms + LOCK_GRACE_MS - t);
+  }
+
+  /* ================================================================
+     ✨ MARKS COUNT BY THEMSELVES (v1.228.0)
+     Zhi Kai: confirming every mark took too much attention while teaching.
+     With `autoCount` on (the default), a mark becomes the teacher's mark
+     the moment the answer is FINAL (locked, or the question closed):
+       • the key's mark (MCQ, an accepted blank) at once;
+       • Chung GPT's verdict for a written answer when it arrives;
+       • a blank the key REFUSED waits for Chung GPT (the key cannot tell
+         "one hundred" from 100); if the AI is off or fails, the key's ✗
+         is given.
+     It is written as `ok` with `by: 'key' | 'ai'` (so the board still says
+     who marked it), sent to the child and counted in reports like any
+     mark. The teacher's ✓ ◐ ✗ still overrides, and an answer the teacher
+     has touched (`held`) is never re-marked by itself. A prediction is
+     never marked. autoCountPlan is the ONE decision.
+     ================================================================ */
+  function aiStillComing(q, e, aiOn) {
+    if (!aiOn || !e || e.aiFail) return false;
+    return needsAiMark(q, e);
+  }
+  function autoCountPlan(session, q, t, aiOn) {
+    if (!q || q.predict) return [];
+    var byQ = (session && session.answers && session.answers[q.id]) || {};
+    return Object.keys(byQ).map(function (id) {
+      var e = byQ[id];
+      if (!e || e.held || confirmedOf(e) != null) return null;
+      if (!entryFinal(q, e, t)) return null;
+      if (aiStillComing(q, e, aiOn)) return null;
+      var p = provisionalOf(e);
+      if (p == null) return null;
+      return { identity: id, ok: p, by: markSource(e) };
+    }).filter(Boolean);
+  }
+  // Who gave the mark on the board, in words.
+  function markByWords(e, ai) {
+    if (!e) return '';
+    if (confirmedOf(e) == null) return '';
+    if (e.held || !e.by || e.by === 'teacher') return 'your mark';
+    if (e.by === 'ai') return 'marked by ' + (ai || 'Chung GPT');
+    if (e.by === 'key') return 'marked by the key';
+    return 'marked';
+  }
+
+  /* ================================================================
+     💬 MESSAGES BETWEEN THE TEACHER AND ONE STUDENT (v1.228.0)
+     Over the data channel (topic plc): {t:'msg', id, x, at} — the teacher
+     to one child (or to everyone), a child to the teacher only. The
+     teacher's device keeps the threads on the lesson record (session.chat,
+     cleanChat is the one door) so a rejoin shows the last few again.
+     ================================================================ */
+  var CHAT = { chars: 300, perThread: 60, threads: 120, rejoin: 8 };
+  var CHAT_ALL = '*';
+  function cleanChatLine(m) {
+    if (!m || typeof m !== 'object') return null;
+    var x = oneLine(m.x, CHAT.chars);
+    if (!x) return null;
+    var f = m.f === 's' ? 's' : 't';
+    var out = { id: validId(m.id) ? m.id : '', f: f, x: x, at: Number(m.at) || 0 };
+    if (m.all === true && f === 't') out.all = true;
+    return out;
+  }
+  function cleanChat(raw) {
+    var out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    Object.keys(raw).slice(0, CHAT.threads).forEach(function (who) {
+      if (who !== CHAT_ALL && !validIdentity(who)) return;
+      var list = (Array.isArray(raw[who]) ? raw[who] : []).map(cleanChatLine).filter(Boolean);
+      if (list.length) out[who] = list.slice(-CHAT.perThread);
+    });
+    return out;
+  }
+  // Add a line to one thread; a line already held (same id) is not added twice.
+  function chatAdd(chat, who, line) {
+    var l = cleanChatLine(line);
+    if (!l || (who !== CHAT_ALL && !validIdentity(who))) return chat || {};
+    var c = Object.assign({}, chat || {});
+    var list = (c[who] || []).slice();
+    if (l.id && list.some(function (m) { return m.id === l.id; })) return c;
+    list.push(l);
+    list.sort(function (a, b) { return a.at - b.at; });
+    c[who] = list.slice(-CHAT.perThread);
+    return c;
+  }
+  // The thread a child sees: their own lines plus every "to everyone" line.
+  function chatFor(chat, who) {
+    var mine = (chat && chat[who]) || [], all = (chat && chat[CHAT_ALL]) || [];
+    return mine.concat(all).slice().sort(function (a, b) { return a.at - b.at; });
+  }
+  function chatUnread(list, seenAt, from) {
+    return (list || []).filter(function (m) { return m.f === from && m.at > (seenAt || 0); }).length;
+  }
+
+  /* ---------- 🎛 Who may unmute, who may turn a camera on (v1.228.0) ----------
+     The SERVER's rule (functions/live-class.js permAllowed), mirrored here
+     only so the teacher's buttons can say what is in force. */
+  function permAllowedHere(perms, classPerms, identity, kind) {
+    var own = (perms && perms[identity]) || {};
+    if (own[kind] === 'allow') return true;
+    if (own[kind] === 'block') return false;
+    return !(classPerms && classPerms[kind] === true);
   }
 
   /* ---------- ✨ AI send: a question Chung GPT read off the worksheet ----------
@@ -1733,7 +1916,9 @@
     p = p && typeof p === 'object' ? p : {};
     return { classmates: p.classmates === true, lowData: p.lowData === true, mirror: p.mirror !== false, autoLow: p.autoLow !== false,
       cameraOff: p.cameraOff === true, record: p.record !== false, hideSelf: p.hideSelf === true, lastKind: KINDS.indexOf(p.lastKind) !== -1 ? p.lastKind : 'mcq',
-      aiMark: p.aiMark !== false, aiReview: p.aiReview === true, answerOnly: p.answerOnly === true, keyAuto: p.keyAuto !== false,
+      aiMark: p.aiMark !== false, aiReview: p.aiReview === true,
+      // 🔒 ✨ v1.228.0: the answer lock, and marks that count by themselves.
+      lockSecs: p.lockSecs == null ? LOCK_DEFAULT : cleanLockSecs(p.lockSecs), autoCount: p.autoCount !== false, answerOnly: p.answerOnly === true, keyAuto: p.keyAuto !== false,
       zoomGain: isFinite(Number(p.zoomGain)) ? Math.max(0, Math.min(2, Number(p.zoomGain))) : 1, zoomDuck: p.zoomDuck !== false,
       // 🎙 v1.222.0: who writes out the teacher's speech, from which
       // microphone, how much of it a question is made from, and what kind.
@@ -2087,7 +2272,7 @@
       if (action === 'open') return base.call('demo', { op: 'open', fresh: body.fresh === true });
       if (action === 'token') return base.call('demo', { op: 'token' });
       if (action === 'close') return base.call('demo', { op: 'close' });
-      if (action === 'mute' || action === 'remove' || action === 'readmit') {
+      if (action === 'mute' || action === 'remove' || action === 'readmit' || action === 'allow') {
         var b = {};
         Object.keys(body).forEach(function (k) { b[k] = body[k]; });
         b.demo = true;
@@ -2146,7 +2331,12 @@
     recordAnswer: recordAnswer, markOf: markOf, questionStats: questionStats, roster: roster,
     VERDICTS: VERDICTS, cleanMark: cleanMark, markWord: markWord, cleanVerdict: cleanVerdict, cleanVerdicts: cleanVerdicts,
     provisionalOf: provisionalOf, confirmedOf: confirmedOf, markSource: markSource, needsAiMark: needsAiMark,
-    confirmPlan: confirmPlan, tallyOf: tallyOf, choosersOf: choosersOf, questionFromAi: questionFromAi,
+    confirmPlan: confirmPlan, tallyOf: tallyOf,
+    LOCK_CHOICES: LOCK_CHOICES, LOCK_DEFAULT: LOCK_DEFAULT, LOCK_GRACE_MS: LOCK_GRACE_MS, cleanLockSecs: cleanLockSecs, lockMsOf: lockMsOf,
+    studentLockLeft: studentLockLeft, studentLocked: studentLocked, lockUntilFor: lockUntilFor, lockWords: lockWords, editLocked: editLocked,
+    entryFinal: entryFinal, entryFinalIn: entryFinalIn, autoCountPlan: autoCountPlan, aiStillComing: aiStillComing, markByWords: markByWords,
+    CHAT: CHAT, CHAT_ALL: CHAT_ALL, cleanChatLine: cleanChatLine, cleanChat: cleanChat, chatAdd: chatAdd, chatFor: chatFor, chatUnread: chatUnread,
+    permAllowedHere: permAllowedHere, choosersOf: choosersOf, questionFromAi: questionFromAi,
     participation: participation, participationLine: participationLine, reportText: reportText, reportHtml: reportHtml,
     personFocus: personFocus, presentMs: presentMs, performance: performance, levelWord: levelWord, sgClock: sgClock, sgDay: sgDay, secondsWords: secondsWords,
     perfSummary: perfSummary, cleanSummary: cleanSummary, progressMerge: progressMerge, historyFor: historyFor, historyLines: historyLines, trendOf: trendOf,
@@ -2221,6 +2411,8 @@
       // teacher
       session: null, saveTimer: 0, tab: 'ask', compose: null, images: {}, pendingPhotos: {}, hands: {}, removed: {},
       reports: {}, mirrorOff: null, status: null, sharing: false,
+      // 🎛 💬 v1.228.0: who may unmute / turn a camera on, and the messages.
+      perms: {}, classPerms: { mic: false, cam: false }, permBusy: {}, chatWho: '', chatSeen: {}, autoTimer: 0,
       // ✨ AI send and Chung GPT's pre-marks (v1.209.0)
       aiq: {}, aiBusy: 0, aiMarking: {}, aiFailed: {}, aiSend: '', tally: '', tallyQ: '',
       // student
@@ -2998,7 +3190,7 @@
       return Promise.resolve(env.loadSession(res.epoch)).then(function (saved) {
         if (saved && Number(saved.epoch) === Number(res.epoch)) {
           S.session = Object.assign(fresh, saved, { people: saved.people || {}, answers: saved.answers || {}, questions: (saved.questions || []).map(cleanQuestion).filter(Boolean), notes: saved.notes || {},
-            talk: cleanTalk(saved.talk) });
+            talk: cleanTalk(saved.talk), chat: cleanChat(saved.chat) });
           // Nobody is "here" until LiveKit says so again.
           Object.keys(S.session.people).forEach(function (k) { S.session = personLeft(S.session, k, now()); });
         } else {
@@ -3829,6 +4021,8 @@
 
     function connect(res) {
       S.url = res.url; S.identity = res.identity; S.name = res.name || (S.role === 'teacher' ? 'Teacher' : '');
+      // 🎛 v1.228.0: who may unmute / turn a camera on (the server's record).
+      if (S.role === 'teacher' && res.perms) { S.perms = res.perms; S.classPerms = res.classPerms || { mic: false, cam: false }; }
       S.epoch = res.epoch; S.room_name = res.room; if (res.slot) S.slot = res.slot;
       S.leaving = false;
       var token = res.token;
@@ -3891,6 +4085,7 @@
       } else {
         clearInterval(S.resendTimer);
         S.resendTimer = setInterval(teacherTick, 5000);
+        autoTickStart();
         saveSoon();
         if (S.prefs.record !== false) startRecording();
       }
@@ -3909,8 +4104,12 @@
       room.on(E.TrackPublished, function (pub, p) { if (S.role === 'student') subscribeOne(pub, p); });
       room.on(E.TrackSubscribed, function (track, pub, p) { trackIn(track, pub, p); });
       room.on(E.TrackUnsubscribed, function (track, pub, p) { trackOut(track, pub, p); });
-      room.on(E.TrackMuted, function () { layout(); });
-      room.on(E.TrackUnmuted, function () { layout(); });
+      room.on(E.TrackMuted, function () { layout(); if (S.role === 'student') paintControls(); });
+      room.on(E.TrackUnmuted, function () { layout(); if (S.role === 'student') paintControls(); });
+      // 🎛 v1.228.0: the teacher allowed or stopped unmuting / the camera.
+      if (E.ParticipantPermissionsChanged) room.on(E.ParticipantPermissionsChanged, function (prev, p) {
+        if (S.role === 'student' && (!p || p === room.localParticipant)) paintControls();
+      });
       room.on(E.LocalTrackPublished, function (pub) { localTrackIn(pub); });
       room.on(E.LocalTrackUnpublished, function (pub) { localTrackOut(pub); });
       room.on(E.DataReceived, function (payload, p, kind, topic) {
@@ -4014,7 +4213,7 @@
       releaseMedia();
     }
     function stopTimers() {
-      clearInterval(S.resendTimer); clearInterval(S.tick); clearTimeout(S.helloTimer); clearTimeout(S.rejoinTimer); clearTimeout(S.waitTimer);
+      clearInterval(S.resendTimer); clearInterval(S.tick); clearInterval(S.autoTimer); clearInterval(S.lockTick); clearTimeout(S.helloTimer); clearTimeout(S.rejoinTimer); clearTimeout(S.waitTimer);
       stopWakeLock();
     }
     function releaseMedia() {
@@ -4102,13 +4301,31 @@
       var lp = S.room.localParticipant;
       var micOn = !!(lp && lp.isMicrophoneEnabled), camOn = !!(lp && lp.isCameraEnabled), shareOn = !!(lp && lp.isScreenShareEnabled);
       if (answerOnlyHere()) return paintAnswerOnlyBar();
-      S.bar.appendChild(ctl(micOn ? '' : 'off', micOn ? '🎤' : '🔇', micOn ? 'Mute your microphone' : 'Unmute your microphone', micOn, function () {
+      // 🎛 v1.228.0: a student the teacher has stopped from unmuting sees a
+      // locked button that says why (LiveKit refuses the track anyway).
+      var micLocked = S.role === 'student' && !micOn && !myPerm('mic');
+      var camLocked = S.role === 'student' && !camOn && !myPerm('cam');
+      S.bar.appendChild(ctl(micOn ? '' : micLocked ? 'off vcLocked' : 'off', micOn ? '🎤' : micLocked ? '🔒🎤' : '🔇',
+        micOn ? 'Mute your microphone' : micLocked ? 'Your teacher has turned off unmuting — raise your hand to ask to speak' : 'Unmute your microphone', micOn, function () {
+        if (micLocked) { say('🔒 Your teacher has turned off unmuting. Raise your hand ✋ and your teacher can let you speak.'); return; }
         Promise.resolve(lp.setMicrophoneEnabled(!micOn)).catch(function (e) { say('Microphone: ' + ((e && e.message) || e)); }).then(paintControls);
       }));
-      S.bar.appendChild(ctl(camOn ? '' : 'off', camOn ? '📷' : '🚫', camOn ? 'Turn your camera off' : 'Turn your camera on', camOn, function () {
+      S.bar.appendChild(ctl(camOn ? '' : camLocked ? 'off vcLocked' : 'off', camOn ? '📷' : camLocked ? '🔒📷' : '🚫',
+        camOn ? 'Turn your camera off' : camLocked ? 'Your teacher has turned cameras off for now' : 'Turn your camera on', camOn, function () {
+        if (camLocked) { say('🔒 Your teacher has turned your camera off for now.'); return; }
         S.prefs.cameraOff = camOn; savePrefs();
         Promise.resolve(lp.setCameraEnabled(!camOn)).catch(function (e) { say('Camera: ' + ((e && e.message) || e)); }).then(function () { paintControls(); layout(); });
       }));
+      if (S.role === 'student') {
+        var unread = myUnread();
+        var chatBtn = ctl('vcChatCtl' + (unread ? ' vcHands' : ''), '💬' + (unread ? ' ' + unread : ''), unread ? unread + ' new message' + (unread === 1 ? '' : 's') + ' from your teacher' : 'Messages with your teacher', !!S.chatOpen, function () {
+          S.chatOpen = !S.chatOpen;
+          if (!S.chatOpen) S.chatSeen = now();
+          paintChatBox(); paintControls();
+          if (S.chatOpen && S.chatBox) { var i = S.chatBox.querySelector('input'); if (i) try { i.focus({ preventScroll: true }); } catch (e) {} }
+        });
+        S.bar.appendChild(chatBtn);
+      }
       if (S.role === 'teacher') {
         var canShare = !!(root.navigator && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
         if (canShare) S.bar.appendChild(ctl('vcShare', shareOn ? '🛑 Stop sharing' : '🖥 Share worksheet', shareOn ? 'Stop sharing the worksheet' : 'Share the worksheet with the class — only the worksheet, never this window or the toolbars (choose “This tab”)', shareOn, function () {
@@ -4135,6 +4352,14 @@
         if (S.door && !S.door.open) S.bar.appendChild(ctl('vcDoor', '🚪 Let students in now', S.door.message ? 'Students are waiting: ' + S.door.message : 'Let students join before the lesson time', false, letIn));
         S.bar.appendChild(ctl('', '🔇 All', 'Mute every student’s microphone', false, function () {
           call('mute', { all: true }).then(function (r) { say(r.muted ? 'Muted ' + r.muted + ' microphone' + (r.muted === 1 ? '' : 's') + '.' : 'Every student is already muted.'); }, function (e) { say((e && e.message) || 'Could not mute.'); });
+        }));
+        // 🎛 v1.228.0: keep the class muted, and the students' own controls.
+        var cpm = S.classPerms || {};
+        S.bar.appendChild(ctl('vcMicLockCtl' + (cpm.mic ? ' vcLocked' : ''), cpm.mic ? '🔒 Unmute off' : '🔓 Unmute on',
+          cpm.mic ? 'Students cannot unmute themselves. Press to let them.' : 'Students may unmute themselves. Press to stop that (you can still let one speak).', !!cpm.mic, function () { setPerm(null, 'mic', !!cpm.mic); }));
+        var cun = S.session ? unreadAll() : 0;
+        S.bar.appendChild(ctl('vcStudentsCtl' + (cun ? ' vcHands' : ''), '🎛 Students' + (cun ? ' · 💬 ' + cun : ''), 'Message, mute, allow or stop unmuting and cameras — for each student', S.tab === 'people' || S.tab === 'chat', function () {
+          S.tab = cun ? 'chat' : 'people'; paintSide();
         }));
         var hands = Object.keys(S.hands).length;
         S.bar.appendChild(ctl(hands ? 'vcHands' : '', '✋ ' + hands, hands ? hands + ' hand' + (hands === 1 ? '' : 's') + ' up' : 'No hands up', !!hands, function () { S.tab = 'people'; paintSide(); }));
@@ -4184,6 +4409,10 @@
         S.handUp = !S.handUp;
         sendTeacher({ t: 'hand', up: S.handUp });
         paintControls();
+      }));
+      var unreadZ = myUnread();
+      S.bar.appendChild(ctl('vcChatCtl' + (unreadZ ? ' vcHands' : ''), '💬' + (unreadZ ? ' ' + unreadZ : ''), 'Messages with your teacher', !!S.chatOpen, function () {
+        S.chatOpen = !S.chatOpen; if (!S.chatOpen) S.chatSeen = now(); paintChatBox(); paintControls();
       }));
       var qCount = openQuestions().length;
       if (qCount && S.popMin) S.bar.appendChild(ctl('vcQPill', '❓ Question', 'Show the question', true, function () { S.popMin = false; paintQuestion(); paintControls(); }));
@@ -4766,9 +4995,47 @@
         t.el.tabIndex = 0;
         t.el.title = 'Tap for this student';
         t.el.addEventListener('click', function () { S.focusPerson = identity; S.tab = 'people'; paintSide(); });
+        // 🎛 v1.228.0: this student's own controls, on their tile.
+        t.ctl = el('div', 'vcTileCtl');
+        t.ctl.setAttribute('role', 'toolbar');
+        t.ctl.setAttribute('aria-label', 'Controls for ' + (name || 'this student'));
+        t.ctl.addEventListener('click', function (e) { e.stopPropagation(); });
+        t.ctl.addEventListener('keydown', function (e) { e.stopPropagation(); });
+        t.unread = el('div', 'vcTileUnread');
+        t.unread.hidden = true;
+        t.el.appendChild(t.ctl);
+        t.el.appendChild(t.unread);
       }
       S.tiles[identity] = t;
       return t;
+    }
+    // The strip on a teacher's tile: 💬 message · 🎤 mute now / let speak ·
+    // 🔒 allow / stop unmuting · 📷 camera off / allow · ⋯ everything else.
+    function paintTileCtl(identity, t) {
+      if (!t || !t.ctl || S.role !== 'teacher') return;
+      var pm = permOf(identity), micLive = micLiveOf(identity), camLive = camLiveOf(identity);
+      var busy = S.permBusy || {};
+      var sig = [pm.mic, pm.cam, micLive, camLive, unreadOf(identity), !!busy[identity + ':mic'], !!busy[identity + ':cam'], S.mode].join('|');
+      if (t.ctlSig === sig) return;
+      t.ctlSig = sig;
+      clear(t.ctl);
+      var who = nameOf(identity);
+      var unread = unreadOf(identity);
+      t.ctl.appendChild(btn('vcTileBtn' + (unread ? ' hot' : ''), '💬', 'Message ' + who + (unread ? ' (' + unread + ' new)' : ''), function () { openChat(identity); }));
+      t.ctl.appendChild(btn('vcTileBtn' + (micLive ? ' live' : ''), micLive ? '🎤' : '🔇',
+        micLive ? 'Mute ' + who + ' now' : pm.mic ? who + ' is muted — press to ask them to unmute' : who + ' is muted and cannot unmute — press to let them speak',
+        function () { if (micLive) muteNow(identity, 'microphone'); else letSpeak(identity); }));
+      var micLock = btn('vcTileBtn' + (pm.mic ? '' : ' lock'), pm.mic ? '🔓' : '🔒',
+        pm.mic ? who + ' may unmute themselves — press to stop that' : who + ' cannot unmute — press to allow it',
+        function () { setPerm(identity, 'mic', !pm.mic); });
+      micLock.disabled = !!busy[identity + ':mic'];
+      t.ctl.appendChild(micLock);
+      var camB = btn('vcTileBtn' + (pm.cam ? (camLive ? ' live' : '') : ' lock'), pm.cam ? (camLive ? '📷' : '🚫') : '🔒📷',
+        !pm.cam ? who + '’s camera is turned off by you — press to allow it' : camLive ? 'Turn ' + who + '’s camera off (they may turn it on again)' : who + '’s camera is off — press to stop them turning it on',
+        function () { if (!pm.cam) setPerm(identity, 'cam', true); else if (camLive) muteNow(identity, 'camera'); else setPerm(identity, 'cam', false); });
+      camB.disabled = !!busy[identity + ':cam'];
+      t.ctl.appendChild(camB);
+      t.ctl.appendChild(btn('vcTileBtn', '⋯', 'Everything for ' + who + ' (ask just them, remove…)', function () { S.focusPerson = identity; S.tab = 'people'; paintSide(); }));
     }
     function dropTile(identity) {
       var t = S.tiles[identity];
@@ -4805,6 +5072,9 @@
           t.initials.hidden = !!showVideo;
           t.hand.hidden = !S.hands[id];
           t.el.classList.toggle('hand', !!S.hands[id]);
+          paintTileCtl(id, t);
+          if (t.unread) { var un = unreadOf(id); t.unread.hidden = !un; t.unread.textContent = un ? '💬 ' + un : ''; }
+          t.el.classList.toggle('vcMicLocked', !permOf(id).mic);
           var q = currentQuestion();
           var e = q && S.session.answers[q.id] ? S.session.answers[q.id][id] : null;
           var mark = markOf(e);
@@ -4864,6 +5134,8 @@
       });
       Object.keys(S.tiles).forEach(function (id) { if (!keep[id]) dropTile(id); });
       S.strip.hidden = !classmates.length;
+      // 💬 The message box lives on the stage, which a repaint replaces.
+      if (S.chatBox && S.chatBox.parentNode !== S.stage) paintChatBox();
     }
     function paintPresence() {
       if (S.role === 'teacher') { paintSide(true); }
@@ -4906,6 +5178,7 @@
         if (msg.t === 'hand') return onHand(from, !!msg.up);
         if (msg.t === 'needimg') return onNeedImage(from, msg.ref);
         if (msg.t === 'focus') return onFocus(from, msg);
+        if (msg.t === 'msg') return onChat(from, msg);
         return;
       }
       // A student's device obeys only the teacher's identity, which the
@@ -4923,6 +5196,8 @@
         else if (!msg.up) say('Your teacher put your hand down.');
         return;
       }
+      if (msg.t === 'msg') return onTeacherChat(msg);
+      if (msg.t === 'perm') return onPerm(msg);
       if (msg.t === 'end') { S.leaving = true; disconnect(); paintStudentEnded(); return; }
     }
     function imageArrived(ref, dataUrl, from) {
@@ -4966,7 +5241,12 @@
         // Only a mark the teacher GAVE goes back on a rejoin: the key's own
         // guess stays on the teacher's board until it is given, exactly as on
         // the first send (the acknowledgement never carries it either).
-        if (e) mine[q.id] = { aid: e.aid, ok: confirmedOf(e), pts: e.pts || 0 };
+        if (e) {
+          mine[q.id] = { aid: e.aid, v: e.v, ok: confirmedOf(e), pts: e.pts || 0 };
+          // 🔒 How long they may still change it (0 = locked).
+          var left = entryFinalIn(q, e, now());
+          if (left !== null) mine[q.id].lockLeft = Math.max(0, left - LOCK_GRACE_MS);
+        }
       });
       var revealed = S.session.questions.filter(function (q) { return q.revealed && meantFor(q, identity); }).slice(-3).map(function (q) {
         var e = (S.session.answers[q.id] || {})[identity];
@@ -4975,7 +5255,9 @@
       var chain = Promise.resolve();
       qs.forEach(function (q) { if (q.img && S.images[q.img.ref]) chain = chain.then(function () { return sendImage(S.images[q.img.ref], q.img.ref, [identity]); }); });
       chain.then(function () {
-        send({ t: 'state', qs: qs.map(questionForStudent).filter(Boolean), mine: mine, revealed: revealed, hand: !!S.hands[identity] }, [identity]);
+        send({ t: 'state', qs: qs.map(questionForStudent).filter(Boolean), mine: mine, revealed: revealed, hand: !!S.hands[identity],
+          // 💬 🎛 v1.228.0: the last few messages, and what they may switch on.
+          chat: chatFor(S.session.chat, identity).slice(-CHAT.rejoin), perm: permOf(identity) }, [identity]);
       });
     }
     // 📈 The child's device: how long the class screen has been hidden.
@@ -5006,6 +5288,12 @@
     function onAnswer(identity, msg) {
       var res = recordAnswer(S.session, identity, msg, now());
       if (res.reason === 'closed') { send({ t: 'ack', aid: msg.aid, qid: msg.qid, closed: true }, [identity]); return; }
+      // 🔒 Changed too late: the first answer stands, and the child's screen is told which.
+      if (res.reason === 'locked') {
+        var kept = res.entry || {};
+        send({ t: 'ack', aid: msg.aid, qid: msg.qid, locked: true, kept: { aid: kept.aid, v: kept.v } }, [identity]);
+        return;
+      }
       if (res.reason === 'unknown' || res.reason === 'empty') return;
       S.session = res.session;
       var e = res.entry;
@@ -5070,6 +5358,139 @@
     }
     function presentStudents() {
       return Object.keys(S.session.people).filter(function (k) { return S.session.people[k].here; });
+    }
+
+    /* ================================================================
+       🎛 PER-STUDENT CONTROLS (v1.228.0) — the teacher's side
+       Every student's tile carries its own strip (💬 🎤 🔒 📷 ⋯), and the
+       People list the same buttons in words. The permissions are the
+       SERVER's (action 'allow', enforced by LiveKit), mirrored in S.perms /
+       S.classPerms only to draw the buttons; the child's screen is told
+       with {t:'perm'} so its 🎤 can say why it will not unmute.
+       ================================================================ */
+    function permOf(identity) {
+      return { mic: permAllowedHere(S.perms, S.classPerms, identity, 'mic'), cam: permAllowedHere(S.perms, S.classPerms, identity, 'cam') };
+    }
+    function remoteOf(identity) {
+      try { return S.room && S.room.getParticipantByIdentity ? S.room.getParticipantByIdentity(identity) : null; } catch (e) { return null; }
+    }
+    function micLiveOf(identity) {
+      var rp = remoteOf(identity);
+      if (!rp) return false;
+      try {
+        var pub = S.LK ? rp.getTrackPublication(S.LK.Track.Source.Microphone) : null;
+        return !!(pub && !pub.isMuted);
+      } catch (e) { return false; }
+    }
+    function camLiveOf(identity) {
+      var rp = remoteOf(identity);
+      if (!rp) return false;
+      try {
+        var pub = S.LK ? rp.getTrackPublication(S.LK.Track.Source.Camera) : null;
+        return !!(pub && !pub.isMuted);
+      } catch (e) { return false; }
+    }
+    function nameOf(identity) { return ((S.session && S.session.people[identity]) || {}).name || 'the student'; }
+    function tellPerm(identities) {
+      (identities || []).forEach(function (id) { send({ t: 'perm', mic: permOf(id).mic, cam: permOf(id).cam }, [id]); });
+    }
+    function setPerm(identity, kind, allow) {
+      if (!isTeacher() || S.mode !== 'live') return Promise.resolve(false);
+      var body = identity ? { identity: identity, kind: kind, allow: allow } : { all: true, kind: kind, allow: allow };
+      var key = (identity || '*') + ':' + kind;
+      S.permBusy = S.permBusy || {};
+      if (S.permBusy[key]) return Promise.resolve(false);
+      S.permBusy[key] = true;
+      paintSide(true); layout();
+      return call('allow', body).then(function (res) {
+        S.perms = (res && res.perms) || {};
+        S.classPerms = (res && res.classPerms) || { mic: false, cam: false };
+        tellPerm(identity ? [identity] : presentStudents());
+        var what = kind === 'mic' ? 'unmute' : 'turn the camera on';
+        if (identity) say(allow === true ? '🔓 ' + nameOf(identity) + ' may ' + what + '.' : allow === false ? '🔒 ' + nameOf(identity) + ' can no longer ' + what + '.' : nameOf(identity) + ' follows the class rule again.');
+        else say(allow ? '🔓 Every student may ' + what + ' again.' : '🔒 Students can no longer ' + what + ' themselves' + (kind === 'mic' ? ' — let one speak from their tile or a raised hand.' : '.'));
+        return true;
+      }, function (e) {
+        say((e && e.message) || 'Could not change that.');
+        return false;
+      }).then(function (ok) {
+        delete S.permBusy[key];
+        paintSide(true); layout(); paintControls();
+        return ok;
+      });
+    }
+    function muteNow(identity, source) {
+      return call('mute', { identity: identity, source: source || 'microphone' }).then(function () {
+        say(source === 'camera' ? nameOf(identity) + '’s camera is off.' : nameOf(identity) + ' is muted.');
+        setTimeout(layout, 400);
+      }, function (e) { say((e && e.message) || (source === 'camera' ? 'Could not turn it off.' : 'Could not mute.')); });
+    }
+    // "Let them speak": allowed to unmute (if they were not), then asked.
+    function letSpeak(identity) {
+      var go = function () {
+        send({ t: 'hand', up: false, speak: true }, [identity]);
+        if (S.hands[identity]) lowerHand(identity);
+        say('🎤 Asked ' + nameOf(identity) + ' to unmute and speak.');
+      };
+      if (!permOf(identity).mic) return setPerm(identity, 'mic', true).then(function (ok) { if (ok) go(); });
+      go();
+      return Promise.resolve(true);
+    }
+
+    /* ---------- 💬 messages, the teacher's side ---------- */
+    function chatState() {
+      if (!S.session.chat) S.session.chat = {};
+      S.chatSeen = S.chatSeen || {};
+      return S.session.chat;
+    }
+    function unreadOf(identity) {
+      chatState();
+      return chatUnread(S.session.chat[identity], S.chatSeen[identity], 's');
+    }
+    function unreadAll() {
+      chatState();
+      return Object.keys(S.session.chat).reduce(function (n, id) { return id === CHAT_ALL ? n : n + unreadOf(id); }, 0);
+    }
+    function openChat(identity) {
+      S.chatWho = identity || CHAT_ALL;
+      S.tab = 'chat';
+      S.chatFocus = true;
+      paintSide();
+      layout();
+    }
+    function sendChat(who, text) {
+      if (!isTeacher() || !S.session) return false;
+      var x = oneLine(text, CHAT.chars);
+      if (!x) return false;
+      var line = { id: randomId('m'), f: 't', x: x, at: now() };
+      if (who === CHAT_ALL) line.all = true;
+      S.session.chat = chatAdd(chatState(), who, line);
+      saveSoon();
+      var msg = { t: 'msg', id: line.id, x: line.x, at: line.at };
+      if (who === CHAT_ALL) { msg.all = true; send(msg, presentStudents()); }
+      else send(msg, [who]);
+      return true;
+    }
+    function onChat(identity, msg) {
+      if (!S.session || !S.session.people[identity]) return;
+      var line = cleanChatLine({ id: msg.id, f: 's', x: msg.x, at: now() });
+      if (!line) return;
+      var before = (S.session.chat && S.session.chat[identity] || []).length;
+      S.session.chat = chatAdd(chatState(), identity, line);
+      if ((S.session.chat[identity] || []).length === before) return;   // a resend
+      saveSoon();
+      var reading = S.tab === 'chat' && S.chatWho === identity && S.side && !S.side.hidden;
+      if (reading) S.chatSeen[identity] = line.at;
+      else { chime(); say('💬 ' + nameOf(identity) + ': ' + line.x); }
+      // The Messages tab is redrawn even while the teacher's cursor is in its
+      // box (a soft repaint would wait for them to stop typing, and the reply
+      // would never show): the draft and the focus are kept.
+      if (S.tab === 'chat' && S.side && !S.side.hidden) {
+        var ae = document.activeElement;
+        if (ae && S.side.contains(ae) && ae.classList && ae.classList.contains('vcChatInput')) S.chatFocus = true;
+        paintSide(false);
+      } else paintSide(true);
+      layout(); paintControls();
     }
 
     function pushQuestion(q, quiet) {
@@ -5254,7 +5675,13 @@
       Object.keys(mine).forEach(function (qid) {
         var m = mine[qid] || {};
         var have = S.mine[qid] || {};
-        if (!have.aid || have.aid === m.aid) S.mine[qid] = Object.assign({}, have, { aid: m.aid, sent: true, acked: true, ok: cleanMark(m.ok), pts: m.pts });
+        if (!have.aid || have.aid === m.aid) {
+          var next = Object.assign({}, have, { aid: m.aid, sent: true, acked: true, ok: cleanMark(m.ok), pts: m.pts });
+          if (m.v != null && have.v == null) next.v = m.v;
+          // 🔒 What is left of the lock, by this device's clock.
+          if (typeof m.lockLeft === 'number' && m.lockLeft >= 0) next.lockUntil = now() + Math.min(m.lockLeft, 120000);
+          S.mine[qid] = next;
+        }
         S.outbox = outboxAck(S.outbox, m.aid);
       });
       (Array.isArray(msg.revealed) ? msg.revealed : []).forEach(function (r) {
@@ -5265,9 +5692,12 @@
         if (r.mine) S.mine[q.id] = Object.assign({}, S.mine[q.id] || {}, { aid: r.mine.aid, v: r.mine.v, sent: true, acked: true, ok: cleanMark(r.mine.ok), pts: r.mine.pts });
       });
       S.handUp = !!msg.hand;
+      // 💬 🎛 v1.228.0
+      if (Array.isArray(msg.chat)) msg.chat.forEach(function (m) { addMyChat(m, true); });
+      if (msg.perm && typeof msg.perm === 'object') S.perm = { mic: msg.perm.mic !== false, cam: msg.perm.cam !== false };
       saveOutbox();
       flushOutbox(true);
-      paintQuestion(); paintControls();
+      paintQuestion(); paintControls(); paintChatBox();
     }
     function onQuestionEnd(id) {
       var q = S.questions[id];
@@ -5288,6 +5718,15 @@
       saveOutbox();
       var m = S.mine[msg.qid];
       if (m && m.aid === msg.aid) { m.acked = true; m.slow = false; if (msg.closed) m.late = true; }
+      // 🔒 The change came too late: the teacher kept the first answer.
+      if (msg.locked && m) {
+        var kept = msg.kept && typeof msg.kept === 'object' ? msg.kept : {};
+        if (validId(kept.aid)) m.aid = kept.aid;
+        if (kept.v != null) m.v = kept.v;
+        m.acked = true; m.slow = false; m.lockUntil = Math.min(m.lockUntil || now(), now()); m.keptFirst = true;
+        if (S.popup === msg.qid) S.draft = null;
+        say('🔒 Your answer was already locked, so your first answer stands.');
+      }
       paintQuestion();
     }
     function onMark(msg) {
@@ -5302,6 +5741,115 @@
       if (msg.note) m.note = oneLine(msg.note, 300);
       if (S.questions[msg.qid] && !S.questions[msg.qid].open) S.popMin = false;
       paintQuestion();
+    }
+
+    /* ================================================================
+       💬 🎛 v1.228.0 — the STUDENT's side of messages and permissions
+       ================================================================ */
+    // May I switch it on? LiveKit's own permission first (the server set it),
+    // then what the teacher's device last told us.
+    function myPerm(kind) {
+      var lp = S.room && S.room.localParticipant, pm = lp && lp.permissions;
+      var ok = true;
+      if (pm) {
+        if (pm.canPublish === false) ok = false;
+        else {
+          var list = Array.isArray(pm.canPublishSources) ? pm.canPublishSources : [];
+          if (list.length) {
+            var num = kind === 'mic' ? 2 : 1, word = kind === 'mic' ? 'microphone' : 'camera';
+            ok = list.some(function (x) { return x === num || String(x).toLowerCase() === word; });
+          }
+        }
+      }
+      return ok && !(S.perm && S.perm[kind] === false);
+    }
+    function onPerm(msg) {
+      var was = S.perm || { mic: true, cam: true };
+      S.perm = { mic: msg.mic !== false, cam: msg.cam !== false };
+      if (was.mic !== S.perm.mic) say(S.perm.mic ? '🎤 Your teacher has let you unmute your microphone.' : '🔒 Your teacher has turned off unmuting. Raise your hand ✋ if you want to speak.');
+      if (was.cam !== S.perm.cam) say(S.perm.cam ? '📷 Your teacher has let you turn your camera on.' : '🔒 Your teacher has turned your camera off for now.');
+      paintControls();
+      setTimeout(paintControls, 800);   // LiveKit's own permission update lands a moment later
+    }
+    function chatMine() { if (!S.chat) S.chat = []; return S.chat; }
+    function addMyChat(m, quiet) {
+      var line = cleanChatLine(m);
+      if (!line) return false;
+      var list = chatMine();
+      if (line.id && list.some(function (x) { return x.id === line.id; })) return false;
+      list.push(line);
+      list.sort(function (a, b) { return a.at - b.at; });
+      if (list.length > CHAT.perThread) list.splice(0, list.length - CHAT.perThread);
+      if (!quiet && line.f === 't') { S.chatOpen = true; S.chatSeen = S.chatSeen || 0; }
+      return true;
+    }
+    function onTeacherChat(msg) {
+      // The teacher's clock is not this device's: the line is stamped on arrival.
+      if (!addMyChat({ id: msg.id, f: 't', x: msg.x, at: now(), all: msg.all === true })) return;
+      chime();
+      say('💬 Your teacher: ' + oneLine(msg.x, CHAT.chars));
+      paintChatBox();
+      paintControls();
+    }
+    function sendMyChat(text) {
+      var x = oneLine(text, CHAT.chars);
+      if (!x) return false;
+      var line = { id: randomId('m'), f: 's', x: x, at: now() };
+      addMyChat(line, true);
+      sendTeacher({ t: 'msg', id: line.id, x: line.x, at: line.at });
+      paintChatBox();
+      return true;
+    }
+    function myUnread() {
+      return S.chatOpen ? 0 : chatUnread(chatMine(), S.chatSeen || 0, 't');
+    }
+    // The box over the student's stage: the teacher's messages and a reply.
+    function paintChatBox() {
+      if (S.role !== 'student' || !S.stage) return;
+      if (!S.chatBox) {
+        S.chatBox = el('div', 'vcChatBox');
+        S.chatBox.setAttribute('role', 'dialog');
+        S.chatBox.setAttribute('aria-label', 'Messages with your teacher');
+        // Keys typed here are the message's, never the class's shortcuts.
+        S.chatBox.addEventListener('keydown', function (e) { e.stopPropagation(); });
+      }
+      if (S.chatBox.parentNode !== S.stage) S.stage.appendChild(S.chatBox);
+      var box = S.chatBox;
+      var list = chatMine();
+      box.hidden = !S.chatOpen;
+      if (!S.chatOpen) return;
+      var typed = box.querySelector('input');
+      var keep = typed ? typed.value : '';
+      var hadFocus = typed && document.activeElement === typed;
+      clear(box);
+      var head = el('div', 'vcChatHead');
+      head.appendChild(el('b', null, '💬 Your teacher'));
+      head.appendChild(el('span', 'vcBarGap'));
+      head.appendChild(btn('vcIcon', '✕', 'Close the messages', function () {
+        S.chatOpen = false; S.chatSeen = now(); paintChatBox(); paintControls();
+      }));
+      box.appendChild(head);
+      var lines = el('div', 'vcChatLines');
+      if (!list.length) lines.appendChild(el('p', 'vcMuted', 'Your teacher’s messages to you appear here. Only your teacher sees what you write.'));
+      list.forEach(function (m) {
+        var row = el('div', 'vcChatLine ' + (m.f === 's' ? 'me' : 'them'));
+        row.appendChild(el('span', 'vcChatText', m.x));
+        row.appendChild(el('span', 'vcChatWhen', (m.all ? 'to everyone · ' : '') + new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
+        lines.appendChild(row);
+      });
+      box.appendChild(lines);
+      var form = el('div', 'vcChatForm');
+      var input = el('input', 'vcChatInput');
+      input.type = 'text'; input.maxLength = CHAT.chars; input.placeholder = 'Reply to your teacher'; input.value = keep;
+      input.setAttribute('aria-label', 'Your message to your teacher');
+      input.autocomplete = 'off';
+      var go = btn('vcPrimary', 'Send', null, function () { if (sendMyChat(input.value)) { input.value = ''; try { box.querySelector('input').focus(); } catch (e) {} } });
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go.click(); } if (e.key === 'Escape') { S.chatOpen = false; paintChatBox(); paintControls(); } });
+      form.appendChild(input); form.appendChild(go);
+      box.appendChild(form);
+      lines.scrollTop = lines.scrollHeight;
+      if (hadFocus) try { input.focus({ preventScroll: true }); } catch (e) {}
+      S.chatSeen = now();
     }
 
     /* ---------- the pop-up over the video ---------- */
@@ -5392,7 +5940,11 @@
       }
       var body = el('div', 'vcQBody');
       card.appendChild(body);
-      var closed = !q.open;
+      // 🔒 v1.228.0: a sent answer may be changed for q.lock seconds, then it
+      // is locked — the card goes read-only exactly as if the question closed.
+      var locked = q.open && studentLocked(q, mine, now());
+      var closed = !q.open || locked;
+      if (locked) keepDraft = null;     // a change typed but not sent in time is dropped: the sent answer shows
       var draft = keepDraft || { v: mine.v != null ? mine.v : null, photo: mine.photo || '', sure: mine.sure || 0 };
       if (q.kind === 'mcq') {
         // 📋 Options printed as a table (option-table.js, v1.220.0): every option
@@ -5566,6 +6118,7 @@
       }
       if (closed && !mine.sent) text = q.revealed ? 'The question is closed.' : 'Your teacher has closed this question.';
       if (mine.sent && mine.acked && !mine.late && q.predict && q.open) text = '✓ Your prediction is in. Your teacher will come back to it.';
+      if (locked && mine.ok == null) text = '🔒 Your answer is locked in.' + (mine.keptFirst ? ' Your first answer stands.' : mine.acked ? ' Your teacher has it.' : ' Sending…');
       if (q.revealed && q.revealed.text) text = 'Answer: ' + q.revealed.text + (text ? ' · ' + text : '');
       if (q.predict && q.revealed && mine.v != null) text = (q.revealed.text ? 'The answer: ' + q.revealed.text + ' · ' : '') + 'You predicted: ' + answerText(q, mine.v) + (mine.sure ? ' (' + sureWord(mine.sure) + ')' : '');
       if (mine.ok === true) { status.classList.add('ok'); text = '✓ Correct!' + (mine.pts ? ' ⭐ +' + mine.pts : '') + (q.revealed && q.revealed.text && q.kind !== 'mcq' ? ' · Answer: ' + q.revealed.text : ''); }
@@ -5574,13 +6127,53 @@
       if (mine.note) text += ' · ' + mine.note;
       status.textContent = text;
       card.appendChild(status);
-      if (closed && (q.revealed || mine.ok != null)) {
+      // 🔒 The lock, said in words: before sending, how long a change is
+      // allowed; after, a countdown with a bar; then "locked".
+      var lockMs = lockMsOf(q);
+      if (q.open && lockMs && !locked) {
+        var left = studentLockLeft(q, mine, now());
+        if (left === null) {
+          card.insertBefore(el('p', 'vcLockHint', '🔒 After you press Send you have ' + lockWords(lockMs) + ' to change your answer. Then it is locked.'), status);
+        } else {
+          var lk = el('div', 'vcLock');
+          lk.setAttribute('role', 'timer');
+          lk.setAttribute('aria-live', 'polite');
+          var lkText = el('span', 'vcLockText', '');
+          var lkBar = el('span', 'vcLockBar');
+          var lkFill = el('i');
+          lkBar.appendChild(lkFill);
+          lk.appendChild(lkText); lk.appendChild(lkBar);
+          var shown = -1;
+          var tickLock = function () {
+            var l = studentLockLeft(q, mine, now());
+            if (l === null) return;
+            var sec = Math.ceil(l / 1000);
+            if (sec !== shown) {
+              shown = sec;
+              lkText.textContent = '⏳ You can change your answer for ' + lockWords(l) + '.';
+              lk.classList.toggle('soon', sec <= 3);
+            }
+            lkFill.style.width = Math.max(0, Math.min(100, (l / lockMs) * 100)).toFixed(1) + '%';
+          };
+          tickLock();
+          card.insertBefore(lk, status);
+          var timer = setInterval(function () {
+            // The card was redrawn or closed: this countdown is someone else's now.
+            if (!card.isConnected) { clearInterval(timer); return; }
+            tickLock();
+            if ((studentLockLeft(q, mine, now()) || 0) <= 0) { clearInterval(timer); V.repaint(); }
+          }, 200);
+        }
+      }
+      if (!q.open && (q.revealed || mine.ok != null)) {
         card.appendChild(btn('vcDone', 'OK', null, function () { V.done(q); }));
       }
       return { card: card, draft: draft };
     }
     function submit(q, draft) {
       if (!q.open) return;
+      // 🔒 v1.228.0: after the lock nothing more is sent.
+      if (studentLocked(q, S.mine[q.id], now())) { say('🔒 Your answer is locked — it can no longer be changed.'); paintQuestion(); return; }
       var value = cleanAnswer(q.kind, draft.v);
       if ((value == null || value === '') && !draft.photo) return;
       var aid = randomId('a');
@@ -5593,7 +6186,8 @@
       var out = S.focus ? outForAnswer(S.focus.log, (S.qGot && S.qGot[q.id]) || q.at || 0, entry.at) : null;
       if (out) entry.out = out;
       S.outbox = outboxAdd(S.outbox, entry);
-      S.mine[q.id] = { aid: aid, v: value, photo: draft.photo || '', sent: true, acked: false, ok: null, pts: (S.mine[q.id] || {}).pts || 0, sure: sure || 0 };
+      var lockUntil = lockUntilFor(q, S.mine[q.id], entry.at);
+      S.mine[q.id] = { aid: aid, v: value, photo: draft.photo || '', sent: true, acked: false, ok: null, pts: (S.mine[q.id] || {}).pts || 0, sure: sure || 0, lockUntil: lockUntil };
       saveOutbox();
       flushOutbox(true);
       paintQuestion();
@@ -5680,11 +6274,12 @@
         repaint: function () { paintPreview(false); },
         submit: function (q, draft) {
           if (!q.open) return;
+          if (studentLocked(q, pv.mine[q.id], now())) { paintPreview(false); return; }
           var value = cleanAnswer(q.kind, draft.v);
           if ((value == null || value === '') && !draft.photo) return;
           // Kept on this screen only: no outbox, no send, no session write.
           pv.mine[q.id] = { aid: 'preview', v: value, photo: draft.photo || '', sent: true, acked: true, ok: null, pts: 0,
-            sure: (q.predict || q.again) ? cleanSure(draft.sure) : 0 };
+            sure: (q.predict || q.again) ? cleanSure(draft.sure) : 0, lockUntil: lockUntilFor(q, pv.mine[q.id], now()) };
           pv.last = { qid: q.id, value: value };
           paintPreview(false);
         },
@@ -5702,7 +6297,8 @@
       var q = cleanQuestion({
         id: randomId('q'), kind: c.kind, text: c.text, options: c.options, answer: c.answer,
         accepted: c.accepted, model: c.model, photo: c.photo, img: img, to: 'all', at: now(), n: S.session.questions.length + 1, open: true,
-        parts: cz ? cz.parts : null, keys: cz ? cz.keys : null, predict: c.predict === true && c.kind !== 'cloze', again: c.again || ''
+        parts: cz ? cz.parts : null, keys: cz ? cz.keys : null, predict: c.predict === true && c.kind !== 'cloze', again: c.again || '',
+        lock: cleanLockSecs(S.prefs.lockSecs)
       });
       if (!q) { say(c.kind === 'mcq' ? 'Add the question (or a picture) and at least two options to see it.' : 'Type the question, or add a picture, to see it.'); return; }
       var pv = pvState();
@@ -5729,9 +6325,14 @@
       var pick = previewHere() ? previewTarget() : null;
       box.hidden = !pick;
       box.className = 'vcPv' + (pv.min ? ' min' : '') + (pick && pick.draft ? ' draft' : '');
+      // v1.228.0: the tiles make room beside an open Student view, so each
+      // student's 💬 🎤 🔒 📷 controls are never hidden under it.
+      var host = box.parentNode;
+      if (host && host.classList) host.classList.toggle('vcPvOpen', !!pick && !pv.min);
       if (!pick) return;
       var size = PV_SIZES.indexOf(S.prefs.pvSize) !== -1 ? S.prefs.pvSize : 'phone';
       box.style.setProperty('--pv-w', PV_WIDTH[size] + 'px');
+      if (host && host.style) host.style.setProperty('--pv-w', PV_WIDTH[size] + 'px');
       if (pv.min) {
         box.appendChild(btn('vcPvPill', '👁 Student view', 'Show the question as your students see it', function () { pv.min = false; paintPreview(false); }));
         return;
@@ -5795,6 +6396,7 @@
       { id: 'talk', icon: '🎙', label: 'Speech' },
       { id: 'answers', icon: '📝', label: 'Answers' },
       { id: 'people', icon: '👥', label: 'People' },
+      { id: 'chat', icon: '💬', label: 'Messages' },
       { id: 'reports', icon: '🧾', label: 'Reports' },
       { id: 'zoom', icon: '📞', label: 'Zoom' }
     ];
@@ -5820,6 +6422,7 @@
       else if (tab === 'talk') paintTalk(S.sideBody);
       else if (tab === 'answers') paintAnswers(S.sideBody);
       else if (tab === 'people') paintPeople(S.sideBody);
+      else if (tab === 'chat') paintChat(S.sideBody);
       else if (tab === 'zoom') paintZoom(S.sideBody);
       else paintReports(S.sideBody);
       if (soft) S.sideBody.scrollTop = keepScroll;
@@ -5841,6 +6444,7 @@
         if (t.id === 'answers' && (waitingNow || unmarked)) badge = waitingNow ? '⏳' + waitingNow : '•' + unmarked;
         if (t.id === 'people') badge = (hands ? '✋' + hands + ' ' : '') + here;
         if (t.id === 'zoom' && S.zoom) badge = '●';
+        if (t.id === 'chat') { var cu = unreadAll(); if (cu) badge = String(cu); }
         if (t.id === 'talk' && S.talk && S.talk.on) badge = S.talk.status === 'paused' ? '⏸' : '●';
         var b = btn('vcTab' + (S.tab === t.id ? ' on' : ''), t.icon + ' ' + t.label, null, function () { S.tab = t.id; paintSide(); });
         b.setAttribute('role', 'tab');
@@ -6510,9 +7114,29 @@
         var pm = el('label', 'vcCheck');
         var pBox = el('input'); pBox.type = 'checkbox'; pBox.checked = S.prefs.aiMark !== false;
         pBox.addEventListener('change', function () { S.prefs.aiMark = pBox.checked; savePrefs(); paintSide(true); });
-        pm.appendChild(pBox); pm.appendChild(el('span', null, aiName() + ' pre-marks written answers (you confirm)'));
+        pm.appendChild(pBox); pm.appendChild(el('span', null, aiName() + ' marks written answers' + (S.prefs.autoCount !== false ? '' : ' (you confirm)')));
         opts.appendChild(pm);
       }
+      // ✨ v1.228.0: the marks count by themselves (the teacher can still change any).
+      var ac = el('label', 'vcCheck vcAutoCountPref');
+      var aBox = el('input'); aBox.type = 'checkbox'; aBox.checked = S.prefs.autoCount !== false;
+      aBox.addEventListener('change', function () { S.prefs.autoCount = aBox.checked; savePrefs(); if (aBox.checked) autoCount(null); paintSide(true); });
+      ac.appendChild(aBox); ac.appendChild(el('span', null, 'Marks count by themselves — no confirming (tap ✓ ◐ ✗ to change one)'));
+      opts.appendChild(ac);
+      // 🔒 v1.228.0: how long a sent answer may be changed.
+      var lockRow = el('label', 'vcCheck vcLockPref');
+      lockRow.appendChild(el('span', null, '🔒 After sending, students may change their answer for'));
+      var lockSel = el('select', 'vcLockSel');
+      lockSel.setAttribute('aria-label', 'How long students may change a sent answer');
+      LOCK_CHOICES.forEach(function (n) {
+        var o = el('option', null, n ? n + ' seconds' : 'as long as it is open');
+        o.value = String(n);
+        if (cleanLockSecs(S.prefs.lockSecs) === n) o.selected = true;
+        lockSel.appendChild(o);
+      });
+      lockSel.addEventListener('change', function () { S.prefs.lockSecs = cleanLockSecs(lockSel.value); savePrefs(); say(S.prefs.lockSecs ? '🔒 New questions lock ' + S.prefs.lockSecs + ' seconds after each answer is sent.' : 'New questions can be changed until you close them.'); });
+      lockRow.appendChild(lockSel);
+      opts.appendChild(lockRow);
       row.appendChild(opts);
       card.appendChild(row);
     }
@@ -6874,7 +7498,9 @@
         id: randomId('q'), kind: c.kind, text: c.text, options: c.options, answer: c.answer,
         accepted: c.accepted, model: c.model, photo: c.photo, img: img, to: to, at: now(), n: S.session.questions.length + 1, open: true,
         ai: c.ai === true, parts: cz ? cz.parts : null, keys: cz ? cz.keys : null, hidden: !!c.keyFrom,
-        predict: c.predict === true && c.kind !== 'cloze', again: c.again || '', from: c.from || ''
+        predict: c.predict === true && c.kind !== 'cloze', again: c.again || '', from: c.from || '',
+        // 🔒 v1.228.0: how long a sent answer may still be changed.
+        lock: cleanLockSecs(S.prefs.lockSecs)
       });
       if (!q) { say(c.kind === 'mcq' ? 'A multiple-choice question needs a question (or a picture) and at least two options.' : 'Type the question, or add a picture, first.'); return; }
       S.session = Object.assign({}, S.session, { questions: S.session.questions.concat([q]) });
@@ -6902,6 +7528,7 @@
       var c = Object.assign({}, q, { open: false });
       replaceQuestion(c);
       send({ t: 'qend', id: q.id }, targetsOf(q));
+      autoCount(q.id, true);
       paintSide(); layout();
     }
     function reopenQuestion(q) {
@@ -6914,6 +7541,7 @@
       var c = Object.assign({}, q, { open: false, revealed: true });
       replaceQuestion(c);
       send({ t: 'reveal', id: q.id, answer: revealOf(q) }, targetsOf(q));
+      autoCount(q.id, true);
       paintSide(); layout();
     }
     function entryOf(qid, identity) { return (S.session.answers[qid] || {})[identity] || null; }
@@ -6929,7 +7557,12 @@
     function setMark(q, identity, ok) {
       var e = entryOf(q.id, identity);
       if (!e || cleanMark(ok) == null) return;
-      var next = Object.assign({}, e, { ok: confirmedOf(e) === ok ? null : ok });
+      // ✋ The teacher touched it: their choice stands, and the automatic
+      // marking never marks this answer again by itself (v1.228.0).
+      // The same tap again takes the teacher's mark off: the answer goes back
+      // to the automatic marking (it counts by itself again when that is on).
+      var off = confirmedOf(e) === ok;
+      var next = Object.assign({}, e, off ? { ok: null, held: false, by: null, autoAt: 0 } : { ok: ok, held: true, by: 'teacher' });
       setEntry(q.id, identity, next);
       send({ t: 'mark', qid: q.id, ok: confirmedOf(next), pts: next.pts || 0 }, [identity]);
       paintSide(true);
@@ -6956,6 +7589,43 @@
       plan.forEach(function (row) { if (confirmMark(q, row.identity, true)) n++; });
       paintSide(true); layout();
       say('✓ Confirmed ' + n + ' mark' + (n === 1 ? '' : 's') + ' on Q' + q.n + '. They now count, and the students can see them.');
+    }
+    /* ✨ v1.228.0 — marks count by themselves (autoCountPlan decides). Run on
+       a one-second tick while the class is live (an answer becomes final when
+       its lock runs out), when Chung GPT answers, and when a question closes. */
+    function autoCountOn() { return isTeacher() && S.prefs.autoCount !== false; }
+    function autoCount(qid, quiet) {
+      if (!autoCountOn() || !S.session) return 0;
+      var qs = qid ? [questionById(qid)].filter(Boolean) : S.session.questions;
+      var t = now(), n = 0;
+      qs.forEach(function (q) {
+        autoCountPlan(S.session, q, t, aiMarkOn()).forEach(function (row) {
+          var e = entryOf(q.id, row.identity);
+          if (!e) return;
+          var next = Object.assign({}, e, { ok: row.ok, by: row.by || 'key', autoAt: t });
+          setEntry(q.id, row.identity, next);
+          send({ t: 'mark', qid: q.id, ok: row.ok, pts: next.pts || 0 }, [row.identity]);
+          n++;
+        });
+      });
+      if (n && !quiet) { paintSide(true); layout(); }
+      return n;
+    }
+    function autoTickStart() {
+      clearInterval(S.autoTimer);
+      if (S.role !== 'teacher') return;
+      S.autoTimer = setInterval(function () {
+        if (S.mode !== 'live' || !S.session || !isTeacher()) return;
+        var changed = autoCount(null, true);
+        // The board's "locks in 6 s" counts down while anything is unlocked.
+        var counting = currentQuestion();
+        if (changed) { paintSide(true); layout(); }
+        else if (counting && counting.open && S.tab === 'answers' && !typingInSide() && lockingNow(counting)) paintSide(true);
+      }, 1000);
+    }
+    function lockingNow(q) {
+      var t = now(), byQ = S.session.answers[q.id] || {};
+      return Object.keys(byQ).some(function (id) { var left = entryFinalIn(q, byQ[id], t); return left !== null && left > 0; });
     }
 
     /* ---------- ✨ Chung GPT pre-marks written answers (v1.209.0) ----------
@@ -7020,14 +7690,20 @@
         Object.keys(byKey).forEach(function (k) {
           var a = byKey[k], e = entryOf(qid, a.id), v = got[k];
           if (!e || e.aid !== a.aid) return;                 // the student changed their answer meanwhile
-          if (!v) { missed++; return; }
-          setEntry(qid, a.id, Object.assign({}, e, { ai: { v: v.v, why: v.why, by: by, at: now() } }));
+          if (!v) { missed++; setEntry(qid, a.id, Object.assign({}, e, { aiFail: true })); return; }
+          var withAi = Object.assign({}, e, { ai: { v: v.v, why: v.why, by: by, at: now() } });
+          delete withAi.aiFail;
+          setEntry(qid, a.id, withAi);
         });
         if (missed) S.aiFailed[qid] = (S.aiFailed[qid] || 0) + missed;
+        autoCount(qid);
       }, function (err) {
         if (!S.session || S.session.epoch !== epoch) return;
         S.aiFailed[qid] = (S.aiFailed[qid] || 0) + batch.length;
-        say('✨ Chung GPT could not pre-mark Q' + q.n + ': ' + ((err && err.message) || err) + ' — mark them with ✓ ◐ ✗.');
+        // ✨ v1.228.0: the key's own mark (if any) counts instead of waiting for ever.
+        batch.forEach(function (a) { var e = entryOf(qid, a.id); if (e && e.aid === a.aid) setEntry(qid, a.id, Object.assign({}, e, { aiFail: true })); });
+        say('✨ ' + aiName() + ' could not mark Q' + q.n + ': ' + ((err && err.message) || err) + ' — press ↻ to try again, or mark them with ✓ ◐ ✗.');
+        autoCount(qid);
       }).then(function () {
         S.aiBusy = Math.max(0, S.aiBusy - 1);
         S.aiMarking[qid] = Math.max(0, (S.aiMarking[qid] || 0) - batch.length);
@@ -7038,7 +7714,11 @@
     // ↻ Pre-mark again: whatever the model missed or failed on, once more.
     function aiRetry(q) {
       delete S.aiFailed[q.id];
-      Object.keys(S.session.answers[q.id] || {}).forEach(function (id) { queueAiMark(q, id); });
+      Object.keys(S.session.answers[q.id] || {}).forEach(function (id) {
+        var e = entryOf(q.id, id);
+        if (e && e.aiFail) { var c = Object.assign({}, e); delete c.aiFail; setEntry(q.id, id, c); }
+        queueAiMark(q, id);
+      });
       paintSide(true);
     }
     function givePoints(q, identity, n) {
@@ -7228,7 +7908,17 @@
       // Provisional marks: only confirmed ones count (points, reports, what the
       // student sees).
       var marking = S.aiMarking[q.id] || 0;
-      if (st.toConfirm || marking || S.aiFailed[q.id]) {
+      var autoOn = autoCountOn() && !q.predict;
+      if (autoOn) {
+        // ✨ v1.228.0: nothing to confirm — the marks count once each answer locks.
+        var autoBar = el('div', 'vcConfirmBar vcAutoBar');
+        var aw = ['✨ Marked automatically by ' + aiName() + ' and the key' + (lockMsOf(q) ? ' once each answer locks (' + lockWords(lockMsOf(q)) + ')' : ' when you close the question') + '. Tap ✓ ◐ ✗ to change any mark.'];
+        if (marking) aw.push('Marking ' + marking + ' answer' + (marking === 1 ? '' : 's') + '…');
+        if (S.aiFailed[q.id]) aw.push(S.aiFailed[q.id] + ' could not be marked by ' + aiName());
+        autoBar.appendChild(el('span', 'vcConfirmText', aw.join(' · ')));
+        if (S.aiFailed[q.id] && aiMarkOn()) autoBar.appendChild(btn('', '↻ Mark again', 'Ask ' + aiName() + ' again for the answers it missed', function () { aiRetry(q); }));
+        box.appendChild(autoBar);
+      } else if (st.toConfirm || marking || S.aiFailed[q.id]) {
         var conf = el('div', 'vcConfirmBar');
         var words = [];
         if (marking) words.push('✨ ' + aiName() + ' is marking ' + marking + ' answer' + (marking === 1 ? '' : 's') + '…');
@@ -7291,6 +7981,9 @@
         if (p.via === 'zoom') top.appendChild(el('span', 'vcTag zoom', '📱 Zoom'));
         if (e.sure) top.appendChild(el('span', 'vcSureTag', sureWord(e.sure)));
         if (e.edits) top.appendChild(el('span', 'vcMuted', 'changed ' + e.edits + '×'));
+        // 🔒 Can they still change it?
+        var lockIn = entryFinalIn(q, e, now());
+        if (q.open && lockIn !== null) top.appendChild(el('span', 'vcLockTag' + (lockIn > 0 ? ' open' : ''), lockIn > 0 ? '⏳ ' + Math.ceil(lockIn / 1000) + ' s' : '🔒'));
         top.appendChild(el('span', 'vcMuted', new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
         row.appendChild(top);
         var said = answerText(q, e.v);
@@ -7303,7 +7996,7 @@
           img.addEventListener('click', function () { if (S.images[e.ph]) openBigPhoto(S.images[e.ph]); });
           row.appendChild(img);
         }
-        if (src === 'ai' && e.ai) {
+        if (e.ai && (src === 'ai' || (mine != null && !e.held && e.by === 'ai'))) {
           var why = el('p', 'vcAiWhy');
           why.appendChild(el('b', null, '✨ ' + markWord(mk) + ' ' + ({ correct: 'Correct', partial: 'Partly right', wrong: 'Not right' }[e.ai.v] || '') + ' · '));
           why.appendChild(el('span', null, e.ai.why || 'no reason given'));
@@ -7316,13 +8009,20 @@
         tools.appendChild(btn('vcMark' + (mine === true ? ' on' : mk === true ? ' guess' : ''), '✓', 'Right', function () { setMark(q, id, true); }));
         if (q.kind !== 'mcq') tools.appendChild(btn('vcMark part' + (mine === 'partial' ? ' on' : mk === 'partial' ? ' guess' : ''), '◐', 'Partly right', function () { setMark(q, id, 'partial'); }));
         tools.appendChild(btn('vcMark no' + (mine === false ? ' on' : mk === false ? ' guess' : ''), '✗', 'Not right', function () { setMark(q, id, false); }));
-        if (mine == null && mk != null) {
+        if (autoOn && mine == null) {
+          // ✨ v1.228.0: it will count by itself — say when, not "confirm".
+          var fin = entryFinal(q, e, now());
+          var waitAi = aiStillComing(q, e, aiMarkOn());
+          tools.appendChild(el('span', 'vcMuted vcAutoState', waitAi ? (S.aiMarking[q.id] ? '✨ ' + aiName() + ' is marking…' : '✨ waiting for ' + aiName())
+            : !fin ? (lockIn ? '⏳ counts in ' + Math.ceil(lockIn / 1000) + ' s' : '⏳ counts when you close it')
+            : mk == null ? 'not marked — tap ✓ ◐ ✗' : 'counting…'));
+        } else if (mine == null && mk != null) {
           tools.appendChild(btn('vcConfirm', '✓ Confirm', 'Make this ' + (src === 'ai' ? aiName() + '’s' : 'key’s') + ' mark yours — then it counts and ' + p.name + ' sees it', function () { confirmMark(q, id); }));
           tools.appendChild(el('span', 'vcMuted', src === 'ai' ? 'provisional · ✨' : 'provisional · the key'));
         } else if (mine == null && needsAiMark(q, e) && aiMarkOn()) {
           tools.appendChild(el('span', 'vcMuted', (S.aiMarking[q.id] ? '✨ marking…' : 'not marked')));
         } else if (mine != null) {
-          tools.appendChild(el('span', 'vcMuted vcMine', 'confirmed'));
+          tools.appendChild(el('span', 'vcMuted vcMine', autoCountOn() ? markByWords(e, aiName()) : 'confirmed'));
         }
         tools.appendChild(el('span', 'vcBarGap'));
         [1, 2, 5].forEach(function (n) {
@@ -7575,6 +8275,89 @@
       return m && S.absences ? S.absences[m[1]] || [] : [];
     }
 
+    // 🎛 The whole class at once (Zoom's "allow participants to unmute").
+    function classControls() {
+      var cp = S.classPerms || { mic: false, cam: false };
+      var wrap = el('div', 'vcClassCtl');
+      wrap.appendChild(el('b', null, 'Whole class'));
+      var row = el('div', 'vcRow vcSmall');
+      row.appendChild(btn('', '🔇 Mute all', 'Mute every student’s microphone now (they may unmute again)', function () {
+        call('mute', { all: true }).then(function (r) { say(r.muted ? 'Muted ' + r.muted + ' microphone' + (r.muted === 1 ? '' : 's') + '.' : 'Every student is already muted.'); setTimeout(layout, 400); }, function (e) { say((e && e.message) || 'Could not mute.'); });
+      }));
+      var micB = btn(cp.mic ? 'vcOnLock' : '', cp.mic ? '🔓 Let students unmute' : '🔒 Stop students unmuting',
+        cp.mic ? 'Students may switch their microphones on again' : 'Mute everyone and keep them muted — let one speak from their tile or a raised hand', function () { setPerm(null, 'mic', cp.mic); });
+      micB.disabled = !!(S.permBusy && S.permBusy['*:mic']);
+      row.appendChild(micB);
+      var camB = btn(cp.cam ? 'vcOnLock' : '', cp.cam ? '📷 Let students use cameras' : '🔒 Cameras off for all',
+        cp.cam ? 'Students may turn their cameras on again' : 'Turn every student’s camera off and keep it off', function () { setPerm(null, 'cam', cp.cam); });
+      camB.disabled = !!(S.permBusy && S.permBusy['*:cam']);
+      row.appendChild(camB);
+      row.appendChild(btn('', '💬 Message everyone', 'Write one message to every student here', function () { openChat(CHAT_ALL); }));
+      wrap.appendChild(row);
+      wrap.appendChild(el('p', 'vcMuted', 'Each student’s own buttons are on their video tile (💬 🎤 🔒 📷 ⋯) and on their row below.' +
+        (cp.mic ? ' Unmuting is off for the class: 🔓 on a student lets just them.' : '')));
+      return wrap;
+    }
+    /* ---------- 💬 the Messages tab ---------- */
+    function paintChat(box) {
+      chatState();
+      var s = S.session;
+      var people = roster(s).filter(function (p) { return p.here || (s.chat[p.identity] || []).length; });
+      if (!S.chatWho) S.chatWho = CHAT_ALL;
+      var pick = el('div', 'vcChatPick');
+      var allB = btn('vcChatWho' + (S.chatWho === CHAT_ALL ? ' on' : ''), '📣 Everyone', 'One message to every student here', function () { S.chatWho = CHAT_ALL; paintSide(); });
+      pick.appendChild(allB);
+      people.forEach(function (p) {
+        var un = unreadOf(p.identity);
+        var b = btn('vcChatWho' + (S.chatWho === p.identity ? ' on' : '') + (p.here ? '' : ' away'), p.name, (p.here ? '' : 'Not here now · ') + 'Message ' + p.name, function () { S.chatWho = p.identity; S.chatFocus = true; paintSide(); });
+        if (un) b.appendChild(el('span', 'vcBadge', String(un)));
+        pick.appendChild(b);
+      });
+      box.appendChild(pick);
+      var who = S.chatWho;
+      var thread = who === CHAT_ALL ? (s.chat[CHAT_ALL] || []) : (s.chat[who] || []);
+      if (who !== CHAT_ALL) S.chatSeen[who] = now();
+      var head = el('div', 'vcChatHead');
+      head.appendChild(el('b', null, who === CHAT_ALL ? '📣 To everyone here' : '💬 ' + nameOf(who)));
+      if (who !== CHAT_ALL && S.session.people[who] && !S.session.people[who].here) head.appendChild(el('span', 'vcTag warn', 'not here now'));
+      box.appendChild(head);
+      var lines = el('div', 'vcChatLines');
+      if (!thread.length) lines.appendChild(el('p', 'vcMuted', who === CHAT_ALL ? 'A message here pops up on every student’s screen.' : 'Only ' + nameOf(who) + ' sees what you write here, and they can reply.'));
+      thread.forEach(function (m) {
+        var row = el('div', 'vcChatLine ' + (m.f === 't' ? 'me' : 'them'));
+        row.appendChild(el('span', 'vcChatText', m.x));
+        row.appendChild(el('span', 'vcChatWhen', new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
+        lines.appendChild(row);
+      });
+      box.appendChild(lines);
+      if (S.mode === 'live') {
+        var form = el('div', 'vcChatForm');
+        var input = el('input', 'vcChatInput');
+        input.type = 'text'; input.maxLength = CHAT.chars; input.autocomplete = 'off';
+        input.placeholder = who === CHAT_ALL ? 'Message everyone' : 'Message ' + nameOf(who);
+        input.setAttribute('aria-label', input.placeholder);
+        input.value = S.chatDraft && S.chatDraft.who === who ? S.chatDraft.x : '';
+        input.addEventListener('input', function () { S.chatDraft = { who: who, x: input.value }; });
+        var go = btn('vcPrimary', 'Send', null, function () {
+          if (who !== CHAT_ALL && !(S.session.people[who] && S.session.people[who].here)) { say(nameOf(who) + ' is not in the class right now.'); return; }
+          if (who === CHAT_ALL && !presentStudents().length) { say('Nobody is in the class yet.'); return; }
+          if (sendChat(who, input.value)) { S.chatDraft = null; S.chatFocus = true; paintSide(); }
+        });
+        input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go.click(); } });
+        form.appendChild(input); form.appendChild(go);
+        box.appendChild(form);
+        // Quick lines a teacher sends a lot.
+        var quick = el('div', 'vcChatQuick');
+        ['Please unmute and answer 🎤', 'Camera on please 📷', 'Great work! ⭐', 'Are you there?', 'Please look at the worksheet 👀'].forEach(function (x) {
+          quick.appendChild(btn('vcChip', x, 'Send this', function () { input.value = x; go.click(); }));
+        });
+        box.appendChild(quick);
+        if (S.chatFocus) { S.chatFocus = false; setTimeout(function () { try { input.focus({ preventScroll: true }); } catch (e) {} }, 20); }
+      }
+      setTimeout(function () { lines.scrollTop = lines.scrollHeight; }, 0);
+      layout();
+    }
+
     function paintPeople(box) {
       var s = S.session;
       var people = roster(s);
@@ -7588,11 +8371,8 @@
           row.appendChild(el('b', null, (s.people[id] || {}).name || 'Student'));
           row.appendChild(el('span', 'vcMuted', Math.max(0, Math.round((now() - S.hands[id]) / 1000)) + ' s'));
           row.appendChild(el('span', 'vcBarGap'));
-          row.appendChild(btn('', '🎤 Let them speak', 'Ask them to unmute', function () {
-            send({ t: 'hand', up: false, speak: true }, [id]);
-            lowerHand(id);
-            say('Asked ' + ((s.people[id] || {}).name || 'them') + ' to unmute and speak.');
-          }));
+          row.appendChild(btn('', '🎤 Let them speak', 'Allow them to unmute (if they could not), and ask them to', function () { letSpeak(id); }));
+          row.appendChild(btn('', '💬', 'Message them', function () { openChat(id); }));
           row.appendChild(btn('', 'Hand down', null, function () { lowerHand(id); }));
           hb.appendChild(row);
         });
@@ -7604,6 +8384,7 @@
       }
       var here = people.filter(function (p) { return p.here; }).length;
       box.appendChild(el('p', 'vcMuted', here + ' here now · ' + people.length + ' joined this lesson'));
+      if (S.mode === 'live') box.appendChild(classControls());
       var list = el('div', 'vcPeople');
       people.forEach(function (p) {
         var r = participation(s, p.identity, now());
@@ -7627,14 +8408,19 @@
             (lv.flagged ? ' · ⚠ ' + lv.flagged + ' answer' + (lv.flagged === 1 ? '' : 's') + ' after leaving' : '')));
         }
         if (S.mode === 'live') {
-          var acts = el('div', 'vcRow vcSmall');
+          // 🎛 v1.228.0: every control for this one student, in words.
+          var acts = el('div', 'vcRow vcSmall vcPersonCtl');
           if (p.here) {
-            acts.appendChild(btn('', '🔇 Mute', 'Mute their microphone', function () {
-              call('mute', { identity: p.identity, source: 'microphone' }).then(function () { say(p.name + ' is muted.'); }, function (e) { say((e && e.message) || 'Could not mute.'); });
-            }));
-            acts.appendChild(btn('', '🚫 Camera off', 'Turn their camera off', function () {
-              call('mute', { identity: p.identity, source: 'camera' }).then(function () { say(p.name + '’s camera is off.'); }, function (e) { say((e && e.message) || 'Could not turn it off.'); });
-            }));
+            var pm = permOf(p.identity), micLive = micLiveOf(p.identity), camLive = camLiveOf(p.identity);
+            var un = unreadOf(p.identity);
+            acts.appendChild(btn('vcPrimary', '💬 Message' + (un ? ' (' + un + ')' : ''), 'Write to ' + p.name + ' only', function () { openChat(p.identity); }));
+            if (micLive) acts.appendChild(btn('', '🔇 Mute now', 'Mute their microphone', function () { muteNow(p.identity, 'microphone'); }));
+            else acts.appendChild(btn('', '🎤 Let them speak', pm.mic ? 'Ask them to unmute' : 'Allow them to unmute, and ask them to', function () { letSpeak(p.identity); }));
+            acts.appendChild(btn(pm.mic ? '' : 'vcOnLock', pm.mic ? '🔒 Stop unmuting' : '🔓 Allow unmuting',
+              pm.mic ? 'They will not be able to switch their microphone on' : 'Let them switch their microphone on themselves', function () { setPerm(p.identity, 'mic', !pm.mic); }));
+            if (camLive) acts.appendChild(btn('', '🚫 Camera off', 'Turn their camera off (they may turn it on again)', function () { muteNow(p.identity, 'camera'); }));
+            acts.appendChild(btn(pm.cam ? '' : 'vcOnLock', pm.cam ? '🔒 Stop camera' : '📷 Allow camera',
+              pm.cam ? 'Turn their camera off and keep it off' : 'Let them turn their camera on', function () { setPerm(p.identity, 'cam', !pm.cam); }));
             acts.appendChild(btn('', '❓ Ask just them', 'Write a question for this student only', function () {
               var c = S.compose || (S.compose = blankCompose(S.prefs.lastKind));
               c.to = 'some'; c.pick = {}; c.pick[p.identity] = true;
@@ -7948,6 +8734,9 @@
       talkStop(true, true);
       S.talk = null;
       S.session = null; S.reports = {}; S.compose = null; S.images = {}; S.removed = {}; S.outbox = {}; S.pv = null;
+      // 💬 🎛 v1.228.0: messages and permissions belong to this person and class only.
+      S.chat = []; S.chatOpen = false; S.chatSeen = 0; S.chatWho = ''; S.perm = null; S.perms = {}; S.classPerms = { mic: false, cam: false };
+      if (S.chatBox) { try { S.chatBox.remove(); } catch (e) {} S.chatBox = null; }
       S.progress = null; S.progressState = '';
       S.status = null; S.lists = null; S.box = null; S.me = null; S.passOff = false; S.trialOff = false;
     }

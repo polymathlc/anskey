@@ -18,6 +18,33 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🎛 Live class: answer lock, automatic marks, per-student permissions, messages (v1.228.0)
+
+- **🔒 Lock**: `q.lock` (seconds, `cleanLockSecs`, `LOCK_CHOICES`, default `prefs.lockSecs` 10) survives `cleanQuestion` /
+  `questionForStudent`. The child's card (`drawStudentCard`) shows `.vcLockHint` before sending and a `.vcLock` countdown
+  after (`studentLockLeft` / `lockUntilFor`); once locked the card is closed. The teacher's `recordAnswer` asks
+  `editLocked(q, had, msg, t)` — the change's `at` against the FIRST answer's `firstAt`, both on the child's clock, plus
+  `LOCK_GRACE_MS`; else receive times — and acks `{locked:true, kept}`. Never time it on the teacher's clock alone: a
+  slow wifi would lock a child out of an answer they changed in time.
+- **✨ Automatic marks**: `autoCountPlan(session, q, t, aiOn)` (pure) is the ONE decision: only `entryFinal` answers, never
+  `held` (the teacher touched it), confirmed, predict, or still waiting for the AI (`aiStillComing`; an `aiFail` falls
+  back to the key). `autoCount` sets `ok` + `by` and sends `{t:'mark'}`; it runs on a 1 s tick (`autoTickStart`), after AI
+  results, on close and reveal. `prefs.autoCount` (default true) off = the old Confirm flow. `setMark` holds the mark;
+  the same tap again clears `held` and gives it back to the automatic mark. Only confirmed marks still leave the device.
+- **🎛 Permissions are the server's** (`functions/live-class.js`, action `allow`, teacher only, demo-aware):
+  `state.perms[identity] = {mic, cam}` and `state.classPerms` (`applyPermChange`, `permAllowed`: the student's own choice
+  first, then the class lock). Tokens carry `sourcesFor` → `canPublishSources` (empty = `canPublish:false`); a live change
+  mutes the now-disallowed tracks (`MutePublishedTrack`) and calls `UpdateParticipant`. The window's `setPerm` /
+  `muteNow` / `letSpeak` / tile strip (`paintTileCtl`), People rows + `classControls`, the bar's `vcMicLockCtl`. The
+  student's `myPerm` reads LiveKit's permissions plus `{t:'perm'}` and shows a 🔒 button that explains instead of failing.
+  `.vcPvOpen > .vcGrid` pads the tiles beside an open Student view so the controls are never under it.
+- **💬 Chat**: `session.chat[identity|'*']` lines `{id,f:'t'|'s',x,at,all}` (`cleanChat`, `chatAdd`, `CHAT` caps), the
+  💬 Messages tab (`paintChat`), the child's `.vcChatBox` (`paintChatBox`), `{t:'msg'}` both ways, the last `CHAT.rejoin`
+  lines in the rejoin state. A reply repaints the Messages tab even while the teacher types (draft and focus kept).
+- Run `node --test tools/live-class-tests.mjs`, `npm --prefix functions test` and `node tools/live-class-check.mjs`
+  (sections 3–3c run with automatic marks OFF to keep the Confirm flow covered; 3d checks the lock, automatic marks,
+  tile controls, the class lock and messages). Needs the `ansKeyLiveClass` deploy.
+
 ## 🔑 Guest password and no registration for guests (v1.227.0)
 
 - **Server** (`functions/live-class.js`): `enter` / `add` (never `list`) need `guestApproval` → `guestCodeCheck(body, mac,

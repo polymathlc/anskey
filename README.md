@@ -5,6 +5,24 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🎛 v1.228.0 — Live class: 10 seconds to change an answer, marks that count by themselves, each student's controls on their tile
+
+- **🔒 Students get 10 seconds to change a sent answer.** Before sending, the card says so; after sending, a countdown runs
+  on the child's screen, and then the answer is locked in. The teacher's device refuses a change sent after the lock (timed
+  on the child's own clock, so a slow wifi is never punished). Change the time in the Ask tab (🔒 *After sending, students
+  may change their answer for* 0–60 seconds; 0 = until you close it).
+- **✨ Marks count by themselves.** Once an answer is locked in, the key's mark (multiple choice, a blank it recognises) or
+  Chung GPT's mark (other blanks, open answers) counts at once, and the child is told. No Confirm needed. Tap ✓ ◐ ✗ to
+  change any mark; tap the same mark again to give it back to the automatic marking. If Chung GPT cannot answer, the key's
+  own mark is used. Switch it off in the Ask tab (*Marks count by themselves*) to go back to confirming.
+- **🎛 Every student's controls are on their tile**: 💬 message, 🎤/🔇 mute now or let them speak, 🔓/🔒 allow or stop them
+  unmuting, 📷/🚫/🔒📷 camera, ⋯ for the rest. The same controls are in 👥 People, with a **Whole class** row (🔇 Mute all,
+  🔒 Stop students unmuting, 🔒 Cameras off for all, 💬 Message everyone). The bar has **🔒 Unmute off / 🔓 Unmute on** for
+  the whole class. A stopped microphone or camera is enforced by the video server, not just hidden: the child's button
+  shows 🔒 and says why.
+- **💬 Messages**: a private line to one student (or 📣 everyone) from the new 💬 Messages tab or a tile. It pops up on
+  that child's screen only, and they can reply. Quick lines (*Please unmute and answer*, *Great work!*…) are one tap.
+
 ## 🔑 v1.227.0 — Guest sign-in: your password lets them in, and nothing waits for approval
 
 - **Every guest sign-in asks for the teacher's password**, typed by you on the child's device. It is **3131** until you

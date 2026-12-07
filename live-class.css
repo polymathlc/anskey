@@ -1089,3 +1089,102 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 .vcGuestCodeNote { flex: 1 1 220px; }
 .vcGuestCodeLine { display: inline-flex; gap: 8px; align-items: center; }
 .vcGuestCodeIn { width: 9.5em; padding: 8px 10px; font-size: 16px; letter-spacing: 0.2em; border: 1.5px solid var(--line, #ececea); border-radius: 10px; background: var(--bg, #fff); color: inherit; }
+
+/* =====================================================================
+   🔒 ✨ 🎛 💬 v1.228.0 — the answer lock, automatic marks, each student's
+   own controls and messages.
+   ===================================================================== */
+
+/* 🔒 The lock on the student's card: before sending, how long; after, a countdown. */
+.vcLockHint { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-soft, #55554f); line-height: 1.45; }
+.vcLock {
+  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px;
+  background: #eef5ff; border: 1px solid #c7dcff; color: #1d4f9c; font-weight: 700; font-size: 14px;
+}
+.vcLock.soon { background: #fff4e0; border-color: var(--accent-strong, #ffcc80); color: #8a5a00; }
+.vcLockBar { display: block; height: 6px; border-radius: 999px; background: rgba(29, 79, 156, .15); overflow: hidden; }
+.vcLockBar > i { display: block; height: 100%; width: 100%; border-radius: inherit; background: currentColor; transition: width .2s linear; }
+@media (prefers-reduced-motion: reduce) { .vcLockBar > i { transition: none; } }
+.vcLockTag { font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(0,0,0,.06); color: var(--ink-soft, #55554f); font-variant-numeric: tabular-nums; }
+.vcLockTag.open { background: #eef5ff; color: #1d4f9c; }
+.vcLockPref { flex-wrap: wrap; }
+.vcLockSel { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line, #ececea); background: var(--bg, #fff); color: inherit; }
+
+/* ✨ Marks that count by themselves. */
+.vcAutoBar { background: #eefaf2; border-color: #bfe6cc; }
+.vcAutoState { font-variant-numeric: tabular-nums; }
+
+/* 🎛 A student's own controls, on their tile in the teacher's grid. */
+.vcTileCtl {
+  position: absolute; right: 6px; bottom: 30px; z-index: 4;
+  display: flex; gap: 4px; padding: 3px; border-radius: 10px;
+  background: rgba(0, 0, 0, .55); opacity: .9; transition: opacity .15s;
+}
+.vcTileCtl:empty { display: none; }
+.vcTile:hover .vcTileCtl, .vcTile:focus-within .vcTileCtl { opacity: 1; }
+.vcTileBtn {
+  min-width: 30px; height: 30px; padding: 0 5px; border-radius: 8px; border: 0; cursor: pointer;
+  background: rgba(255, 255, 255, .12); color: #fff; font-size: 14px; line-height: 1;
+}
+.vcTileBtn:hover, .vcTileBtn:focus-visible { background: rgba(255, 255, 255, .28); outline: none; }
+.vcTileBtn.live { background: rgba(90, 208, 143, .4); }
+.vcTileBtn.lock { background: rgba(224, 72, 62, .75); }
+.vcTileBtn.hot { background: var(--accent-deep, #e8a54b); color: #1a1a1a; }
+.vcTileBtn:disabled { opacity: .5; cursor: progress; }
+.vcTileUnread {
+  position: absolute; left: 8px; bottom: 32px; z-index: 4; padding: 2px 8px; border-radius: 999px;
+  background: var(--accent-deep, #e8a54b); color: #1a1a1a; font-size: 12px; font-weight: 800;
+}
+.vcTileUnread[hidden] { display: none; }
+.vcTile.vcMicLocked .vcTileName::after { content: ' 🔒'; }
+/* A small tile keeps its buttons usable: fewer pixels, same targets. */
+.vcGrid .vcTile { container-type: inline-size; }
+@container (max-width: 210px) { .vcTileBtn { min-width: 26px; height: 26px; font-size: 12.5px; } }
+
+/* The whole class, and each student's row on 👥 People. */
+.vcClassCtl { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin: 10px 0 14px; border-radius: 12px; border: 1px solid var(--line, #ececea); background: var(--bg-soft, #fafaf8); }
+.vcClassCtl > p { margin: 0; font-size: 12.5px; }
+.vcPersonCtl { margin-top: 8px; flex-wrap: wrap; }
+.vcOnLock { background: #fdecea; border-color: #f3c3c1; color: #a12020; }
+.vcCtl.vcLocked { background: #fdecea; border-color: #f3c3c1; color: #a12020; }
+.vcCtl.vcStudentsCtl { font-weight: 700; }
+
+/* 💬 Messages: the teacher's tab and the student's box share the lines. */
+.vcChatPick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.vcChatWho { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line, #ececea); background: var(--bg, #fff); cursor: pointer; font-size: 13px; }
+.vcChatWho.on { background: var(--accent, #ffe0b2); border-color: var(--accent-deep, #e8a54b); font-weight: 700; }
+.vcChatWho.away { opacity: .6; }
+.vcChatHead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.vcChatLines { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; padding: 4px 2px 8px; }
+.vcChatLine { display: flex; flex-direction: column; gap: 2px; max-width: 86%; padding: 8px 12px; border-radius: 14px; font-size: 14px; line-height: 1.4; }
+.vcChatLine.me { align-self: flex-end; background: #e3efff; border-bottom-right-radius: 4px; }
+.vcChatLine.them { align-self: flex-start; background: #f3f1ec; border-bottom-left-radius: 4px; }
+.vcChatText { white-space: pre-wrap; word-break: break-word; -webkit-user-select: text; user-select: text; }
+.vcChatWhen { font-size: 11px; color: var(--ink-soft, #55554f); }
+.vcChatForm { display: flex; gap: 8px; margin-top: 8px; }
+.vcChatInput { flex: 1; min-width: 0; font: inherit; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line, #ececea); background: var(--bg, #fff); color: inherit; }
+.vcChatQuick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.vcChatBox {
+  position: absolute; left: 12px; top: 12px; z-index: 30; width: min(360px, calc(100% - 24px));
+  display: flex; flex-direction: column; padding: 12px 14px; border-radius: 14px;
+  background: var(--bg, #fff); color: var(--ink, #1a1a1a); border: 1px solid var(--line, #ececea);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .22);
+}
+.vcChatBox[hidden] { display: none; }
+.vcChatBox .vcChatLines { max-height: 200px; }
+@media (max-width: 560px) { .vcChatInput { font-size: 16px; } }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .vcChatLine.me { background: #1f3350; }
+  :root:not([data-theme="light"]) .vcChatLine.them { background: #2b2b28; }
+  :root:not([data-theme="light"]) .vcLock { background: #17263d; border-color: #2c4a75; color: #a9c8ff; }
+  :root:not([data-theme="light"]) .vcAutoBar { background: rgba(67, 160, 71, .1); }
+}
+:root[data-theme="dark"] .vcChatLine.me { background: #1f3350; }
+:root[data-theme="dark"] .vcChatLine.them { background: #2b2b28; }
+:root[data-theme="dark"] .vcLock { background: #17263d; border-color: #2c4a75; color: #a9c8ff; }
+
+/* v1.228.0: the tiles move over beside an open 👁 Student view, so the
+   per-student controls on each tile stay reachable. */
+@media (min-width: 760px) {
+  .vcPvOpen > .vcGrid { padding-left: calc(min(var(--pv-w, 340px), 100% - 24px) + 24px); }
+}
