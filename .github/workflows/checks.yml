@@ -99,6 +99,7 @@ jobs:
           node tools/student-guide-check.mjs
           node tools/day-slots-check.mjs
           node tools/class-queue-check.mjs
+          node tools/live-class-filing-check.mjs
           node tools/file-actions-check.mjs
           node tools/level-sync-check.mjs
           node tools/worksheet-focus-check.mjs

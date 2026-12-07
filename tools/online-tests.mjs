@@ -477,7 +477,7 @@ test('🔁 every place that fetches a class PDF passes its pdfVersion', () => {
    Next worksheets by itself after the lesson. Every lesson that is over (at
    the next lesson time: 5pm for 3 to 4:45pm) moves the class one on. */
 const sg = (s) => Date.parse(s + '+08:00');
-// v1.227.0: only a FINISHED worksheet moves on by itself (`doneDocs`).
+// v1.228.0: only a FINISHED worksheet moves on by itself (`doneDocs`).
 const allDone = (ids) => Object.fromEntries(ids.map((id) => [id, true]));
 
 test('⏰ the clock is the same file as Polymath Online\'s and is loaded here', () => {

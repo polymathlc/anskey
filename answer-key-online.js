@@ -18,11 +18,11 @@
  *   download link, which is what the portal is handed.
  * - One file per class day: a later save on the same day replaces that day's
  *   key (same path), a new class day adds a new one.
- * - v1.227.0: the NEWEST class day's key is always the latest version. A
+ * - v1.228.0: the NEWEST class day's key is always the latest version. A
  *   correction saved after class (the next morning, a week later) re-exports
  *   the newest day's key, so Polymath Online's "Open answer key" is the key
  *   as it stands now. Older days stay exactly as they were taught.
- * - v1.227.0: a 🎥 live class files its key under the day of the CLASS
+ * - v1.228.0: a 🎥 live class files its key under the day of the CLASS
  *   (trigger 'class', `ctx.classDay`), for the worksheet the class was on,
  *   whichever worksheet happened to be on the screen (live-class-filing.js).
  * - `fp` is a fingerprint of what went into the PDF. Nothing is exported
@@ -171,7 +171,7 @@
        'lesson' — a lesson has just been saved: today.
        'save'   — an ordinary save: today on a day that already has a
                   lesson or a key; on any other day the NEWEST filed day
-                  (v1.227.0), so the key online is always the latest one.
+                  (v1.228.0), so the key online is always the latest one.
        'class'  — a live class has ended: the class's own day (ctx.classDay).
        'open'   — a sheet opened with lessons and no key yet: the day of its
                   newest lesson (so older worksheets fill in by themselves).

@@ -5,6 +5,21 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 📮 v1.228.0 — A live lesson files itself to its class; a class waits until the worksheet is done
+
+- **The recording goes to the lesson's own class.** A live class knows its lesson time (e.g. MON-3). When it ends, its
+  video is filed onto the worksheet that class was on at the start of the lesson (from the /online class list), not the
+  worksheet that happened to be open. A video put on the wrong worksheet by an earlier version is moved across.
+- **The answer key follows it**: the newest PDF of that worksheet (with the video link) is built and uploaded for the
+  lesson day, so /online shows the up-to-date key. A key you uploaded by hand for that day is never replaced.
+- **It happens by itself**: when the recording finishes uploading, when the lesson is saved as ended, and on every
+  teacher visit (a sweep over the last 14 days of lessons that are not filed yet, or have a newer recording).
+- **The video page's 📄 Answer key opens the PDF** (⬇ Download too), never the Ans Key app.
+- **A class moves to the next worksheet only when the current one is done**: every page with questions carries your
+  writing and no page is ★ starred, or you press ✓ Finished / Make current / open the next one yourself. Lessons that
+  end before then wait; it moves on once the worksheet is done.
+- Fix: a 🎥 in a video pill's label no longer breaks the answer key PDF.
+
 ## 🔑 v1.227.0 — Guest sign-in: your password lets them in, and nothing waits for approval
 
 - **Every guest sign-in asks for the teacher's password**, typed by you on the child's device. It is **3131** until you

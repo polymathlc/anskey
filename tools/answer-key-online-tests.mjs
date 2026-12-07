@@ -104,7 +104,7 @@ test('plan: who, when and under which day', () => {
   assert.equal(AKO.plan('manual', { ...base, entries: [today], fp: 'abc', online: false }).day, '2026-11-13');
 });
 
-test('📮 a live class\'s video is a lesson too, and its key is filed under the class\'s own day (v1.227.0)', () => {
+test('📮 a live class\'s video is a lesson too, and its key is filed under the class\'s own day (v1.228.0)', () => {
   const live = { id: 'L', type: 'video', url: 'https://x/v.mp4', liveClassVideo: 'lc:job_1', ts: at(2026, 12, 7, 19) };
   assert.ok(AKO.isLiveClassPill(live));
   assert.ok(!AKO.isLiveClassPill({ ...live, liveClassVideo: 'lc:../x' }), 'only a real job id');
@@ -120,7 +120,7 @@ test('📮 a live class\'s video is a lesson too, and its key is filed under the
   assert.equal(AKO.plan('class', { ...base, classDay: '2026-12-07', entries: [filed], fp: 'f1' }).why, 'unchanged');
 });
 
-test('📄 a correction after the class day re-files the NEWEST day\'s key, so the PDF online is the latest (v1.227.0)', () => {
+test('📄 a correction after the class day re-files the NEWEST day\'s key, so the PDF online is the latest (v1.228.0)', () => {
   const base = { teacher: true, practice: false, docId: 'w1', hasPdf: true, lessonDay: '', now: at(2026, 12, 10, 11), online: true };
   const older = AKO.cleanEntry('2026-11-30', { url: urlFor('w1', '2026-11-30'), fp: 'a' });
   const newest = AKO.cleanEntry('2026-12-07', { url: urlFor('w1', '2026-12-07'), fp: 'b' });

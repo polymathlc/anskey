@@ -6080,7 +6080,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.227.0';
+var APP_VERSION = 'v1.228.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -33694,7 +33694,7 @@ async function liveClassSaveSession(epoch, session) {
     questions: (session.questions || []).length, students: people,
     json: json, at: firebase.firestore.FieldValue.serverTimestamp()
   }, { merge: true });
-  // 📮 v1.227.0: the class has ended — file its answer key (and any video
+  // 📮 v1.228.0: the class has ended — file its answer key (and any video
   // already up) on the class's own worksheet once the record settles.
   if (Number(session.endedAt) > 0 && !session.demo && typeof liveClassFileSoon === 'function') liveClassFileSoon(epoch);
 }
@@ -34436,7 +34436,7 @@ async function liveClassAttachVideo(docId, job, video) {
     list.push({ id: newAnnId(), page: 1, type: 'video', x: w ? round2(Math.max(4, w - VIDEO_BTN_W - 8)) : 8,
       y: round2(8 + n * (VIDEO_BTN_H + 8)), w: VIDEO_BTN_W, h: VIDEO_BTN_H, url: video.url,
       label: liveClassRecLabel(job), liveClassVideo: mark, ts: job.startedAt || Date.now() });
-    // 📮 v1.227.0: the length, so Polymath Online can say how long the class video is.
+    // 📮 v1.228.0: the length, so Polymath Online can say how long the class video is.
     if (dur) list[list.length - 1].durationMs = dur;
     return list;
   };
@@ -34482,7 +34482,7 @@ async function liveClassRecSaved(job, result) {
     var field = {}; field[job.id] = video;
     await ref.set({ epoch: Number(job.epoch), slotLabel: job.slotLabel || '', videos: field }, { merge: true });
   }
-  // 📮 v1.227.0: the CLASS decides which worksheet gets the video (its
+  // 📮 v1.228.0: the CLASS decides which worksheet gets the video (its
   // lesson time → its class list on Polymath Online), not whichever
   // worksheet was on the screen. Only when that cannot be worked out (no
   // record, the class lists unreadable) does the old rule stand.
@@ -36198,7 +36198,7 @@ function akoContext(trigger, fp, opts) {
     teacher: wheelTeacher(), practice: !!practiceMode, docId: currentDocId || '',
     hasPdf: !!(pdfDoc && pdfBytes), entries: akoEntries, online: akoOnline,
     lessonDay: P.lastLessonDay(annotations), now: Date.now(), fp: fp || '',
-    // 📮 v1.227.0: trigger 'class' files under the live class's own day.
+    // 📮 v1.228.0: trigger 'class' files under the live class's own day.
     classDay: opts && opts.classDay || ''
   };
 }
@@ -39889,7 +39889,7 @@ async function performSave() {
     if (typeof llibAfterSave === 'function') llibAfterSave();   // 📚 the living app library
     if (typeof vplAfterSave === 'function') vplAfterSave();     // 🎬 one link to every video
     if (typeof akoAfterSave === 'function') akoAfterSave();     // 📄 the day's answer key on Polymath Online
-    if (typeof wsDoneAfterSave === 'function') wsDoneAfterSave(); // ✅ the class's worksheet finished? (v1.227.0)
+    if (typeof wsDoneAfterSave === 'function') wsDoneAfterSave(); // ✅ the class's worksheet finished? (v1.228.0)
     startLivePresence(); // now it exists, it can advertise that it is live
     dirty = false;
     scheduleDraftSave(); // mark the local draft clean too
@@ -39965,7 +39965,7 @@ async function autoSave() {
     if (typeof llibAfterSave === 'function') llibAfterSave();
     if (typeof vplAfterSave === 'function') vplAfterSave();     // 🎬 one link to every video
     if (typeof akoAfterSave === 'function') akoAfterSave();     // 📄 the day's answer key on Polymath Online
-    if (typeof wsDoneAfterSave === 'function') wsDoneAfterSave(); // ✅ the class's worksheet finished? (v1.227.0)
+    if (typeof wsDoneAfterSave === 'function') wsDoneAfterSave(); // ✅ the class's worksheet finished? (v1.228.0)
   } catch (e) {
     console.error('Auto-save failed', e);
     if (isSharedVisitor() && e && e.code === 'permission-denied') {
@@ -40901,7 +40901,7 @@ var LessonClock = (function () {
    *        first move goes.
    *      · An archived class, a class with no day or lesson time, and the last
    *        worksheet of a list stay where they are.
-   *      · ONLY A FINISHED WORKSHEET MOVES (portal v1.24.0, Ans Key v1.227.0).
+   *      · ONLY A FINISHED WORKSHEET MOVES (portal v1.24.0, Ans Key v1.228.0).
    *        Zhi Kai, 7 Dec 2026: "do not move on to the next worksheet until all
    *        questions in the previous worksheet has been completed or when i
    *        manually indicated so". A lesson that is over moves the class on
@@ -44806,7 +44806,7 @@ function fitPdfText(text, font, size, maxW) {
 async function buildAnnotatedPdf(includeTs, opts) {
   opts = opts || {};
   var anns = opts.anns || annotations;
-  // 📮 v1.227.0: `opts.src` = { bytes, pages, pdf } builds the key of a
+  // 📮 v1.228.0: `opts.src` = { bytes, pages, pdf } builds the key of a
   // worksheet that is NOT on the screen (a live class filed after it ended);
   // without it, the open worksheet as always.
   var srcBytes = opts.src && opts.src.bytes ? opts.src.bytes : pdfBytes;
@@ -44977,7 +44977,9 @@ async function buildAnnotatedPdf(includeTs, opts) {
           x: vx, y: vy, width: vw, height: vh,
           color: rgb(0.42, 0.45, 0.85), borderColor: rgb(0.33, 0.35, 0.72), borderWidth: 1
         });
-        var vLabel = a.label || 'Watch video solution';
+        // 📮 v1.228.0: a live class pill's label starts with 🎥, which the
+        // PDF's font cannot draw — it threw and the whole PDF failed.
+        var vLabel = winAnsiSafe(a.label || 'Watch video solution').replace(/^\?+\s*/, '') || 'Watch video solution';
         var vSize = 9.5;
         var vTextW = font.widthOfTextAtSize(vLabel, vSize);
         var vTriX = vx + Math.max(6, (vw - vTextW - 12) / 2);
@@ -47090,10 +47092,10 @@ loadAiNotePrefs();
 <script>bankQInit();</script>
 <script src="living-question.js"></script>
 <script src="living-apps.js"></script>
-<script src="video-playlist.js?v=1.227.0"></script>
-<script src="answer-key-online.js?v=1.227.0"></script>
-<script src="live-class-filing.js?v=1.227.0"></script>
-<script src="worksheet-done.js?v=1.227.0"></script>
+<script src="video-playlist.js?v=1.228.0"></script>
+<script src="answer-key-online.js?v=1.228.0"></script>
+<script src="live-class-filing.js?v=1.228.0"></script>
+<script src="worksheet-done.js?v=1.228.0"></script>
 <script src="class-summary.js?v=1.204.0"></script>
 <script src="receipts.js?v=1.205.0"></script>
 <script>rcptInit();</script>

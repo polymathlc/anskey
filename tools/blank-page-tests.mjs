@@ -176,7 +176,19 @@ ok('loadPdf builds its pages through the shared builder',
    exception, and it is counted separately. */
 const abStart = html.indexOf('📖 THE ANSWER BOOK — the teacher');
 const abEnd = abStart >= 0 ? html.indexOf('End answer book', abStart) : -1;
-const outsideAb = abStart >= 0 && abEnd > abStart ? html.slice(0, abStart) + html.slice(abEnd) : html;
+let outsideAb = abStart >= 0 && abEnd > abStart ? html.slice(0, abStart) + html.slice(abEnd) : html;
+/* 📮 v1.228.0: a live class's answer key for a worksheet NOT on the screen is
+   built from its own pdf.js document (lcfPagesOf), which never touches the
+   screen's pages either; counted separately too. */
+{
+  const fs0 = outsideAb.indexOf('📮 Live class filing — glue');
+  const fe0 = fs0 >= 0 ? outsideAb.indexOf('End live class filing glue', fs0) : -1;
+  if (fs0 >= 0 && fe0 > fs0) {
+    const filing = outsideAb.slice(fs0, fe0);
+    ok('the live class filing builds pages for its own PDF only, never the screen\'s', (filing.match(/pdfjsLib\.getDocument\(/g) || []).length === 1 && !/pages = \[\]|pagesContainer/.test(filing));
+    outsideAb = outsideAb.slice(0, fs0) + outsideAb.slice(fe0);
+  }
+}
 ok('there is exactly ONE pdf.js getDocument that builds pages',
   (outsideAb.match(/pdfjsLib\.getDocument\(/g) || []).length === 1,
   (outsideAb.match(/pdfjsLib\.getDocument\(/g) || []).length);
