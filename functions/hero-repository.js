@@ -66,6 +66,20 @@ function view(profile, student) {
   const claim = publicClaim(profile, student);
   return { status: claim.status, claim, ...(claim.status === 'approved' ? { hero: cleanHero(profile.hero, student || {id:profile.studentId,name:profile.hero.name}, profile), activeEncounter: profile.activeEncounter || null } : {}) };
 }
+// 👋 v1.227.0: a GUEST (signed in for a lesson after the teacher typed the
+// guest password) plays a roster character at once. They never take the
+// claim: the child's own Google account can still claim, and keep, the same
+// character. Their account doc says which character they are playing
+// (`guest: true`, approved), and that is the whole of their ownership.
+function guestOwns(actor, account, id) {
+  return !!(actor?.guest && account?.guest === true && account.status === 'approved' && account.studentId === id);
+}
+function guestView(profile, student) {
+  const id = profile.studentId || student?.id;
+  const claim = { status: 'approved', guest: true, studentId: id, name: student?.name || profile.hero.name, lessonSlots: slots(student),
+    rosterMissing: !student, activeEncounter: profile.activeEncounter || null };
+  return { status: 'approved', guest: true, claim, hero: cleanHero(profile.hero, student || {id, name: profile.hero.name}, profile), activeEncounter: profile.activeEncounter || null };
+}
 function requireTeacher(actor) { if (!actor.isTeacher) deny('teacher_required', 'Only the teacher can approve claims or run a battle.', 403); }
 // ---- The item ledger (v1.158.0) ----
 // classroomHeroData/{teacher}/itemLedger is APPEND ONLY: one document per
@@ -131,7 +145,7 @@ function createHeroRepository(db, { now = Date.now, random = () => require('node
         activeEncounters:[...byId].filter(([,p])=>p.activeEncounter).map(([id,p])=>({...p.activeEncounter,studentId:id,name:roster.find(s=>s.id===id)?.name || p.hero.name}))
       };
       const lessonSlots = [...new Set(roster.flatMap(slots))].sort();
-      return { slots: lessonSlots.map(id => ({id,name:id})), students: roster.filter(s => !body.lessonSlot || slots(s).includes(body.lessonSlot)).filter(s => slots(s).length).map(s => {
+      return { ...(actor.guest ? { guest: true } : {}), slots: lessonSlots.map(id => ({id,name:id})), students: roster.filter(s => !body.lessonSlot || slots(s).includes(body.lessonSlot)).filter(s => slots(s).length).map(s => {
         const claim = byId.get(s.id)?.claim;
         return {id:s.id,name:String(s.name || 'Student').slice(0,100),lessonSlots:slots(s),status:claim?.status === 'approved' ? 'claimed' : claim ? 'pending' : 'available'};
       }).sort((a,b) => a.name.localeCompare(b.name)) };
@@ -164,9 +178,24 @@ function createHeroRepository(db, { now = Date.now, random = () => require('node
       const [profileSnap, studentSnap] = await Promise.all([tx.get(profileRef),tx.get(studentRef)]);
       const student = studentSnap.exists ? {...studentSnap.data(),id} : null;
       let profile = docData(profileSnap);
+      // A guest playing a character sees it as theirs (no claim of their own).
+      const viewFor = (p, st) => (!actor.isTeacher && guestOwns(actor, account, id)) ? guestView(p, st) : view(p, st);
       if (body.type === 'me') {
+        if (guestOwns(actor, account, id)) return profile ? guestView(profile, student) : {status:'unclaimed'};
         if (!profile?.claim || profile.claim.uid !== actor.uid) return {status:'unclaimed'};
         return view(profile,student);
+      }
+      // 👋 A guest picks their character: approved at once, never a claim.
+      if (actor.guest && body.type === 'claim') {
+        if (!student) deny('missing_student','The teacher removed this roster name. Choose your current lesson slot.',404);
+        if (!slots(student).includes(body.lessonSlot)) deny('invalid_slot','That name is not in this lesson slot.',400);
+        if (!profile) { profile = migrateHero(student,docs(await tx.get(classes))); profile.updatedAt = clock; tx.set(profileRef,profile); }
+        tx.set(accountRef,{studentId:id,status:'approved',guest:true,at:clock});
+        return guestView(profile,student);
+      }
+      if (actor.guest && body.type === 'cancelClaim') {
+        if (account?.guest) tx.delete(accountRef);
+        return {status:'unclaimed'};
       }
       if (!student && ['claim','approve','configure'].includes(body.type)) deny('missing_student','The teacher removed this roster name. Choose your current lesson slot.',404);
       if (body.type === 'claim') {
@@ -201,7 +230,7 @@ function createHeroRepository(db, { now = Date.now, random = () => require('node
         return {status:profile.claim?.status || 'unclaimed',claim:publicClaim(profile,student)};
       }
       if (body.type === 'configure') {
-        if (!actor.isTeacher && (!profile?.claim || profile.claim.uid !== actor.uid || profile.claim.status !== 'approved' || account?.status !== 'approved')) deny('approval_required','Your teacher needs to approve this claim first.',403);
+        if (!actor.isTeacher && !guestOwns(actor, account, id) && (!profile?.claim || profile.claim.uid !== actor.uid || profile.claim.status !== 'approved' || account?.status !== 'approved')) deny('approval_required','Your teacher needs to approve this claim first.',403);
         if (!profile) profile = migrateHero(student,docs(await tx.get(classes)));
         const appearance=['appearance','customise'].includes(body.command);
         const marketChange=['purchase','customise'].includes(body.command);let marketRef=null,marketRequest=null;
@@ -209,7 +238,7 @@ function createHeroRepository(db, { now = Date.now, random = () => require('node
           if(typeof body.id!=='string' || !/^[A-Za-z0-9_-]{8,100}$/.test(body.id))deny('invalid_action','Shop and avatar changes require a saved action ID.',400);
           marketRequest=body.command==='purchase'?{command:body.command,skuId:body.skuId || null}:{command:body.command,avatar:body.avatar===null?null:{outfit:body.avatar?.outfit || null,hairStyle:body.avatar?.hairStyle || null,skin:body.avatar?.skin || null,hair:body.avatar?.hair || null,eyes:body.avatar?.eyes || null,clothing:body.avatar?.clothing || null}};
           marketRef=profileRef.collection('market').doc(body.id);const receipt=docData(await tx.get(marketRef));
-          if(receipt){if(receipt.uid!==actor.uid || JSON.stringify(receipt.request)!==JSON.stringify(marketRequest))deny('purchase_changed','That saved request has different details. Refresh your hero.');return {...view(profile,student),hero:cleanHero(profile.hero,student,profile),revision:profile.revision || 0,duplicate:true};}
+          if(receipt){if(receipt.uid!==actor.uid || JSON.stringify(receipt.request)!==JSON.stringify(marketRequest))deny('purchase_changed','That saved request has different details. Refresh your hero.');return {...viewFor(profile,student),hero:cleanHero(profile.hero,student,profile),revision:profile.revision || 0,duplicate:true};}
         }
         const socketChange=body.command==='socket' || body.command==='unsocket';
         let socketRef=null,socketReceipt=null,socketRequest=null;
@@ -219,7 +248,7 @@ function createHeroRepository(db, { now = Date.now, random = () => require('node
           socketRef=profileRef.collection('sockets').doc(body.id);socketReceipt=docData(await tx.get(socketRef));
           if(socketReceipt){
             if(socketReceipt.uid!==actor.uid || JSON.stringify(socketReceipt.request)!==JSON.stringify(socketRequest))deny('socket_changed','That socket action was already saved with different details. Refresh your hero.');
-            return {...view(profile,student),hero:cleanHero(profile.hero,student,profile),revision:profile.revision || 0,duplicate:true};
+            return {...viewFor(profile,student),hero:cleanHero(profile.hero,student,profile),revision:profile.revision || 0,duplicate:true};
           }
         }
         if (profile.activeEncounter && !appearance) deny('encounter_active','Finish or end the active encounter before changing your hero.');
@@ -241,7 +270,7 @@ function createHeroRepository(db, { now = Date.now, random = () => require('node
             const saved=docData(await tx.get(activeRef));
             if (saved?.status==='active' && saved.encounterId===lock.encounterId) activeState=saved;
           }
-          if (appearanceReceipt) return {...view(profile,student),hero:cleanHero(profile.hero,student,profile),revision:profile.revision || 0,duplicate:true,...(actor.isTeacher ? {state:activeState} : {})};
+          if (appearanceReceipt) return {...viewFor(profile,student),hero:cleanHero(profile.hero,student,profile),revision:profile.revision || 0,duplicate:true,...(actor.isTeacher ? {state:activeState} : {})};
         }
         if (body.expectedRevision !== undefined && body.expectedRevision !== (profile.revision || 0)) deny('hero_changed','Your hero changed on another screen. Refresh and try again.');
         let purchaseInventory=null;
@@ -268,7 +297,7 @@ function createHeroRepository(db, { now = Date.now, random = () => require('node
         if(marketRef)tx.set(marketRef,{uid:actor.uid,request:marketRequest,createdAt:clock});
         if (socketRef) tx.set(socketRef,{uid:actor.uid,request:socketRequest,createdAt:clock});
         if (appearanceRef) tx.set(appearanceRef,{uid:actor.uid,gender:body.gender,createdAt:clock});
-        tx.set(profileRef,profile); return {...view(profile,student),hero:profile.hero,revision:profile.revision,...(appearance && actor.isTeacher ? {state:activeState} : {})};
+        tx.set(profileRef,profile); return {...viewFor(profile,student),hero:profile.hero,revision:profile.revision,...(appearance && actor.isTeacher ? {state:activeState} : {})};
       }
       deny('invalid_request','Choose a valid hero action.',400);
     });

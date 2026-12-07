@@ -36,7 +36,7 @@
 // The ansKeyLiveClass* collections are server-only like ansKeyLiveSessions;
 // never add client rules for them.
 
-const { createHash, createHmac, createCipheriv, createDecipheriv, hkdfSync, randomBytes } = require('node:crypto');
+const { createHash, createHmac, createCipheriv, createDecipheriv, hkdfSync, randomBytes, timingSafeEqual } = require('node:crypto');
 const { APP_ID, TEACHER_EMAIL, allowedOrigin } = require('./live-service');
 
 const CONFIG_COLLECTION = 'ansKeyLiveClassConfig';
@@ -995,6 +995,71 @@ function guestProfileDoc(temp, day, t, existing) {
 }
 function guestUid(day, hex) { return GUEST_UID_PREFIX + String(day).replace(/-/g, '') + '-' + hex; }
 
+/* ---------- 🔑 The teacher's guest password (v1.227.0) ----------
+   Zhi Kai, 7 Dec 2026: "using sign in as guest should bypass the need for
+   registration. Using password 3131 to ensure it's approved by me when
+   signing in as a guest."
+
+   - Every guest sign-in (`enter` and `add`, never `list`) needs the teacher's
+     password, typed by the teacher on the child's device. That typing IS the
+     approval, so nothing after it asks for one again (My Hero included).
+   - The password is NEVER stored in plain text by the server: the teacher's
+     own one is kept as an HMAC (`guestCodeMac`) keyed by HKDF from the same
+     server secret as the LiveKit seal, under its own label, in the server-only
+     `ansKeyLiveClassConfig/guestCode`. Until the teacher sets one, the
+     password is GUEST_CODE_DEFAULT ('3131', Zhi Kai's own) — that default is
+     in this public file, which is why the live class options let the teacher
+     change it to one that lives nowhere but the hash.
+   - "Remember on this device for today" is a TICKET, not the password: an
+     HMAC over the Singapore day and the password's own MAC, so it dies at
+     midnight and the moment the password is changed, and the device never
+     keeps the password itself.
+   - Wrong passwords are counted (`GUEST_CODE_LIMITS`, the PIN counters' shape)
+     per device and in all over ten minutes. The anonymous account a device
+     asks from is thrown away on every sign-in, so it is the `total` that
+     stops four digits being walked: 30 misses per ten minutes is ~2 days of
+     lesson time for a script to cover them. */
+const GUEST_CODE_DEFAULT = '3131';
+const GUEST_CODE_INFO = 'guest-code-v1';
+const GUEST_CODE_RE = /^\d{4,8}$/;
+const GUEST_CODE_MAC_RE = /^[A-Za-z0-9_-]{32}$/;
+const GUEST_CODE_LIMITS = Object.freeze({ windowMs: 10 * 60 * 1000, perUid: 5, total: 30 });
+function cleanGuestCode(v) {
+  const s = String(v == null ? '' : v).replace(/\s+/g, '');
+  return GUEST_CODE_RE.test(s) ? s : '';
+}
+function guestCodeKey(master) {
+  if (!master || String(master).length < 16) throw new LiveClassError(503, 'server_not_ready', 'The live class server is not ready yet. Try again in a minute.');
+  return Buffer.from(hkdfSync('sha256', Buffer.from(String(master)), Buffer.from(HKDF_SALT), Buffer.from(GUEST_CODE_INFO), 32));
+}
+function guestCodeMac(code, master) {
+  return b64url(createHmac('sha256', guestCodeKey(master)).update('code|' + String(code)).digest()).slice(0, 32);
+}
+// The MAC in force: the teacher's own, else the default's.
+function guestCodeMacOf(doc, master) {
+  return doc && GUEST_CODE_MAC_RE.test(String(doc.mac || '')) ? doc.mac : guestCodeMac(GUEST_CODE_DEFAULT, master);
+}
+function guestTicket(day, mac, master) {
+  return b64url(createHmac('sha256', guestCodeKey(master)).update('ticket|' + String(day) + '|' + String(mac)).digest()).slice(0, 32);
+}
+function sameSecret(a, b) {
+  const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''));
+  return x.length === y.length && x.length > 0 && timingSafeEqual(x, y);
+}
+// The one decision: a ticket for today, else the password. Never throws.
+function guestCodeCheck(body, mac, day, master) {
+  const ticket = typeof body.ticket === 'string' ? body.ticket : '';
+  if (ticket && sameSecret(ticket, guestTicket(day, mac, master))) return { ok: true, via: 'ticket' };
+  const code = cleanGuestCode(body.code);
+  if (!code) return { ok: false, reason: body.code == null || body.code === '' ? 'code_required' : 'code_wrong' };
+  return sameSecret(guestCodeMac(code, master), mac) ? { ok: true, via: 'code' } : { ok: false, reason: 'code_wrong' };
+}
+// What the teacher is told: whether their own password is set, never the hash.
+function guestCodePublic(doc) {
+  const own = !!(doc && GUEST_CODE_MAC_RE.test(String(doc.mac || '')) && doc.custom !== false);
+  return { custom: own, at: own ? Number(doc.at) || 0 : 0 };
+}
+
 /* ---------- requests ---------- */
 
 function validateBody(body) {
@@ -1484,6 +1549,27 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
 
   /* ---- 👋 guest sign-in (v1.226.0) ---- */
   const guestsRef = db.collection(STATE_COLLECTION).doc('guests');
+  const guestCodeRef = db.collection(CONFIG_COLLECTION).doc('guestCode');
+  const guestTriesRef = db.collection(STATE_COLLECTION).doc('guestCodeTries');
+  async function readGuestCodeDoc() {
+    const snap = await guestCodeRef.get();
+    return snap.exists ? snap.data() || null : null;
+  }
+  // 🔑 The teacher's approval: a ticket for today or the password. A miss is
+  // counted BEFORE it is answered, and a device or the whole school that has
+  // guessed too often waits even with the right password.
+  async function guestApproval(actor, body, day, t) {
+    const mac = guestCodeMacOf(await readGuestCodeDoc(), master());
+    let tries = null;
+    try { const snap = await guestTriesRef.get(); tries = snap.exists ? snap.data() : null; } catch (error) { report('live_class_guest_tries', error); }
+    const allowed = pinTriesAllowed(tries, actor.uid, t, GUEST_CODE_LIMITS);
+    const check = guestCodeCheck(body, mac, day, master());
+    if (check.ok && allowed.ok) return { ticket: guestTicket(day, mac, master()) };
+    if (!allowed.ok) fail(429, 'code_wait', 'Too many wrong passwords. Wait ten minutes, or sign in with Google.');
+    if (check.reason === 'code_required') fail(403, 'code_required', 'Ask your teacher to type the guest password.');
+    try { await guestTriesRef.set(pinTriesAfterMiss(allowed.window, actor.uid)); } catch (error) { report('live_class_guest_tries', error); }
+    fail(403, 'code_wrong', 'That password is not right. Ask your teacher to type it again.');
+  }
   async function readGuests(day) {
     try { const snap = await guestsRef.get(); return cleanGuestDoc(snap.exists ? snap.data() : null, day); }
     catch (error) { report('live_class_guest_read', error); return cleanGuestDoc(null, day); }
@@ -1553,6 +1639,13 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       return { open: true, now: clock, slot, slotLabel: slotLabel(slot, schedule), level: lesson.level, subject: lesson.subject,
         ...guestListRows(students, slot, schedule, guests.list) };
     }
+    // 🔑 The teacher's password (or today's ticket) before any sign-in.
+    const approval = await guestApproval(actor, body, day, t);
+    const res = await guestSignIn(op, body, actor, t, { students, schedule, guests, slot, lesson, day });
+    return { ...res, ticket: approval.ticket };
+  }
+  async function guestSignIn(op, body, actor, t, ctx) {
+    const { students, schedule, guests, slot, lesson, day } = ctx;
     if (op === 'enter') {
       const id = String(body.id || '');
       if (GUEST_TEMP_RE.test(id)) {
@@ -1598,6 +1691,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       if (state.open) out.gate = joinGate(state.slot, doorNow(), settings.earlyMin, state.letIn);
       if (actor.isTeacher) {
         out.settings = settings;
+        try { out.guestCode = guestCodePublic(await readGuestCodeDoc()); } catch (error) { report('live_class_guest_code_read', error); }
         const cfg = await readConfig(false);
         out.configured = !!cfg;
         if (cfg) { out.url = cfg.url; out.apiKey = maskKey(cfg.apiKey); }
@@ -1667,10 +1761,19 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       if (body.absentAfter !== undefined) change.absentAfter = body.absentAfter;
       if (body.catchUp !== undefined) change.catchUp = body.catchUp === true;
       if (body.guestOn !== undefined) change.guestOn = body.guestOn === true;
+      // 🔑 A new guest password is kept only as its keyed hash.
+      let codeDoc = null;
+      if (body.guestCode !== undefined) {
+        const code = cleanGuestCode(body.guestCode);
+        if (!code) fail(400, 'bad_code', 'A guest password is 4 to 8 numbers.');
+        codeDoc = { v: 1, mac: guestCodeMac(code, master()), at: t, by: actor.uid, custom: code !== GUEST_CODE_DEFAULT };
+        await guestCodeRef.set(codeDoc);
+      }
       const next = cleanSettings({ ...prev, ...change });
       if (Object.keys(change).length) await settingsRef.set({ ...next, at: t, by: actor.uid });
       const state = await readState();
-      return { settings: next, gate: state.open ? joinGate(state.slot, doorNow(), next.earlyMin, state.letIn) : null };
+      if (!codeDoc) { try { codeDoc = await readGuestCodeDoc(); } catch (error) { report('live_class_guest_code_read', error); } }
+      return { settings: next, guestCode: guestCodePublic(codeDoc), gate: state.open ? joinGate(state.slot, doorNow(), next.earlyMin, state.letIn) : null };
     }
 
     if (body.action === 'letin') {
@@ -2071,6 +2174,7 @@ module.exports = {
   TRIAL_BOOKINGS, TRIAL_LINKS, parseTrialLive, trialLiveMac, trialLiveCode, trialLiveRefusal, trialWrongClass,
   liveClassOrigin, studyUid, subjectWords, slotSubjects, studySubject, studyLevel, studyProfileDoc, passCode, parsePass, checkPass, cleanPin, pinFor, cleanPasses, ensurePasses, pinOwner, pinTriesAllowed, pinTriesAfterMiss, passRows,
   GUEST_UID_PREFIX, GUEST_TEMP_PREFIX, GUEST_AFTER_MIN, GUEST_TEMPS_MAX, GUEST_ADDS_PER_UID, guestSlotNow, taughtSlots, guestNextToday, guestLesson, slotLevelSubject, cleanGuestName, nameKey, matchRosterName, cleanGuestDoc, guestListRows, guestProfileDoc, guestUid,
+  GUEST_CODE_DEFAULT, GUEST_CODE_LIMITS, cleanGuestCode, guestCodeMac, guestCodeMacOf, guestTicket, guestCodeCheck, guestCodePublic,
   DEMO_ROOM_PREFIX, DEMO_OPS, DEMO_STUDENTS_MAX, DEMO_TTL_SECONDS, demoRoomFor, demoSeat, demoIdentity, isDemoIdentity,
   cleanName, cleanIdentity, cleanSlot, rosterLists, enrolledStudents, slotChoices, slotLabel, familyState, rosterKey, splitRosterKey, sgMonth, roomFor, nextEpoch, grantsFor, sealSecret, openSecret, roomService
 };

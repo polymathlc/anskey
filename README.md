@@ -5,6 +5,22 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🔑 v1.227.0 — Guest sign-in: your password lets them in, and nothing waits for approval
+
+- **Every guest sign-in asks for the teacher's password**, typed by you on the child's device. It is **3131** until you
+  change it. Tapping a name or adding one shows a 🔑 *Teacher's password* box first; a wrong password signs nobody in.
+- **Remember on this device until tonight** lets the next child on the same iPad sign in without asking again. The
+  device keeps a ticket from the server, never the password, and the ticket stops working at midnight or the moment
+  you change the password.
+- **Change it** in the live class window's options (🔑 *Guest password*). The server keeps only a keyed hash of yours.
+  The default 3131 is written in the app's public code, so change it to one only you know.
+- **Wrong passwords are counted**: after too many in ten minutes, everyone waits ten minutes.
+- **No registration after that.** My Hero used to accept only a Google account and then wait for your approval. A
+  guest now taps their name and plays that character at once (*Play as this character →*). Their own lesson is
+  chosen for them when the name matches. It never takes the child's own claim: their Google account can still
+  claim and keep the same character, and *Not you? Choose another character* lets a guest switch.
+- Needs the `ansKeyLiveClass` and `ansKeyHeroes` deploys (the functions workflow does both on merge).
+
 ## 👋 v1.226.0 — Guest sign-in: a child in class taps their name, no parent login
 
 - **👋 Guest** sits beside Sign in with Google, and the start screen has a big **👋 In class? Sign in as a guest**.

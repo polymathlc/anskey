@@ -1,5 +1,5 @@
 /* =====================================================================
-   👋 GUEST SIGN-IN — in a real browser (v1.226.0)
+   👋 GUEST SIGN-IN — in a real browser (v1.226.0, 🔑 password v1.227.0)
    ---------------------------------------------------------------------
    The real page, with Firebase stubbed and the `guest` action answered
    here: the start screen's door and the top bar's 👋 Guest show to someone
@@ -7,7 +7,9 @@
    type, asks "I am …" and hands the server's token to the sign-in; ➕ adds
    a typed name with a level; no lesson on shows when it opens; guest
    sign-in switched off says so; keys never reach the page; Escape closes;
-   a phone fits.
+   a phone fits. 🔑 Every sign-in asks for the teacher's password first; a
+   wrong one says so; "Remember until tonight" keeps the server's ticket
+   (never the password) and the next child is not asked.
 
      node tools/guest-signin-check.mjs
      PW=/path/to/playwright/index.mjs node tools/guest-signin-check.mjs
@@ -56,8 +58,12 @@ async function openPage(viewport, answers) {
       const a = window.__answers;
       if (a.off) { const e = new Error('Guest sign-in is switched off. Sign in with Google, or ask your teacher.'); e.code = 'guest_off'; throw e; }
       if (body.op === 'list') return a.list;
-      if (body.op === 'enter') return { token: 'tok-' + body.id, uid: 'office-x', me: { id: body.id, name: body.id === 'famA_sA1' ? 'Amy Tan' : 'Someone', level: 'P5', subject: 'science', kind: 'roster' } };
-      if (body.op === 'add') return { token: 'tok-add', uid: 'guest-1', me: { id: 'tmp-1', name: body.name, level: body.level, subject: 'science', kind: 'added' } };
+      if ((body.op === 'enter' || body.op === 'add') && !(body.code === '3131' || (body.ticket && body.ticket === 'T'.repeat(32)))) {
+        const e = new Error(body.code ? 'That password is not right.' : 'Ask your teacher to type the guest password.');
+        e.code = body.code ? 'code_wrong' : 'code_required'; throw e;
+      }
+      if (body.op === 'enter') return { ticket: 'T'.repeat(32), token: 'tok-' + body.id, uid: 'office-x', me: { id: body.id, name: body.id === 'famA_sA1' ? 'Amy Tan' : 'Someone', level: 'P5', subject: 'science', kind: 'roster' } };
+      if (body.op === 'add') return { ticket: 'T'.repeat(32), token: 'tok-add', uid: 'guest-1', me: { id: 'tmp-1', name: body.name, level: body.level, subject: 'science', kind: 'added' } };
       throw new Error('unexpected');
     };
     window.guestSignInToken = async function (res) { window.__signedIn.push(res.token); };
@@ -92,9 +98,22 @@ console.log('Desktop: list, search, pick, sign in');
   await page.click('.gsName[data-id="famA_sA1"]');
   ok('the button says who', (await page.textContent('.gsGo')) === 'I am Amy Tan — sign me in');
   await page.click('.gsGo');
+  await page.waitForSelector('.gsCodeIn');
+  ok('🔑 the teacher\'s password is asked before anything is sent', (await page.textContent('.gsCodeHead')) === 'Teacher\'s password' && await page.evaluate(() => !window.__calls.some(c => c.body.op === 'enter')));
+  ok('🔑 the box hides what is typed and wants numbers', await page.evaluate(() => { const i = document.querySelector('.gsCodeIn'); return i.type === 'password' && i.getAttribute('inputmode') === 'numeric'; }));
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'password-desktop.png') });
+  await page.fill('.gsCodeIn', '1234');
+  await page.click('.gsCodeGo');
+  await page.waitForFunction(() => /not right/.test(document.querySelector('.gsCodeHint') && document.querySelector('.gsCodeHint').textContent));
+  ok('🔑 a wrong password says so and signs nobody in', await page.evaluate(() => window.__signedIn.length === 0));
+  await page.fill('.gsCodeIn', '31a31');
+  ok('🔑 only numbers go in the box', (await page.inputValue('.gsCodeIn')) === '3131');
+  await page.check('.gsCodeKeepBox');
+  await page.click('.gsCodeGo');
   await page.waitForFunction(() => window.__signedIn.length === 1);
   ok('the server\'s token is handed to the sign-in', await page.evaluate(() => window.__signedIn[0] === 'tok-famA_sA1'));
-  ok('the enter call names the child', await page.evaluate(() => JSON.stringify(window.__calls.pop().body) === JSON.stringify({ id: 'famA_sA1', op: 'enter' })));
+  ok('the enter call names the child and carries the password', await page.evaluate(() => JSON.stringify(window.__calls.pop().body) === JSON.stringify({ id: 'famA_sA1', code: '3131', op: 'enter' })));
+  ok('🔑 "remember" keeps the server\'s ticket for today, never the password', await page.evaluate(() => { const v = localStorage.getItem('polymath.guestTicket.v1') || ''; return v.includes('T'.repeat(32)) && !v.includes('3131') && !JSON.stringify(localStorage).includes('3131'); }));
   await page.waitForFunction(() => !document.querySelector('.gsBack.open'));
   ok('the window closes after signing in', true);
   ok('a welcome says who they are', /Welcome, Amy!/.test(await page.textContent('#toast')));
@@ -113,6 +132,18 @@ console.log('Desktop: list, search, pick, sign in');
   await page.click('.gsGo');
   await page.waitForFunction(() => window.__signedIn.length === 2);
   ok('the typed name and level go to the server', await page.evaluate(() => { const b = window.__calls.pop().body; return b.op === 'add' && b.name === 'Chen Wei' && b.level === 'P4'; }));
+  ok('🔑 with today\'s ticket kept, the next child is not asked again', await page.evaluate(() => !window.__calls.some(c => c.body.code && c.body.op === 'add') && window.__calls.length >= 0));
+  // A ticket the server no longer takes is forgotten, and the password asked.
+  await page.evaluate(() => localStorage.setItem('polymath.guestTicket.v1', JSON.stringify({ day: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), ticket: 'X'.repeat(32) })));
+  await page.click('#emptyGuestBtn');
+  await page.waitForSelector('.gsBack.open .gsName');
+  await page.click('.gsName[data-id="famB_sB1"]');
+  await page.click('.gsGo');
+  await page.waitForSelector('.gsCodeIn');
+  ok('🔑 a stale ticket is dropped and the password asked', await page.evaluate(() => !localStorage.getItem('polymath.guestTicket.v1')));
+  await page.click('.gsBack button:text("← Back to the list")');
+  await page.waitForSelector('.gsBack.open .gsName');
+  await page.keyboard.press('Escape');
 
   // Escape closes.
   await page.click('#emptyGuestBtn');

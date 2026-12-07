@@ -1083,3 +1083,9 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
   .vcPv { left: 8px; top: 8px; bottom: 8px; width: min(300px, calc(100% - 16px)); }
 }
 @media print { .vcPv { display: none; } }
+
+/* 🔑 v1.227.0: the guest password, in the teacher's options */
+.vcGuestCode { flex-wrap: wrap; cursor: default; justify-content: space-between; }
+.vcGuestCodeNote { flex: 1 1 220px; }
+.vcGuestCodeLine { display: inline-flex; gap: 8px; align-items: center; }
+.vcGuestCodeIn { width: 9.5em; padding: 8px 10px; font-size: 16px; letter-spacing: 0.2em; border: 1.5px solid var(--line, #ececea); border-radius: 10px; background: var(--bg, #fff); color: inherit; }
