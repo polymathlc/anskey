@@ -18,6 +18,27 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🔑 Guest password and no registration for guests (v1.227.0)
+
+- **Server** (`functions/live-class.js`): `enter` / `add` (never `list`) need `guestApproval` → `guestCodeCheck(body, mac,
+  day, master)`: a `ticket` for today (`guestTicket` = HMAC over the SG day + the password's MAC) or `code`
+  (`cleanGuestCode`, 4–8 digits) against `guestCodeMacOf(ansKeyLiveClassConfig/guestCode)` — the teacher's own MAC, else
+  `GUEST_CODE_DEFAULT` '3131' (public code: the teacher is told to change it). Keyed by HKDF(`GUEST_CODE_INFO`) from the
+  server secret; the plain password is never stored. Misses counted in `ansKeyLiveClassState/guestCodeTries`
+  (`GUEST_CODE_LIMITS`); `code_required` / `code_wrong` / `code_wait`. Success returns `ticket`. `settings` takes
+  `guestCode` (teacher); `settings` and teacher `status` return `guestCode: guestCodePublic` (`{custom, at}`, never the hash).
+- **My Hero** (`hero-service.js` `isGuestToken`, `hero-repository.js` `guestOwns` / `guestView`): a custom token with
+  `guest`+`officePass` (`office-…`) or `guestPass` (`guest-<yyyymmdd>-<hex>`) is an actor with `guest: true`. A guest
+  `claim` is approved at once as `accounts/{uid} = {studentId, status:'approved', guest:true}` and NEVER writes
+  `profile.claim` (the child's Google account can still claim it); `me` / `configure` accept `guestOwns`; `cancelClaim`
+  drops the guest's account doc; `catalog` says `guest: true` and `student-heroes.js` lets every name be picked
+  (`guestSlotGuess` preselects the lesson). Ordinary pupils still wait for approval.
+- **Client**: `guest-signin.js` `paintCode` (password box, digits only, "Remember until tonight") before any sign-in call
+  when no ticket is kept; a refused ticket is forgotten. The glue keeps only the ticket (`polymath.guestTicket.v1` =
+  `{day, ticket}`). `live-class.js` options: 🔑 Guest password (Change behind a confirm). Never put the password in the
+  page or the window.
+- Run `npm --prefix functions test`, `node --test tools/guest-signin-tests.mjs` and `node tools/guest-signin-check.mjs`.
+
 ## 👋 Guest sign-in for a lesson (v1.226.0)
 
 - **Server** (`functions/live-class.js`, action `guest`, NOT a teacher action): ops `list` / `enter` / `add`. The

@@ -1149,3 +1149,24 @@ test('a long lesson of points awards only ever writes values Firestore accepts, 
   assert.equal(db.data.get('students/h8').marks>50,true);
  }
 });
+
+test('👋 a guest plays a roster character at once without taking the child\'s own claim',async()=>{
+  const {call,db}=setup();const guest={uid:'office-famA-sA1',email:'',teacherId:'teacher',isTeacher:false,guest:true};
+  const cat=await call(guest,{type:'catalog'});assert.equal(cat.guest,true);
+  const mine=await call(guest,{type:'claim',studentId:'alex',lessonSlot:'Saturday'});
+  assert.equal(mine.status,'approved');assert.equal(mine.guest,true);assert.equal(mine.hero.name,'Alex');
+  assert.equal(db.data.get(profilePath('alex')).claim,null,'never a claim of its own');
+  assert.equal((await call(guest,{type:'me'})).status,'approved');
+  // The child's own Google account can still claim the same character.
+  await claim(call,'one','alex');assert.equal(db.data.get(profilePath('alex')).claim.uid,'one');
+  assert.equal((await call(guest,{type:'me'})).status,'approved','the guest keeps playing it');
+  const set=await call(guest,{type:'configure',command:'appearance',gender:'female',id:'appear-12345678'});assert.equal(set.status,'approved');
+  // A guest may change their pick, and cannot configure a character not theirs.
+  await call(guest,{type:'claim',studentId:'sam',lessonSlot:'Saturday'});assert.equal((await call(guest,{type:'me'})).hero.name,'Sam');
+  await assert.rejects(call(guest,{type:'claim',studentId:'sam',lessonSlot:'Sunday'}),/not in this lesson/);
+  await assert.rejects(call({...guest,uid:'guest-20270113-abcdefabcdef'},{type:'configure',command:'appearance',gender:'male',id:'appear-87654321'}),/approve|not_owned|belongs|roster name/i);
+  await assert.rejects(call(guest,{type:'approve',studentId:'sam'}),/teacher/i);
+  assert.equal((await call(guest,{type:'cancelClaim'})).status,'unclaimed');assert.equal((await call(guest,{type:'me'})).status,'unclaimed');
+  // A normal pupil is unchanged: still waits for the teacher.
+  await call(pupil('two'),{type:'claim',studentId:'sam',lessonSlot:'Saturday'});assert.equal((await call(pupil('two'),{type:'me'})).status,'pending');
+});

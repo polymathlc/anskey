@@ -76,3 +76,14 @@ test('a token that fails still refuses even though the checks run in parallel',a
 test('the browser may reuse its permission check instead of asking before every award',async()=>{
   const h=harness(),res=await h.request(undefined,{method:'OPTIONS'});assert.equal(res.statusCode,204);assert.equal(res.headers['Access-Control-Max-Age'],'7200');
 });
+
+test('👋 a guest token minted after the teacher\'s password opens My Hero; a forged or other custom token does not',async()=>{
+  const office={uid:'office-famA-sA1',officePass:true,officeId:'famA_sA1',guest:true,firebase:{sign_in_provider:'custom'}};
+  const h=harness({auth:{async verifyIdToken(){return office;}}});assert.equal((await h.request()).statusCode,200);
+  assert.deepEqual(h.calls.find(x=>x[0]==='execute')[1],{uid:'office-famA-sA1',email:'',teacherId:'teacher',isTeacher:false,guest:true,guestName:''});
+  const walkIn={uid:'guest-20270113-abcdefabcdef',guestPass:true,guestName:'Bella Koh',firebase:{sign_in_provider:'custom'}};
+  const w=harness({auth:{async verifyIdToken(){return walkIn;}}});assert.equal((await w.request()).statusCode,200);assert.equal(w.calls.find(x=>x[0]==='execute')[1].guestName,'Bella Koh');
+  for(const user of [{...office,firebase:{sign_in_provider:'google.com'}},{...office,uid:'teacher'},{...office,guest:false},{uid:'office-famA-sA1',officePass:true,firebase:{sign_in_provider:'custom'}},{...walkIn,uid:'guest-x'},{...walkIn,firebase:{sign_in_provider:'anonymous'}}]){
+    const x=harness({auth:{async verifyIdToken(){return user;}}});assert.equal((await x.request()).statusCode,403,JSON.stringify(user));assert.ok(!x.calls.some(c=>c[0]==='execute'));
+  }
+});

@@ -4071,7 +4071,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.225.0">
+<link rel="stylesheet" href="live-class.css?v=1.227.0">
 <link rel="stylesheet" href="question-bank.css">
 <link rel="stylesheet" href="living-apps.css">
 <link rel="stylesheet" href="living-library.css">
@@ -4085,7 +4085,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <!-- 🔳 Read QR: drag over a QR code, open it in a window here (qr-reader.js). -->
 <link rel="stylesheet" href="qr-reader.css">
 <!-- 👋 Guest sign-in for a lesson: a child picks their name from /office's class list (guest-signin.js). -->
-<link rel="stylesheet" href="guest-signin.css?v=1.226.0">
+<link rel="stylesheet" href="guest-signin.css?v=1.227.0">
 <link rel="stylesheet" href="hero-skill-tree.css">
 <link rel="stylesheet" href="battle-adventure.css">
 <link rel="stylesheet" href="quest-panel.css">
@@ -38049,10 +38049,30 @@ function guestSignInOpen() {
   if (!guestSignInAvailable()) { toast('Sign out first, then the next student can sign in as a guest.'); return; }
   guestSignIn.open();
 }
+/* 🔑 v1.227.0: "Remember on this device until tonight" keeps the SERVER's day
+   ticket, never the teacher's password. It is filed under the Singapore day it
+   was given on, so tomorrow it is simply not offered; the server refuses an
+   old one anyway (a new day or a changed password), and the window forgets it. */
+var GUEST_TICKET_KEY = 'polymath.guestTicket.v1';
+function guestTicketDay() { return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10); }
+function guestTicketRead() {
+  try {
+    var v = JSON.parse(localStorage.getItem(GUEST_TICKET_KEY) || 'null');
+    return v && v.day === guestTicketDay() && /^[A-Za-z0-9_-]{32}$/.test(String(v.ticket || '')) ? v.ticket : '';
+  } catch (e) { return ''; }
+}
+function guestTicketWrite(ticket) {
+  try {
+    if (ticket && /^[A-Za-z0-9_-]{32}$/.test(String(ticket))) localStorage.setItem(GUEST_TICKET_KEY, JSON.stringify({ day: guestTicketDay(), ticket: ticket }));
+    else localStorage.removeItem(GUEST_TICKET_KEY);
+  } catch (e) { /* storage blocked: the password is asked each time */ }
+}
 function guestSignInInit() {
   if (!window.GuestSignIn) return;
   guestSignIn = GuestSignIn.create({
     call: function (op, body) { return liveClassCall('guest', Object.assign({}, body || {}, { op: op })); },
+    ticket: guestTicketRead,
+    remember: guestTicketWrite,
     signIn: guestSignInToken,
     google: signIn,
     toast: function (text, ms) { toast(text, ms); }
@@ -47057,12 +47077,12 @@ loadAiNotePrefs();
 <script src="quick-battle.js?v=1.191.0"></script>
 <script src="compact-wheel.js?v=1.190.0"></script>
 <script src="quest-stage.js?v=1.193.0"></script>
-<script src="student-heroes.js?v=1.213.0"></script>
+<script src="student-heroes.js?v=1.227.0"></script>
 <script src="live-cams.js"></script>
 <script>liveCamsInit();</script>
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
-<script src="live-class.js?v=1.225.0"></script>
+<script src="live-class.js?v=1.227.0"></script>
 <script>liveClassInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
 <script src="question-apps.js"></script>
@@ -47094,7 +47114,7 @@ loadAiNotePrefs();
 <script>recNudgeInit();</script>
 <script src="qr-reader.js"></script>
 <script>qrReadInit();</script>
-<script src="guest-signin.js?v=1.226.0"></script>
+<script src="guest-signin.js?v=1.227.0"></script>
 <script>guestSignInInit();</script>
 <!-- 📲 The Polymath install kit: registers sw.js (top window only) and drives the header's Install app button. -->
 <script defer src="pwa-install.js?v=2.0.0" data-app-name="Polymath Answer Keys" data-app-key="anskey" data-app-icon="assets/app-icons/icon-192.png" data-accent="#E65100" data-sw="sw.js" data-floating="auto"></script>

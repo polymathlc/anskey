@@ -31,8 +31,18 @@
    Everything is written with textContent. Keys pressed in the window stop at
    `.gsBack`; Escape closes it.
 
+   🔑 v1.227.0 — THE TEACHER'S PASSWORD. Signing in (a name tapped or typed,
+   never the list itself) needs the guest password, typed by the teacher on
+   the child's device: that typing is the teacher's approval, so nothing
+   afterwards (My Hero included) asks for one. The SERVER checks it, against a
+   keyed hash; this file never knows what it is. "Remember on this device
+   until tonight" keeps the server's day TICKET (env.ticket / env.remember),
+   never the password, and a ticket the server no longer takes is forgotten.
+
    create(env):
      env.call(op, body)  → Promise of the `guest` action's answer
+     env.ticket()        → today's remembered ticket, or ''
+     env.remember(t)     → keep a ticket for today ('' forgets it)
      env.signIn(res)     → Promise; signs in with res.token (glue)
      env.google()        → the ordinary Google sign-in
      env.toast(text)
@@ -87,6 +97,7 @@
     if (code === 'no_lesson') return 'closed';
     if (code === 'guest_off') return 'off';
     if (code === 'guest_gone' || code === 'wrong_list' || code === 'not_on_roster') return 'reload';
+    if (code === 'code_required' || code === 'code_wrong') return 'code';
     return 'say';
   }
   function welcomeText(me) {
@@ -94,6 +105,8 @@
     var first = oneLine(me.name, NAME_MAX).split(' ')[0];
     return 'Welcome, ' + first + '! You are signed in as ' + whoLine(me) + '. Pick a worksheet from 📚.';
   }
+  // What is typed as the password: digits only, at most 8.
+  function cleanCode(v) { return String(v == null ? '' : v).replace(/\D+/g, '').slice(0, 8); }
   function countdown(ms) {
     var m = Math.ceil(Math.max(0, ms) / 60000);
     if (m <= 1) return 'in a minute';
@@ -104,7 +117,7 @@
 
   var pure = {
     LEVELS: LEVELS, NAME_MAX: NAME_MAX, oneLine: oneLine, fold: fold, filterNames: filterNames, typedName: typedName,
-    startLevel: startLevel, subjectWord: subjectWord, whoLine: whoLine, errorPlan: errorPlan, welcomeText: welcomeText, countdown: countdown
+    startLevel: startLevel, subjectWord: subjectWord, whoLine: whoLine, errorPlan: errorPlan, welcomeText: welcomeText, countdown: countdown, cleanCode: cleanCode
   };
 
   /* ---------------- the window ---------------- */
@@ -125,7 +138,7 @@
 
   function create(env) {
     env = env || {};
-    var S = { back: null, body: null, res: null, query: '', pick: null, adding: false, typed: '', level: '', seq: 0, busy: false, timer: 0 };
+    var S = { back: null, body: null, res: null, query: '', pick: null, adding: false, typed: '', level: '', seq: 0, busy: false, timer: 0, remember: false };
 
     function build() {
       if (S.back) return;
@@ -370,8 +383,10 @@
       setTimeout(function () { input.focus(); }, 0);
     }
 
-    function finish(seq, res, label) {
+    function finish(seq, res, label, usedCode) {
       if (seq !== S.seq) return;
+      // 🔑 A password the teacher asked to remember: keep the server's ticket for today.
+      if (res && res.ticket && env.remember && (S.remember || !usedCode)) env.remember(res.ticket);
       paintBusy('Signing in as ' + label + '…');
       return Promise.resolve(env.signIn(res)).then(function () {
         if (seq !== S.seq) return;
@@ -379,32 +394,89 @@
         if (env.toast) env.toast(welcomeText(res && res.me), 6000);
       });
     }
-    function failed(seq, e, again) {
+    function failed(seq, e, again, label, usedCode) {
       if (seq !== S.seq) return;
       S.busy = false;
       var plan = errorPlan(e);
       if (plan === 'closed') return load();
       if (plan === 'off') return paintOff(e);
       if (plan === 'reload') { S.pick = null; if (env.toast) env.toast((e && e.message) || 'Choose again.', 5000); return load(); }
-      paintSay((e && e.message) || 'You could not be signed in.', again);
+      if (plan === 'code') {
+        // A ticket the server no longer takes (a new day, a new password) is forgotten.
+        if (!usedCode && env.remember) env.remember('');
+        return paintCode(label, again, usedCode && e.code === 'code_wrong');
+      }
+      paintSay((e && e.message) || 'You could not be signed in.', function () { again(''); });
     }
-    function enter(pick) {
+    // The approval sent with a sign-in: the password just typed, else today's ticket.
+    function approval(code) {
+      if (code) return { code: code };
+      var ticket = env.ticket ? env.ticket() : '';
+      return ticket ? { ticket: ticket } : {};
+    }
+    function attempt(op, payload, label, code, busyText) {
       if (S.busy) return;
+      var again = function (c) { attempt(op, payload, label, c, busyText); };
+      // No password and no ticket: ask for the password straight away.
+      if (!code && !(env.ticket && env.ticket())) { ++S.seq; return paintCode(label, again, false); }
       S.busy = true;
       var seq = ++S.seq;
-      paintBusy('Checking ' + pick.label + '…');
-      Promise.resolve().then(function () { return env.call('enter', { id: pick.id }); })
-        .then(function (res) { return finish(seq, res, pick.label); })
-        .then(function () { S.busy = false; }, function (e) { failed(seq, e, function () { enter(pick); }); });
+      paintBusy(busyText);
+      var body = {};
+      Object.keys(payload).forEach(function (k) { body[k] = payload[k]; });
+      var ap = approval(code);
+      Object.keys(ap).forEach(function (k) { body[k] = ap[k]; });
+      Promise.resolve().then(function () { return env.call(op, body); })
+        .then(function (res) { return finish(seq, res, op === 'add' ? ((res && res.me && res.me.name) || label) : label, !!code); })
+        .then(function () { S.busy = false; }, function (e) { failed(seq, e, again, label, !!code); });
     }
-    function add(name, level) {
-      if (S.busy) return;
-      S.busy = true;
-      var seq = ++S.seq;
-      paintBusy('Adding ' + name + '…');
-      Promise.resolve().then(function () { return env.call('add', { name: name, level: level }); })
-        .then(function (res) { return finish(seq, res, (res && res.me && res.me.name) || name); })
-        .then(function () { S.busy = false; }, function (e) { failed(seq, e, function () { add(name, level); }); });
+    function enter(pick, code) { attempt('enter', { id: pick.id }, pick.label, code || '', 'Checking ' + pick.label + '…'); }
+    function add(name, level, code) { attempt('add', { name: name, level: level }, name, code || '', 'Adding ' + name + '…'); }
+
+    // 🔑 The teacher types the guest password on the child's device.
+    function paintCode(label, again, wrong) {
+      clear();
+      var box = el('div', 'gsCode');
+      box.appendChild(el('div', 'gsCodeIcon', '🔑'));
+      box.appendChild(el('h3', 'gsCodeHead', 'Teacher\'s password'));
+      box.appendChild(el('p', 'gsCodeLead', 'Ask your teacher to type the guest password to sign in ' + oneLine(label, NAME_MAX) + '.'));
+      var input = el('input', 'gsCodeIn');
+      input.type = 'password';
+      input.setAttribute('inputmode', 'numeric');
+      input.setAttribute('autocomplete', 'off');
+      input.setAttribute('maxlength', '8');
+      input.setAttribute('aria-label', 'Guest password');
+      input.placeholder = '••••';
+      box.appendChild(input);
+      var hint = el('p', 'gsHint gsCodeHint', wrong ? 'That password is not right. Try again.' : '');
+      hint.setAttribute('role', 'status');
+      box.appendChild(hint);
+      var lab = el('label', 'gsCodeKeep');
+      var keep = el('input');
+      keep.type = 'checkbox';
+      keep.className = 'gsCodeKeepBox';
+      keep.checked = !!S.remember;
+      keep.addEventListener('change', function () { S.remember = keep.checked; });
+      lab.appendChild(keep);
+      lab.appendChild(el('span', '', 'Remember on this device until tonight'));
+      box.appendChild(lab);
+      var row = el('div', 'gsRow');
+      row.appendChild(btn('', '← Back to the list', null, function () { S.adding = false; load(); }));
+      var go = btn('btnPrimary gsGo gsCodeGo', 'Sign in', null, function () {
+        var code = cleanCode(input.value);
+        if (code.length < 4) { hint.textContent = 'The password is at least 4 numbers.'; input.focus(); return; }
+        again(code);
+      });
+      row.appendChild(go);
+      box.appendChild(row);
+      input.addEventListener('input', function () {
+        var c = cleanCode(input.value);
+        if (c !== input.value) input.value = c;
+        hint.textContent = '';
+      });
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') go.click(); });
+      S.body.appendChild(box);
+      setTimeout(function () { input.focus(); }, 0);
     }
 
     return { open: open, close: close, isOpen: isOpen, state: function () { return S; } };

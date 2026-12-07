@@ -71,11 +71,27 @@ test('the glue: session-only sign-in, the throwaway account removed, the door an
   assert.match(glue, /liveClassCall\('guest'/);
   assert.match(glue, /guestPass === true/);
   assert.match(html, /id="emptyGuest"/);
-  assert.match(html, /<script src="guest-signin\.js\?v=1\.226\.0"><\/script>\s*<script>guestSignInInit\(\);<\/script>/);
+  assert.match(html, /<script src="guest-signin\.js\?v=1\.227\.0"><\/script>\s*<script>guestSignInInit\(\);<\/script>/);
   assert.match(html, /guestSignInRoleChanged\(user\)/);
   assert.match(html, /Sign out \(next student\)/);
-  assert.match(html, /var APP_VERSION = 'v1\.226\.0'/);
+  assert.match(html, /var APP_VERSION = 'v1\.2(2[6-9]|[3-9]\d)\.\d+'/);
   // Never offered on a share link, nor to someone already signed in.
   assert.match(glue, /if \(sharedLink \|\| SHARE_OPEN_ID \|\| shareOpenInProgress\) return false;/);
   assert.match(glue, /return !currentUser \|\| !!currentUser\.isAnonymous;/);
+});
+
+test('🔑 the password step: refusals go to it, digits only, and the glue keeps a ticket — never the password', () => {
+  assert.equal(P.errorPlan({ code: 'code_required' }), 'code');
+  assert.equal(P.errorPlan({ code: 'code_wrong' }), 'code');
+  assert.equal(P.errorPlan({ code: 'code_wait' }), 'say');
+  assert.equal(P.cleanCode(' 31-31 '), '3131');
+  assert.equal(P.cleanCode('123456789'), '12345678');
+  assert.equal(P.cleanCode(null), '');
+  assert.ok(!/3131/.test(src), 'the window never knows the password');
+  assert.ok(!/localStorage/.test(src), 'the window stores nothing itself');
+  const glue = html.slice(html.indexOf('👋 Guest sign-in — glue'), html.indexOf('End guest sign-in glue'));
+  assert.match(glue, /ticket: guestTicketRead/);
+  assert.match(glue, /remember: guestTicketWrite/);
+  assert.ok(!/3131/.test(glue), 'no password in the page');
+  assert.match(glue, /JSON\.stringify\(\{ day: guestTicketDay\(\), ticket: ticket \}\)/);
 });

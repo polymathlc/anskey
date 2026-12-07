@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.225.0';
+  var VERSION = '1.227.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -2583,8 +2583,38 @@
         }, function (e) { guestBox.checked = !want; say((e && e.message) || 'That setting could not be saved.'); });
       });
       guestLab.appendChild(guestBox);
-      guestLab.appendChild(el('span', null, '👋 Guest sign-in: during a lesson, children can tap their name on Ans Key\'s start screen (no parent login) or add a name for the day'));
+      guestLab.appendChild(el('span', null, '👋 Guest sign-in: during a lesson, children can tap their name on Ans Key\'s start screen (no parent login) or add a name for the day. You type the guest password on their device to let them in.'));
       opts.appendChild(guestLab);
+      // 🔑 v1.227.0: the guest password. The server keeps only a keyed hash of
+      // it; the window never reads it back, only whether one of the teacher's
+      // own is set (the default 3131 is in the app's public code).
+      var codeRow = el('div', 'vcOpt vcGuestCode');
+      var own = !!(st.guestCode && st.guestCode.custom);
+      var codeNote = el('span', 'vcGuestCodeNote', own ? '🔑 Guest password: your own (set ' + new Date(st.guestCode.at || Date.now()).toLocaleDateString() + ')' : '🔑 Guest password: 3131 (the default — change it to one only you know)');
+      var codeIn = el('input', 'vcGuestCodeIn');
+      codeIn.type = 'password'; codeIn.setAttribute('inputmode', 'numeric'); codeIn.setAttribute('autocomplete', 'new-password');
+      codeIn.setAttribute('maxlength', '8'); codeIn.setAttribute('aria-label', 'New guest password'); codeIn.placeholder = 'New password';
+      var codeBtn = el('button', 'vcBtn vcGuestCodeSave', 'Change');
+      codeBtn.type = 'button';
+      codeIn.addEventListener('input', function () { var c = codeIn.value.replace(/\D+/g, '').slice(0, 8); if (c !== codeIn.value) codeIn.value = c; });
+      codeIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') codeBtn.click(); });
+      codeBtn.addEventListener('click', function () {
+        var code = codeIn.value.replace(/\D+/g, '');
+        if (code.length < 4 || code.length > 8) { say('A guest password is 4 to 8 numbers.'); codeIn.focus(); return; }
+        if (!window.confirm('Change the guest password to the one you typed? Devices told to remember the old one will ask again.')) return;
+        codeBtn.disabled = true;
+        call('settings', { guestCode: code }).then(function (r) {
+          codeIn.value = '';
+          S.status = Object.assign({}, S.status || {}, { guestCode: r.guestCode });
+          codeNote.textContent = r.guestCode && r.guestCode.custom ? '🔑 Guest password: your own (set just now)' : '🔑 Guest password: 3131 (the default)';
+          say('Guest password changed.');
+        }, function (e) { say((e && e.message) || 'The password could not be changed.'); }).then(function () { codeBtn.disabled = false; });
+      });
+      codeRow.appendChild(codeNote);
+      var codeLine = el('span', 'vcGuestCodeLine');
+      codeLine.appendChild(codeIn); codeLine.appendChild(codeBtn);
+      codeRow.appendChild(codeLine);
+      opts.appendChild(codeRow);
       paintAttSettings(opts, st);
       card.appendChild(opts);
       S.body.appendChild(card);

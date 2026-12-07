@@ -5,6 +5,15 @@ class HeroError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
 }
 const TYPES = new Set(['me', 'catalog', 'claim', 'cancelClaim', 'claims', 'approve', 'reject', 'unlink', 'configure', 'battle', 'wheelAward', 'assist', 'mission', 'lessonGuests', 'endEncounter', 'items']);
+// 👋 A guest token: minted by ansKeyLiveClass only after the teacher's guest
+// password, for a /office child (`office-<family>-<child>`, guest: true) or a
+// name added for the day (`guest-<yyyymmdd>-<hex>`, guestPass: true).
+function isGuestToken(user) {
+  if (!user || user.firebase?.sign_in_provider !== 'custom') return false;
+  const uid = String(user.uid || '');
+  if (user.guest === true && user.officePass === true && /^office-[A-Za-z0-9-]{1,121}$/.test(uid)) return true;
+  return user.guestPass === true && /^guest-\d{8}-[a-f0-9]{12}$/.test(uid);
+}
 function validateHeroRequest(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || !TYPES.has(body.type)) throw new HeroError(400, 'invalid_request', 'Choose a valid hero action.');
   return body;
@@ -39,11 +48,18 @@ function createHeroService({ auth, appCheck, repository, report = () => {} }) {
     ]);
     if (userResult.status !== 'fulfilled') throw new HeroError(401, 'sign_in_required', 'Sign in again to open My Hero.');
     const user = userResult.value;
-    if (!user?.uid || user.email_verified !== true || user.firebase?.sign_in_provider !== 'google.com') throw new HeroError(403, 'verified_account_required', 'Use your verified Google account to claim a hero.');
+    // 👋 v1.227.0: a guest signed in for a lesson (Ans Key's 👋 Guest, after
+    // the teacher typed the guest password) is let in too. The server minted
+    // that token itself, with these claims, only after the password, so the
+    // password IS the teacher's approval: no claim request waits on them.
+    const guest = isGuestToken(user);
+    if (!user?.uid || (!guest && (user.email_verified !== true || user.firebase?.sign_in_provider !== 'google.com'))) throw new HeroError(403, 'verified_account_required', 'Use your verified Google account to claim a hero.');
     if (appResult.status !== 'fulfilled' || appResult.value?.appId !== APP_ID) throw new HeroError(403, 'app_check_required', 'Refresh Ans Key to verify access to My Hero.');
     if (teacherResult.status !== 'fulfilled') throw teacherResult.reason;
     const teacher = teacherResult.value;
     if (!teacher?.uid || !teacher.emailVerified) throw new HeroError(503, 'teacher_unavailable', 'The teacher account is unavailable. Try again later.');
+    if (guest) return { uid: user.uid, email: '', teacherId: teacher.uid, isTeacher: false, guest: true,
+      guestName: String(user.guestName || '').slice(0, 100) };
     return { uid: user.uid, email: String(user.email || '').slice(0,254), teacherId: teacher.uid,
       isTeacher: user.uid === teacher.uid && String(user.email).toLowerCase() === TEACHER_EMAIL };
   }
@@ -74,4 +90,4 @@ function createHeroService({ auth, appCheck, repository, report = () => {} }) {
   }
   return { handler };
 }
-module.exports = { HeroError, validateHeroRequest, createHeroService };
+module.exports = { HeroError, validateHeroRequest, createHeroService, isGuestToken };
