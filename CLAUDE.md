@@ -18,6 +18,31 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 👋 Guest sign-in for a lesson (v1.226.0)
+
+- **Server** (`functions/live-class.js`, action `guest`, NOT a teacher action): ops `list` / `enter` / `add`. The
+  lesson is `guestLesson` = the open class's slot while its door is open, else `guestSlotNow` (Singapore clock,
+  `earlyMin` before start → `GUEST_AFTER_MIN` after end, the LATER lesson where two meet, only `taughtSlots`).
+  Outside a lesson `list` returns no names (`guestNextToday` says when). Names only (`guestListRows` from
+  `rosterLists`). `settings.guestOn` (default true, `cleanSettings`) switches it off.
+- `enter` a roster id → `studyProfileDoc` onto `studentProfiles/office-<family>-<child>` (`studyUid`, Study Buddy's
+  account) + `guestMarkHere` (a `here` mark `by:'guest'` in `officeSettings/attend-<day>.marks`, never over a hand
+  mark) + `createCustomToken(uid, {officePass, officeId, guest:true})`. `add` a typed name: `matchRosterName`
+  (exactly one enrolled child = that child; two = `name_ambiguous`, never guessed), else a temp in
+  `ansKeyLiveClassState/guests` (`cleanGuestDoc`, reset each day, `GUEST_TEMPS_MAX`, `GUEST_ADDS_PER_UID` per
+  device) with `guest-<yyyymmdd>-<hex>` uid, `guestProfileDoc` (lesson's level/subject, `guest:true`), the walk-in
+  under `attend.guests[slot]`, claims `{guestPass, guestName, guestDay}`.
+- `identify` reads `officeId` / `guestName` off the token; `roster` returns `suggest` / `suggestTrial`, which
+  `live-class.js` `loadRoster` preselects.
+- **Ans Key**: `guest-signin.js` / `.css` (`window.GuestSignIn`: `pure`, `create(env)`), textContent only, keys stop
+  at `.gsBack`, capture Escape. Glue between `👋 Guest sign-in — glue` and `End guest sign-in glue`
+  (`guestSignInAvailable` / `Here` / `Sync` / `RoleChanged` / `Token` / `Out` / `Open` / `Init`), `#emptyGuest` on
+  the start screen, 👋 Guest in the signed-out `renderAuthArea`. **`guestSignInToken` deletes the throwaway
+  anonymous account, sets SESSION persistence, THEN `signInWithCustomToken`** — a shared iPad must never reopen on
+  the last child; `guestSignOut` puts LOCAL back. Never offered on a share link or to a signed-in account.
+- Run `node --test tools/guest-signin-tests.mjs tools/live-class-tests.mjs`, `npm --prefix functions test` and
+  `node tools/guest-signin-check.mjs`. Needs the `ansKeyLiveClass` deploy.
+
 ## 🖥 Live class: the teacher big on a student's screen (v1.225.0)
 
 - `studentWinBox(vw, vh)` (`STUDENT_WIN`) is a student's first window (two thirds of the screen, up to 980 × 740).

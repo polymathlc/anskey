@@ -1,0 +1,89 @@
+/* 👋 Guest sign-in for a lesson (v1.226.0) — see guest-signin.js */
+.gsBack {
+  position: fixed; inset: 0; z-index: 4300; display: none;
+  align-items: center; justify-content: center; padding: 20px;
+  background: rgba(26, 26, 26, 0.38);
+}
+.gsBack.open { display: flex; }
+.gsCard {
+  width: min(560px, 100%); max-height: min(86vh, 760px);
+  display: flex; flex-direction: column;
+  background: #fff; color: var(--ink, #1A1A1A);
+  border-radius: 18px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+.gsHead {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 18px 22px 12px; border-bottom: 1px solid var(--line, #ECECEA);
+}
+.gsHead h2 { margin: 0; font-size: 1.15rem; }
+.gsClose { min-width: 36px; }
+.gsBody {
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 14px;
+  padding: 18px 22px 22px; overflow: auto;
+}
+.gsCenter { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 18px 6px; }
+.gsCenter h3 { margin: 0; font-size: 1.05rem; }
+.gsBig { font-size: 2.4rem; line-height: 1; }
+.gsMsg { margin: 0; font-size: 1rem; line-height: 1.5; }
+.gsMuted { margin: 0; color: #66625c; font-size: 0.92rem; line-height: 1.5; }
+.gsCount { margin: 0; font-weight: 600; }
+.gsRow { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.gsSpin {
+  width: 28px; height: 28px; border-radius: 50%;
+  border: 3px solid var(--accent, #FFE0B2); border-top-color: #e08a1e;
+  animation: gsSpin 0.9s linear infinite;
+}
+@keyframes gsSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .gsSpin { animation: none; } }
+.gsLesson { display: flex; flex-direction: column; gap: 6px; }
+.gsLessonLabel {
+  align-self: flex-start; padding: 6px 12px; border-radius: 999px;
+  background: var(--accent, #FFE0B2); font-weight: 700; font-size: 0.95rem;
+}
+.gsSearch, .gsNameIn {
+  width: 100%; box-sizing: border-box; padding: 11px 14px; font-size: 1rem;
+  border: 1px solid #d8d4cc; border-radius: 12px; background: #fff; color: inherit;
+}
+.gsNames {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px;
+  min-height: 80px; max-height: 44vh; overflow: auto; padding: 2px;
+}
+.gsGroup { grid-column: 1 / -1; margin-top: 6px; font-size: 0.82rem; font-weight: 700; color: #66625c; text-transform: uppercase; letter-spacing: 0.04em; }
+.gsName {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 52px; padding: 10px 14px; text-align: left; font-size: 1rem;
+  border-radius: 14px; border: 1px solid #e3ded5; background: #fffaf2;
+}
+.gsName.added { background: #f4f8ff; border-color: #d8e3f5; }
+.gsName.on { border-color: #e08a1e; background: var(--accent, #FFE0B2); box-shadow: 0 0 0 2px #e08a1e inset; font-weight: 700; }
+.gsNameText { min-width: 0; overflow-wrap: anywhere; }
+.gsLevel { flex: none; font-size: 0.78rem; color: #66625c; padding: 2px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.05); }
+.gsEmpty { grid-column: 1 / -1; text-align: center; padding: 16px 0; }
+.gsFoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 4px; }
+.gsGo { min-height: 44px; font-size: 1rem; }
+.gsGo:disabled { opacity: 0.55; }
+.gsAdd { display: flex; flex-direction: column; gap: 14px; }
+.gsField { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 0.92rem; }
+.gsLevels { display: flex; flex-wrap: wrap; gap: 8px; }
+.gsLevelChip { min-width: 56px; min-height: 40px; border-radius: 999px; }
+.gsLevelChip.on { background: var(--accent, #FFE0B2); border-color: #e08a1e; font-weight: 700; }
+.gsHint { margin: 0; min-height: 1.2em; color: #b3261e; font-size: 0.9rem; }
+
+/* The start screen's guest door, shown to anyone not signed in. */
+.emptyGuest {
+  margin: 22px auto 0; max-width: 440px; padding: 18px 22px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center;
+  border-radius: 16px; background: #fffaf2; border: 1px solid #f0e2c8;
+}
+.emptyGuest[hidden] { display: none; }
+.emptyGuest p { margin: 0; color: #66625c; font-size: 0.92rem; line-height: 1.5; }
+.authRole.isGuest { color: #8a4b00; font-weight: 600; }
+
+@media (max-width: 560px) {
+  .gsBack { padding: 0; align-items: stretch; }
+  .gsCard { width: 100%; max-height: none; border-radius: 0; }
+  .gsNames { grid-template-columns: 1fr 1fr; max-height: none; }
+  .gsSearch, .gsNameIn { font-size: 16px; }
+}
+@media print { .gsBack, .emptyGuest { display: none !important; } }
