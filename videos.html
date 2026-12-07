@@ -81,7 +81,7 @@
 
   <p class="vpFoot">Polymath Learning Centre · Answer Keys</p>
 </main>
-<script src="video-playlist.js?v=1.228.0"></script>
+<script src="video-playlist.js?v=1.229.0"></script>
 <script>
 // The public web API key (NOT a secret) — only to read the worksheet's filed answer key PDF.
 var KEY_CFG = { projectId: 'mathgen--app', apiKey: 'AIzaSyAUSI3Uh28IeqASEp0JhH4QPaVt-O3meBo' };
@@ -414,7 +414,7 @@ var KEY_CFG = { projectId: 'mathgen--app', apiKey: 'AIzaSyAUSI3Uh28IeqASEp0JhH4Q
       $('vpSub').textContent = n === 1 ? 'The video for this worksheet.'
         : dated ? 'All ' + n + ' videos for this worksheet, lesson day by lesson day.'
         : 'All ' + n + ' videos for this worksheet, in question order.';
-      // 📄 The answer key is the newest PDF filed on the worksheet (v1.228.0),
+      // 📄 The answer key is the newest PDF filed on the worksheet (v1.229.0),
       // the same file Polymath Online opens — never the Ans Key app.
       var keyDoc = P.answerKeyDocUrl(playlist, KEY_CFG);
       if (keyDoc) {

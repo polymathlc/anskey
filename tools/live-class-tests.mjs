@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.227.0');
+  assert.equal(P.VERSION, '1.228.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.227\.0/);
+  assert.match(html, /live-class\.js\?v=1\.228\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -311,7 +311,7 @@ test('identities: teacher, roster child, trial guest — nothing else', () => {
   assert.equal(P.validIdentity('r:../../x'), false);
   assert.match(P.randomId('q'), /^q[A-Za-z0-9_-]+$/);
   assert.notEqual(P.randomId('q'), P.randomId('q'));
-  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34 });
+  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, lockSecs: 10, autoCount: true, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34 });
   assert.equal(P.cleanPrefs({ record: false }).record, false, 'recording can be switched off');
 });
 
@@ -361,9 +361,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.227.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.228.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.227\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.228\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -1501,7 +1501,7 @@ test('🎙 the window: Speech tab, the class microphone cloned, muted pauses, st
   assert.match(src, /env\.makeQuestion\(ask\)/);
   assert.match(src, /sendQuestion\(c, false\);[\s\S]{0,200}t\.made = \{ id: q\.id/, 'a made question goes out through sendQuestion');
   assert.match(src, /S\.prefs\.aiReview\) \{\s*S\.compose = c;\s*S\.tab = 'ask';/, '"let me check it" lands it in the composer');
-  assert.match(src, /talk: \[\] \};/, 'a new lesson starts with an empty transcript');
+  assert.match(src, /talk: \[\], chat: \{\} \};/, 'a new lesson starts with an empty transcript (and no messages)');
 });
 
 test('🔮 the window: sure chips on the student pop-up, ask again and the mind panel on the board', () => {
@@ -1825,4 +1825,158 @@ test('the sizing controls are the student’s and are written safely', () => {
   assert.match(sect, /savePrefs\(\)/, 'a drag is remembered when it ends');
   assert.match(css, /\.vcPipGrip \{/);
   assert.match(css, /right: calc\(var\(--vc-pip-w/, 'classmates never slide under a bigger teacher');
+});
+
+/* ================================================================
+   🔒 ✨ 🎛 💬 v1.228.0 — the answer lock, marks that count by
+   themselves, each student's controls and messages.
+   ================================================================ */
+function lockedLesson(lock) {
+  const s = P.emptySession(1, 'WED-2', 1000);
+  s.questions = [
+    P.cleanQuestion({ id: 'q1', kind: 'mcq', text: 'Pick', options: ['a', 'b', 'c'], answer: 1, at: 1, n: 1, lock }),
+    P.cleanQuestion({ id: 'q2', kind: 'blank', text: '50 + 50?', accepted: ['100'], at: 2, n: 2, lock }),
+    P.cleanQuestion({ id: 'q3', kind: 'open', text: 'Why?', at: 3, n: 3, lock })
+  ];
+  return s;
+}
+
+test('🔒 the lock travels on the question, to the child too, and an old question has none', () => {
+  const q = P.cleanQuestion({ id: 'q1', kind: 'mcq', text: 'x', options: ['a', 'b'], lock: 10 });
+  assert.equal(q.lock, 10);
+  assert.equal(P.questionForStudent(q).lock, 10, 'the child must know how long they have');
+  assert.equal(P.cleanQuestion({ id: 'q1', kind: 'mcq', text: 'x', options: ['a', 'b'] }).lock, undefined, 'a question saved before v1.228.0 keeps no lock');
+  assert.equal(P.cleanQuestion({ id: 'q1', kind: 'mcq', text: 'x', options: ['a', 'b'], lock: 0 }).lock, 0);
+  assert.equal(P.cleanLockSecs('evil'), 10);
+  assert.equal(P.cleanLockSecs(7), 10, 'only the offered choices');
+  assert.equal(P.cleanLockSecs(30), 30);
+  assert.equal(P.cleanPrefs({}).lockSecs, 10, 'ten seconds by default');
+  assert.equal(P.cleanPrefs({ lockSecs: 0 }).lockSecs, 0, 'no lock can be chosen');
+});
+
+test('🔒 the child’s clock: nothing counting before Send, then a countdown, then locked', () => {
+  const q = { lock: 10, open: true };
+  assert.equal(P.studentLockLeft(q, null, 0), null);
+  assert.equal(P.studentLockLeft(q, { sent: false }, 0), null);
+  const until = P.lockUntilFor(q, null, 5000);
+  assert.equal(until, 15000);
+  const mine = { sent: true, lockUntil: until };
+  assert.equal(P.studentLockLeft(q, mine, 6000), 9000);
+  assert.equal(P.studentLocked(q, mine, 14999), false);
+  assert.equal(P.studentLocked(q, mine, 15000), true);
+  assert.equal(P.lockUntilFor(q, mine, 9000), 15000, 'a change never restarts the clock');
+  assert.equal(P.lockUntilFor({ lock: 0 }, null, 9000), 0);
+  assert.equal(P.studentLocked({ lock: 0 }, { sent: true, lockUntil: 1 }, 99999), false, 'no lock = change until closed');
+  assert.equal(P.lockWords(9001), '10 seconds');
+  assert.equal(P.lockWords(1000), '1 second');
+});
+
+test('🔒 the teacher’s device refuses a change after the lock — judged by the child’s own clock', () => {
+  let s = lockedLesson(10);
+  let r = P.recordAnswer(s, 'r:a', { qid: 'q1', aid: 'a1', v: 0, at: 100000 }, 500000);
+  assert.equal(r.fresh, true);
+  assert.equal(r.entry.firstAt, 100000);
+  assert.equal(r.entry.firstRx, 500000);
+  s = r.session;
+  r = P.recordAnswer(s, 'r:a', { qid: 'q1', aid: 'a2', v: 1, at: 108000 }, 508000);
+  assert.equal(r.fresh, true, 'eight seconds later: still allowed');
+  assert.equal(r.entry.firstAt, 100000, 'the clock runs from the FIRST answer');
+  assert.equal(r.entry.firstRx, 500000);
+  s = r.session;
+  r = P.recordAnswer(s, 'r:a', { qid: 'q1', aid: 'a3', v: 2, at: 125000 }, 525000);
+  assert.equal(r.reason, 'locked', 'twenty-five seconds later: refused');
+  assert.equal(r.entry.aid, 'a2', 'the answer that stands comes back');
+  // Written in time but held offline: judged by when it was written.
+  r = P.recordAnswer(s, 'r:a', { qid: 'q1', aid: 'a4', v: 2, at: 109000 }, 900000);
+  assert.equal(r.fresh, true, 'a change written in time and delivered late still counts');
+  // No lock: change until closed.
+  let open = lockedLesson(0);
+  open = P.recordAnswer(open, 'r:b', { qid: 'q1', aid: 'b1', v: 0, at: 1 }, 1).session;
+  assert.equal(P.recordAnswer(open, 'r:b', { qid: 'q1', aid: 'b2', v: 1, at: 9e9 }, 9e9).fresh, true);
+});
+
+test('✨ marks count by themselves once the answer is final', () => {
+  let s = lockedLesson(10);
+  s = P.recordAnswer(s, 'r:a', { qid: 'q1', aid: 'a1', v: 1, at: 1000 }, 1000).session;   // right
+  s = P.recordAnswer(s, 'r:b', { qid: 'q1', aid: 'b1', v: 0, at: 1000 }, 1000).session;   // wrong
+  const q1 = s.questions[0];
+  assert.deepEqual(plain(P.autoCountPlan(s, q1, 5000, true)), [], 'not while they may still change it');
+  const plan = plain(P.autoCountPlan(s, q1, 1000 + 10000 + P.LOCK_GRACE_MS, true));
+  assert.deepEqual(plan.map(r => [r.identity, r.ok, r.by]), [['r:a', true, 'key'], ['r:b', false, 'key']]);
+  // Closing the question makes it final at once.
+  const closed = Object.assign({}, q1, { open: false });
+  assert.equal(P.autoCountPlan(s, closed, 1001, true).length, 2);
+  // A blank the key refused waits for Chung GPT; the key's ✗ only if the AI is off or failed.
+  s = P.recordAnswer(s, 'r:a', { qid: 'q2', aid: 'a2', v: 'one hundred', at: 1000 }, 1000).session;
+  const q2 = s.questions[1], late = 99999;
+  assert.equal(P.autoCountPlan(s, q2, late, true).length, 0, 'waits for the AI');
+  assert.equal(P.autoCountPlan(s, q2, late, false)[0].ok, false, 'AI off: the key’s mark');
+  const failed = JSON.parse(JSON.stringify(s)); failed.answers.q2['r:a'].aiFail = true;
+  assert.equal(P.autoCountPlan(failed, q2, late, true)[0].ok, false, 'AI failed: the key’s mark');
+  const marked = JSON.parse(JSON.stringify(s)); marked.answers.q2['r:a'].ai = { v: 'correct', why: 'same number' };
+  const m = plain(P.autoCountPlan(marked, q2, late, true));
+  assert.deepEqual(m.map(r => [r.ok, r.by]), [[true, 'ai']], 'Chung GPT’s verdict counts');
+  // An open answer with no verdict yet has nothing to give.
+  s = P.recordAnswer(s, 'r:a', { qid: 'q3', aid: 'a3', v: 'because', at: 1000 }, 1000).session;
+  assert.equal(P.autoCountPlan(s, s.questions[2], late, false).length, 0);
+  // The teacher's own touch is never undone, and a counted mark is not counted twice.
+  const held = JSON.parse(JSON.stringify(marked)); held.answers.q2['r:a'].held = true;
+  assert.equal(P.autoCountPlan(held, q2, late, true).length, 0);
+  const done = JSON.parse(JSON.stringify(marked)); done.answers.q2['r:a'].ok = true;
+  assert.equal(P.autoCountPlan(done, q2, late, true).length, 0);
+  // A prediction is never marked.
+  const pq = Object.assign({}, q1, { predict: true });
+  assert.equal(P.autoCountPlan(s, pq, late, true).length, 0);
+  assert.equal(P.cleanPrefs({}).autoCount, true, 'on by default');
+  assert.equal(P.cleanPrefs({ autoCount: false }).autoCount, false);
+  assert.equal(P.markByWords({ ok: true, by: 'ai' }, 'Chung GPT'), 'marked by Chung GPT');
+  assert.equal(P.markByWords({ ok: false, by: 'key' }), 'marked by the key');
+  assert.equal(P.markByWords({ ok: false, by: 'teacher', held: true }), 'your mark');
+});
+
+test('💬 messages: one door, no doubles, a child sees their own and the class’s', () => {
+  assert.equal(P.cleanChatLine({ x: '   ' }), null);
+  assert.equal(P.cleanChatLine({ x: 'a'.repeat(999) }).x.length, P.CHAT.chars);
+  assert.equal(P.cleanChatLine({ x: 'hi', f: 'evil' }).f, 't');
+  assert.equal(P.cleanChatLine({ x: 'hi', f: 's', all: true }).all, undefined, 'a child cannot write to everyone');
+  let c = P.chatAdd({}, 'r:a', { id: 'm1', f: 't', x: 'Unmute please', at: 2 });
+  c = P.chatAdd(c, 'r:a', { id: 'm1', f: 't', x: 'Unmute please', at: 2 });
+  assert.equal(c['r:a'].length, 1, 'a resend is not a second line');
+  c = P.chatAdd(c, 'r:a', { id: 'm2', f: 's', x: 'ok', at: 3 });
+  c = P.chatAdd(c, P.CHAT_ALL, { id: 'm3', f: 't', x: 'Everyone look up', at: 1, all: true });
+  c = P.chatAdd(c, 'not an identity', { id: 'm4', f: 't', x: 'x', at: 1 });
+  assert.equal(Object.keys(c).length, 2);
+  assert.deepEqual(plain(P.chatFor(c, 'r:a')).map(m => m.id), ['m3', 'm1', 'm2']);
+  assert.equal(P.chatUnread(c['r:a'], 0, 's'), 1);
+  assert.equal(P.chatUnread(c['r:a'], 3, 's'), 0);
+  assert.deepEqual(Object.keys(plain(P.cleanChat({ 'r:a': [{ x: 'hi' }], 'evil key': [{ x: 'no' }], '*': [{ x: 'all', all: true }] }))).sort(), ['*', 'r:a']);
+});
+
+test('🎛 who may unmute: the student’s own rule beats the class rule (mirrors the server)', () => {
+  assert.equal(P.permAllowedHere({}, { mic: false }, 'r:a', 'mic'), true);
+  assert.equal(P.permAllowedHere({}, { mic: true }, 'r:a', 'mic'), false);
+  assert.equal(P.permAllowedHere({ 'r:a': { mic: 'allow' } }, { mic: true }, 'r:a', 'mic'), true);
+  assert.equal(P.permAllowedHere({ 'r:a': { cam: 'block' } }, {}, 'r:a', 'cam'), false);
+});
+
+test('🎛 💬 🔒 the window: controls on every tile, a Messages tab, the lock shown, all written safely', () => {
+  assert.match(src, /function paintTileCtl\(/);
+  assert.match(src, /\{ id: 'chat', icon: '💬', label: 'Messages' \}/);
+  assert.match(src, /call\('allow', body\)/, 'permissions go through the server');
+  assert.match(src, /if \(msg\.t === 'msg'\) return onChat\(from, msg\);/, 'the teacher hears a child');
+  assert.match(src, /if \(msg\.t === 'perm'\) return onPerm\(msg\);/);
+  assert.match(src, /'⏳ You can change your answer for '/);
+  assert.match(src, /'🔒 Your answer is locked in\.'/);
+  assert.match(src, /action === 'allow'\) \{/, 'a demo’s permissions go to the demo room');
+  assert.match(css, /\.vcTileCtl \{/);
+  assert.match(css, /\.vcChatBox \{/);
+  assert.match(css, /\.vcLockBar > i \{/);
+  // The new sections write text only.
+  const from = src.indexOf('PER-STUDENT CONTROLS (v1.228.0)');
+  const to = src.indexOf('function onChat(');
+  assert.ok(from > 0 && to > from);
+  assert.doesNotMatch(src.slice(from, to), /innerHTML/);
+  // The confirm step is gone from the default board, kept for those who turn auto off.
+  assert.match(src, /var autoOn = autoCountOn\(\) && !q\.predict;/);
+  assert.match(src, /✓ Confirm all \(/);
 });

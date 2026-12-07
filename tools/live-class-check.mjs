@@ -586,6 +586,11 @@ try {
 
   /* ---------- 3. questions ---------- */
   console.log('Questions: MCQ, fill in the blank, open-ended');
+  // These sections check the CONFIRM flow (the teacher confirms each mark),
+  // so the automatic counting (v1.228.0, on by default) is switched off here
+  // and checked on its own in 3d.
+  ok('✨ "Marks count by themselves" is on by default', await T.locator('.vcAutoCountPref input').isChecked());
+  await T.locator('.vcAutoCountPref input').uncheck();
   await T.fill('.vcAsk .vcQText', 'Which of these conducts heat best?');
   const optInputs = T.locator('.vcAsk .vcOptRow input[type="text"]');
   await optInputs.nth(0).fill('Iron');
@@ -806,6 +811,73 @@ try {
   await S1.waitForTimeout(2500);
   ok('a blip under two seconds is not counted', await T.evaluate(() => { const p = window.lc.state().session.people; const a = Object.values(p).find(x => x.name === 'Amy Tan'); return a.leaves.length === 1; }));
 
+  /* ---------- 3d. 🔒 10 seconds to change, marks that count by themselves, 🎛 each student's controls, 💬 messages (v1.228.0) ---------- */
+  console.log('Answer lock, automatic marks, student controls, messages');
+  await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  await T.locator('.vcAutoCountPref input').check();
+  ok('🔒 a sent answer can be changed for 10 seconds by default', (await T.locator('.vcLockSel').inputValue()) === '10');
+  await T.locator('.vcSeg .vcSegBtn', { hasText: 'Multiple choice' }).click();
+  await T.fill('.vcAsk .vcQText', 'Which of these is a metal?');
+  const lockOpts = T.locator('.vcAsk .vcOptRow input[type="text"]');
+  await lockOpts.nth(0).fill('Copper');
+  await lockOpts.nth(1).fill('Glass');
+  while (await T.locator('.vcAsk .vcOptRow').count() > 2) await T.locator('.vcAsk .vcOptRow').nth(2).locator('.vcIcon').click();
+  await T.locator('.vcAsk .vcOptRow input[type="radio"]').nth(0).check();
+  if (await T.locator('.vcAsk .vcThumb').isVisible()) { const rm = T.locator('.vcAsk .vcThumbRow .vcIcon, .vcAsk button[title*="picture"]').first(); if (await rm.isVisible()) await rm.click(); }
+  await T.locator('.vcTo .vcSegBtn', { hasText: 'Everyone' }).click();
+  await T.click('.vcAskFoot .vcPrimary');
+  ok('the question pops up for Amy and Zoe', await until(() => S1.locator('.vcQ .vcOpt', { hasText: 'Copper' }).isVisible(), 20000) && await until(() => S2.locator('.vcQ .vcOpt', { hasText: 'Copper' }).isVisible(), 20000));
+  ok('…and says before sending that the answer locks 10 seconds after', /10 seconds/.test(await S1.locator('.vcLockHint').textContent()));
+  await S1.locator('.vcQ .vcOpt', { hasText: 'Glass' }).click();
+  ok('⏳ Amy sees a countdown to change her answer', await until(() => S1.locator('.vcLock').isVisible(), 8000));
+  await S2.locator('.vcQ .vcOpt', { hasText: 'Copper' }).click();
+  await sleep(1500);
+  await S1.locator('.vcQ .vcOpt', { hasText: 'Copper' }).click();
+  ok('…and may still change it inside the 10 seconds: the board shows Copper', await until(() => T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return !!(a && /Copper/.test(a.textContent)); }), 10000));
+  ok('✨ the board says the marks count by themselves', await T.locator('.vcAutoBar').isVisible());
+  ok('…and shows ⏳ until each answer is final', await T.locator('.vcLockTag.open').count() >= 1);
+  ok('🔒 after 10 seconds Amy is told her answer is locked in', await until(() => S1.locator('.vcQStatus', { hasText: /locked in|Correct!/ }).isVisible(), 20000));
+  ok('✨ the mark counts by itself: Amy is told she is right, with no tap from the teacher', await until(() => S1.locator('.vcQStatus', { hasText: 'Correct!' }).isVisible(), 20000));
+  ok('…and Zoe too', await until(() => S2.locator('.vcQStatus', { hasText: 'Correct!' }).isVisible(), 20000));
+  ok('…and the board shows them as counted', await until(() => T.evaluate(() => document.querySelectorAll('.vcMine').length >= 2 && !document.querySelector('.vcConfirmAll')), 8000));
+  ok('a locked answer cannot be changed on Amy\'s screen', await S1.evaluate(() => [...document.querySelectorAll('.vcQ .vcOpt')].every(b => b.disabled)));
+  ok('…and a late change sent anyway is refused by the teacher\'s device', await S1.evaluate(() => { try { return window.LiveClass.pure.editLocked({ lock: 10 }, { firstAt: 1000 }, { at: 30000 }, 30000) === true; } catch (e) { return false; } }));
+  await T.locator('.vcAns', { hasText: 'Zoe Ng' }).locator('.vcMark.no').click();
+  ok('the teacher can still change any mark with one tap: Zoe sees ✗', await until(() => S2.evaluate(() => !/Correct!/.test((document.querySelector('.vcQStatus') || {}).textContent || '')), 10000));
+  await T.locator('.vcAns', { hasText: 'Zoe Ng' }).locator('.vcMark.no').click();
+  ok('…and the same tap gives it back to the automatic mark', await until(() => S2.locator('.vcQStatus', { hasText: 'Correct!' }).isVisible(), 10000));
+  await shot(T, '07f-auto-marks');
+  await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
+  for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
+
+  // 🎛 Each student's controls, right on their tile.
+  const amyTile = T.locator('.vcTile', { hasText: 'Amy Tan' });
+  ok('🎛 each tile carries 💬 🎤 🔓 📷 controls', await until(() => amyTile.locator('.vcTileCtl .vcTileBtn').count().then(n => n >= 4), 8000));
+  await amyTile.locator('.vcTileBtn[title*="may unmute themselves"]').click();
+  ok('🔒 Stop unmuting: the server takes Amy\'s microphone away', await until(() => S1.locator('.vcCtl.vcLocked', { hasText: '🔒🎤' }).isVisible(), 15000), await S1.evaluate(() => (document.querySelector('.vcBar') || {}).textContent));
+  await S1.locator('.vcCtl.vcLocked', { hasText: '🔒🎤' }).click();
+  ok('…and her button says why instead of unmuting', await until(() => S1.evaluate(() => window.toasts.some(t => /turned off unmuting/.test(t))), 5000));
+  await amyTile.locator('.vcTileBtn.lock[title*="press to allow it"]').click();
+  ok('🔓 Allow unmuting gives it back', await until(() => S1.evaluate(() => !document.querySelector('.vcCtl.vcLocked')), 15000));
+  await T.locator('.vcCtl.vcMicLockCtl').click();
+  ok('🔒 Unmute off on the bar stops the whole class unmuting', await until(() => S2.locator('.vcCtl.vcLocked', { hasText: '🔒🎤' }).isVisible(), 15000));
+  await T.locator('.vcCtl.vcMicLockCtl').click();
+  ok('…and 🔓 lets them again', await until(() => S2.evaluate(() => !document.querySelector('.vcCtl.vcLocked')), 15000));
+
+  // 💬 A private message to one student, and their reply.
+  await amyTile.locator('.vcTileBtn[title^="Message"]').click();
+  ok('💬 on the tile opens Messages with Amy', await until(() => T.locator('.vcSide .vcChatHead', { hasText: 'Amy Tan' }).isVisible(), 5000));
+  await T.fill('.vcSide .vcChatInput', 'Great answer, Amy!');
+  await T.press('.vcSide .vcChatInput', 'Enter');
+  ok('…it pops up on Amy\'s screen', await until(() => S1.locator('.vcChatBox .vcChatLine.them', { hasText: 'Great answer, Amy!' }).isVisible(), 15000));
+  ok('…and only on Amy\'s', await S2.evaluate(() => !/Great answer, Amy/.test(document.body.textContent)));
+  await S1.fill('.vcChatBox .vcChatInput', 'Thank you!');
+  await S1.press('.vcChatBox .vcChatInput', 'Enter');
+  ok('Amy\'s reply reaches the teacher', await until(() => T.locator('.vcSide .vcChatLine.them', { hasText: 'Thank you!' }).isVisible(), 15000));
+  await shot(S1, '07g-student-message');
+  await shot(T, '07h-teacher-messages');
+  await S1.locator('.vcChatBox .vcChatHead .vcIcon').click();
+
   /* ---------- 4. hands ---------- */
   await shot(S1, '07d-before-hand'); await shot(T, '07e-teacher-before-hand');
   await S1.locator('.vcCtl', { hasText: '✋' }).first().click();
@@ -821,10 +893,10 @@ try {
   ok('the teacher sees the reports', await until(() => T.locator('.vcEndedTop').isVisible(), 15000));
   ok('every student who came has a report (Ethan too, who came by his link and left)', await T.locator('.vcRep').count() === 4);
   ok('students are told the class ended', await until(() => S1.locator('.vcEnded').isVisible(), 15000));
-  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(5\), getting 4 of 5 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
+  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(6\), getting 5 of 6 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
   await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepHead').click();
   const reportText = await T.locator('.vcRepText').inputValue();
-  ok('the report lists her answers and time', /Questions answered: 5 of 5/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
+  ok('the report lists her answers and time', /Questions answered: 6 of 6/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
   await until(async () => (await T.locator('.vcRepBody input').nth(1).inputValue()) !== '');
   ok('the family\'s email is filled in', /^parent-famA_sA1@example\.com$/.test(await T.locator('.vcRepBody input').nth(1).inputValue()));
   await T.fill('.vcRepBody input >> nth=0', 'Great focus today.');
@@ -834,7 +906,7 @@ try {
   const mail = await T.evaluate(() => window.sentMail[0]);
   ok('the email has a subject, text and escaped HTML', /Live lesson report — Amy Tan/.test(mail.subject) && /Dear Parent/.test(mail.text) && /<div style=/.test(mail.html));
   ok('the report row says it was sent', await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcTag.ok').isVisible());
-  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 6 && Object.keys(s.answers).length === 6 && s.sent); }));
+  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 7 && Object.keys(s.answers).length === 7 && s.sent); }));
   await shot(T, '08-teacher-reports');
   ok('the mirror says the class is over', await until(() => !(store.get('liveClassRooms/main') || {}).open, 5000));
   await until(() => T.evaluate(() => window.recSaved[0]), 60000);

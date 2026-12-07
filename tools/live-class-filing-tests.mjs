@@ -1,4 +1,4 @@
-// 📮 Live class filing and ✅ worksheet done (v1.228.0): the pure rules and the glue's wiring.
+// 📮 Live class filing and ✅ worksheet done (v1.229.0): the pure rules and the glue's wiring.
 //
 // Zhi Kai, 7 Dec 2026: "i accidentally started the video on another worksheet the system should
 // know the live lesson is for which class and auto upload on the relevant slot in /online … make
@@ -185,5 +185,5 @@ test('the clock in this page is the one that waits for a finished worksheet', ()
   assert.match(html, /function doneFrom\(course, id\)/);
   assert.match(html, /isDone: isDone, doneFrom: doneFrom/);
   const m = html.match(/var APP_VERSION = 'v1\.(\d+)\.\d+'/);
-  assert.ok(m && +m[1] >= 228, 'APP_VERSION is v1.228.0 or later');
+  assert.ok(m && +m[1] >= 228, 'APP_VERSION is v1.229.0 or later');
 });

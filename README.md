@@ -5,7 +5,7 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
-## 📮 v1.228.0 — A live lesson files itself to its class; a class waits until the worksheet is done
+## 📮 v1.229.0 — A live lesson files itself to its class; a class waits until the worksheet is done
 
 - **The recording goes to the lesson's own class.** A live class knows its lesson time (e.g. MON-3). When it ends, its
   video is filed onto the worksheet that class was on at the start of the lesson (from the /online class list), not the
@@ -19,6 +19,23 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
   writing and no page is ★ starred, or you press ✓ Finished / Make current / open the next one yourself. Lessons that
   end before then wait; it moves on once the worksheet is done.
 - Fix: a 🎥 in a video pill's label no longer breaks the answer key PDF.
+## 🎛 v1.228.0 — Live class: 10 seconds to change an answer, marks that count by themselves, each student's controls on their tile
+
+- **🔒 Students get 10 seconds to change a sent answer.** Before sending, the card says so; after sending, a countdown runs
+  on the child's screen, and then the answer is locked in. The teacher's device refuses a change sent after the lock (timed
+  on the child's own clock, so a slow wifi is never punished). Change the time in the Ask tab (🔒 *After sending, students
+  may change their answer for* 0–60 seconds; 0 = until you close it).
+- **✨ Marks count by themselves.** Once an answer is locked in, the key's mark (multiple choice, a blank it recognises) or
+  Chung GPT's mark (other blanks, open answers) counts at once, and the child is told. No Confirm needed. Tap ✓ ◐ ✗ to
+  change any mark; tap the same mark again to give it back to the automatic marking. If Chung GPT cannot answer, the key's
+  own mark is used. Switch it off in the Ask tab (*Marks count by themselves*) to go back to confirming.
+- **🎛 Every student's controls are on their tile**: 💬 message, 🎤/🔇 mute now or let them speak, 🔓/🔒 allow or stop them
+  unmuting, 📷/🚫/🔒📷 camera, ⋯ for the rest. The same controls are in 👥 People, with a **Whole class** row (🔇 Mute all,
+  🔒 Stop students unmuting, 🔒 Cameras off for all, 💬 Message everyone). The bar has **🔒 Unmute off / 🔓 Unmute on** for
+  the whole class. A stopped microphone or camera is enforced by the video server, not just hidden: the child's button
+  shows 🔒 and says why.
+- **💬 Messages**: a private line to one student (or 📣 everyone) from the new 💬 Messages tab or a tile. It pops up on
+  that child's screen only, and they can reply. Quick lines (*Please unmute and answer*, *Great work!*…) are one tap.
 
 ## 🔑 v1.227.0 — Guest sign-in: your password lets them in, and nothing waits for approval
 

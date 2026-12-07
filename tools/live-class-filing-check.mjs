@@ -1,4 +1,4 @@
-/* 📮 Live class filing and ✅ worksheet done (v1.228.0), in real Chromium.
+/* 📮 Live class filing and ✅ worksheet done (v1.229.0), in real Chromium.
  *
  * Runs index.html's own glue against an in-memory Firestore and Storage, with
  * the real pdf.js and pdf-lib:
