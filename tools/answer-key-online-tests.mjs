@@ -104,6 +104,33 @@ test('plan: who, when and under which day', () => {
   assert.equal(AKO.plan('manual', { ...base, entries: [today], fp: 'abc', online: false }).day, '2026-11-13');
 });
 
+test('📮 a live class\'s video is a lesson too, and its key is filed under the class\'s own day (v1.227.0)', () => {
+  const live = { id: 'L', type: 'video', url: 'https://x/v.mp4', liveClassVideo: 'lc:job_1', ts: at(2026, 12, 7, 19) };
+  assert.ok(AKO.isLiveClassPill(live));
+  assert.ok(!AKO.isLiveClassPill({ ...live, liveClassVideo: 'lc:../x' }), 'only a real job id');
+  assert.ok(!AKO.isLiveClassPill({ ...live, url: '' }), 'a pill with no video is no lesson');
+  assert.ok(!AKO.isLiveClassPill({ id: 'y', type: 'video', url: 'https://youtu.be/x' }), 'a YouTube pill is not a lesson');
+  assert.equal(AKO.lessonsOf([live]).length, 1);
+  assert.equal(AKO.lastLessonDay([live, { id: 'b', type: 'video', ts: at(2026, 11, 13), lessonRecording: { url: 'y' } }]), '2026-12-07');
+  const base = { teacher: true, practice: false, docId: 'w1', hasPdf: true, entries: [], lessonDay: '', now: at(2026, 12, 8, 9), online: false };
+  assert.deepEqual(AKO.plan('class', { ...base, classDay: '2026-12-07' }), { day: '2026-12-07', why: 'publish' }, 'the class day, the morning after; not-online does not stop it');
+  assert.equal(AKO.plan('class', base).why, 'no-class-day', 'no class day, nothing filed');
+  assert.equal(AKO.plan('class', { ...base, classDay: '2026-12-07', teacher: false }).why, 'not-teacher');
+  const filed = AKO.cleanEntry('2026-12-07', { url: urlFor('w1', '2026-12-07'), fp: 'f1' });
+  assert.equal(AKO.plan('class', { ...base, classDay: '2026-12-07', entries: [filed], fp: 'f1' }).why, 'unchanged');
+});
+
+test('📄 a correction after the class day re-files the NEWEST day\'s key, so the PDF online is the latest (v1.227.0)', () => {
+  const base = { teacher: true, practice: false, docId: 'w1', hasPdf: true, lessonDay: '', now: at(2026, 12, 10, 11), online: true };
+  const older = AKO.cleanEntry('2026-11-30', { url: urlFor('w1', '2026-11-30'), fp: 'a' });
+  const newest = AKO.cleanEntry('2026-12-07', { url: urlFor('w1', '2026-12-07'), fp: 'b' });
+  const entries = AKO.entriesOf({ '2026-11-30': older, '2026-12-07': newest });
+  assert.equal(AKO.plan('save', { ...base, entries }).day, '2026-12-07', 'the newest day, never an older one');
+  assert.equal(AKO.plan('save', { ...base, entries, fp: 'b' }).why, 'unchanged', 'nothing new: nothing exported');
+  assert.equal(AKO.plan('save', { ...base, entries: [] }).why, 'no-class-day', 'never taught: nothing filed');
+  assert.equal(AKO.plan('save', { ...base, entries, online: false }).why, 'not-online');
+});
+
 test('the doc entry is plain data and labels read like the portal\'s', () => {
   const e = AKO.docEntry({ url: 'u', path: 'p', at: 5, pages: 3.7, videos: -2, fp: 'x'.repeat(60) });
   assert.deepEqual(e, { url: 'u', path: 'p', at: 5, pages: 3, videos: 0, fp: 'x'.repeat(40) });
@@ -112,7 +139,7 @@ test('the doc entry is plain data and labels read like the portal\'s', () => {
 });
 
 test('the glue is wired where a lesson is saved, after both saves and where a document arrives', () => {
-  assert.match(html, /<script src="answer-key-online\.js\?v=1\.197\.0"><\/script>/);
+  assert.match(html, /<script src="answer-key-online\.js\?v=1\.\d+\.\d+"><\/script>/);
   assert.match(html, /akoAfterLesson\(\)/);
   const lessonSave = html.slice(html.indexOf('async function lessonSavePending('), html.indexOf('async function lessonSavePending(') + 9000);
   assert.ok(/vplAfterSave\(\)\)[\s\S]{0,200}akoAfterLesson\(\)/.test(lessonSave), 'the key is filed after the video list, at lesson save');

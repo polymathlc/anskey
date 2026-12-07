@@ -17,8 +17,14 @@
  *   write it (tools/lesson-storage-rules.mjs); anyone may read it by its
  *   download link, which is what the portal is handed.
  * - One file per class day: a later save on the same day replaces that day's
- *   key (same path), a new class day adds a new one. Old days are never
- *   touched, so a key stays exactly as it was taught.
+ *   key (same path), a new class day adds a new one.
+ * - v1.227.0: the NEWEST class day's key is always the latest version. A
+ *   correction saved after class (the next morning, a week later) re-exports
+ *   the newest day's key, so Polymath Online's "Open answer key" is the key
+ *   as it stands now. Older days stay exactly as they were taught.
+ * - v1.227.0: a 🎥 live class files its key under the day of the CLASS
+ *   (trigger 'class', `ctx.classDay`), for the worksheet the class was on,
+ *   whichever worksheet happened to be on the screen (live-class-filing.js).
  * - `fp` is a fingerprint of what went into the PDF. Nothing is exported
  *   again while it is unchanged.
  * - This file is pure: no Firebase, no DOM. index.html holds the glue
@@ -126,12 +132,19 @@
     return null;
   }
 
-  /* The lessons recorded on the sheet: [{ id, at }] newest first. */
+  /* A 🎥 live class video pill (live-class.js's recording, `liveClassVideo`
+     = 'lc:<job id>'). It is a lesson for the day it was taught too. */
+  function isLiveClassPill(a) {
+    return !!(a && a.type === 'video' && a.url && typeof a.liveClassVideo === 'string' && /^lc:[A-Za-z0-9_-]{1,80}$/.test(a.liveClassVideo));
+  }
+
+  /* The lessons recorded on the sheet: [{ id, at }] newest first. A live
+     class's video counts as well as a lesson recording. */
   function lessonsOf(anns) {
     return (Array.isArray(anns) ? anns : []).filter(function (a) {
-      return a && a.type === 'video' && a.lessonRecording && typeof a.lessonRecording === 'object';
+      return a && a.type === 'video' && ((a.lessonRecording && typeof a.lessonRecording === 'object') || isLiveClassPill(a));
     }).map(function (a) {
-      var at = Number(a.ts) || Number(a.lessonRecording.at) || 0;
+      var at = Number(a.ts) || Number(a.lessonRecording && a.lessonRecording.at) || 0;
       return { id: String(a.id || ''), at: at >= AT_MIN && at < AT_MAX ? at : 0 };
     }).sort(function (p, q) { return q.at - p.at; });
   }
@@ -156,8 +169,10 @@
 
   /* Which day (if any) a trigger files the key under.
        'lesson' — a lesson has just been saved: today.
-       'save'   — an ordinary save: today, but only on a day that already
-                  has a lesson or a key (corrections after class).
+       'save'   — an ordinary save: today on a day that already has a
+                  lesson or a key; on any other day the NEWEST filed day
+                  (v1.227.0), so the key online is always the latest one.
+       'class'  — a live class has ended: the class's own day (ctx.classDay).
        'open'   — a sheet opened with lessons and no key yet: the day of its
                   newest lesson (so older worksheets fill in by themselves).
        'manual' — the teacher asked: today.
@@ -168,7 +183,11 @@
     var entries = Array.isArray(ctx.entries) ? ctx.entries : [];
     var lessonDay = ctx.lessonDay || '';
     if (trigger === 'lesson' || trigger === 'manual') return today;
-    if (trigger === 'save') return (lessonDay === today || entryFor(entries, today)) ? today : '';
+    if (trigger === 'save') {
+      if (lessonDay === today || entryFor(entries, today)) return today;
+      return entries.length && validDay(entries[0].day) ? entries[0].day : '';
+    }
+    if (trigger === 'class') return validDay(ctx.classDay) ? ctx.classDay : '';
     if (trigger === 'open') return !entries.length && lessonDay ? lessonDay : '';
     return '';
   }
@@ -181,7 +200,7 @@
     if (ctx.practice) return { day: '', why: 'practice' };
     if (!validDocId(ctx.docId)) return { day: '', why: 'unsaved' };
     if (!ctx.hasPdf) return { day: '', why: 'no-pdf' };
-    if (ctx.online === false && trigger !== 'manual' && trigger !== 'lesson') return { day: '', why: 'not-online' };
+    if (ctx.online === false && trigger !== 'manual' && trigger !== 'lesson' && trigger !== 'class') return { day: '', why: 'not-online' };
     var day = dayFor(trigger, ctx);
     if (!day) return { day: '', why: 'no-class-day' };
     var have = entryFor(ctx.entries, day);
@@ -215,7 +234,7 @@
       PREFIX: PREFIX, MAX_DAYS: MAX_DAYS, SAVE_QUIET_MS: SAVE_QUIET_MS, OPEN_WAIT_MS: OPEN_WAIT_MS,
       dayKey: dayKey, validDay: validDay, validDocId: validDocId, storagePath: storagePath,
       validUrl: validUrl, cleanEntry: cleanEntry, entriesOf: entriesOf, entryFor: entryFor,
-      lessonsOf: lessonsOf, lastLessonDay: lastLessonDay, fingerprint: fingerprint,
+      isLiveClassPill: isLiveClassPill, lessonsOf: lessonsOf, lastLessonDay: lastLessonDay, fingerprint: fingerprint,
       dayFor: dayFor, plan: plan, docEntry: docEntry, dayLabel: dayLabel
     }
   };

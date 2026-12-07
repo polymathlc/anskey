@@ -6080,7 +6080,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.226.0';
+var APP_VERSION = 'v1.227.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -7838,6 +7838,7 @@ function togglePageStar(num) {
   syncThumbStars();
   rememberStarPages(currentDocId, list);
   savePageStars();
+  if (typeof wsDoneAfterSave === 'function') wsDoneAfterSave();   // ★ holds the class on this worksheet
   scheduleDraftSave();
   toast(at === -1
     ? '★ Page ' + num + ' marked — still to be done.'
@@ -33693,6 +33694,9 @@ async function liveClassSaveSession(epoch, session) {
     questions: (session.questions || []).length, students: people,
     json: json, at: firebase.firestore.FieldValue.serverTimestamp()
   }, { merge: true });
+  // 📮 v1.227.0: the class has ended — file its answer key (and any video
+  // already up) on the class's own worksheet once the record settles.
+  if (Number(session.endedAt) > 0 && !session.demo && typeof liveClassFileSoon === 'function') liveClassFileSoon(epoch);
 }
 function liveClassPhotoRef(epoch, photoRef) {
   var doc = liveClassDoc(epoch);
@@ -34425,12 +34429,15 @@ async function liveClassAttachVideo(docId, job, video) {
   var mark = 'lc:' + job.id;
   var pill = function (list, baseW) {
     var mine = list.filter(function (a) { return a && a.type === 'video' && a.liveClassVideo === mark; })[0];
-    if (mine) { mine.url = video.url; return list; }
+    var dur = Math.max(0, Math.floor(Number(video.durationMs) || 0));
+    if (mine) { mine.url = video.url; if (dur) mine.durationMs = dur; return list; }
     var n = list.filter(function (a) { return a && a.type === 'video' && a.liveClassVideo && a.page === 1; }).length;
     var w = Number(baseW) || 0;
     list.push({ id: newAnnId(), page: 1, type: 'video', x: w ? round2(Math.max(4, w - VIDEO_BTN_W - 8)) : 8,
       y: round2(8 + n * (VIDEO_BTN_H + 8)), w: VIDEO_BTN_W, h: VIDEO_BTN_H, url: video.url,
       label: liveClassRecLabel(job), liveClassVideo: mark, ts: job.startedAt || Date.now() });
+    // 📮 v1.227.0: the length, so Polymath Online can say how long the class video is.
+    if (dur) list[list.length - 1].durationMs = dur;
     return list;
   };
   if (docId === currentDocId) {
@@ -34475,6 +34482,14 @@ async function liveClassRecSaved(job, result) {
     var field = {}; field[job.id] = video;
     await ref.set({ epoch: Number(job.epoch), slotLabel: job.slotLabel || '', videos: field }, { merge: true });
   }
+  // 📮 v1.227.0: the CLASS decides which worksheet gets the video (its
+  // lesson time → its class list on Polymath Online), not whichever
+  // worksheet was on the screen. Only when that cannot be worked out (no
+  // record, the class lists unreadable) does the old rule stand.
+  var filed = null;
+  try { filed = await liveClassFile(job.epoch, { force: true, why: 'recording' }); }
+  catch (e) { filed = null; console.warn('The live class could not be filed by its class', e); }
+  if (filed && filed.done) return;
   for (var k = 0; k < job.docs.length; k++) {
     try { await liveClassAttachVideo(job.docs[k].id, job, video); }
     catch (e) { toast('The class video could not be put on “' + (job.docs[k].name || 'a worksheet') + '” — it is in 🎥 Live class → Recordings.'); }
@@ -34589,6 +34604,8 @@ function liveClassRoleChanged() {
   if (liveClass) liveClass.roleChanged();
   // A recording still on its way up finishes once the teacher is back.
   if (r === 'teacher') liveClassRecBoot();
+  // 📮 …and classes that ended without being filed by their class are filed now.
+  if (r === 'teacher' && typeof liveClassFileSweepSoon === 'function') liveClassFileSweepSoon();
   // ?live: open the class the moment we know who is here. Nobody signed in
   // → an anonymous account, then the "Who are you?" list.
   if (LIVE_OPEN && !liveClassOpenHandled && liveClass && authStateKnown()) {
@@ -34609,6 +34626,347 @@ var liveClassAuthKnown = false;
 function authStateKnown() { return liveClassAuthKnown; }
 auth.onAuthStateChanged(function () { liveClassAuthKnown = true; liveClassRoleChanged(); });
 /* ================= End live class glue ================= */
+/* ================= 📮 Live class filing — glue (the rules are live-class-filing.js) =================
+   A live class knows its lesson time (the record's `slot`, e.g. MON-3), and
+   Polymath Online's class lists know which worksheet that class is on. When
+   a class ends, and again when its recording has finished uploading, this
+   puts the video on THAT worksheet (taking it off a worksheet of another
+   class that only happened to be on the screen) and files the class's
+   answer key there as a PDF under the day of the class. A class that ended
+   while this was not running (the page closed, an older version) is filed
+   the next time the teacher opens Ans Key (the sweep). Teacher only; never
+   a demo; one filing at a time; never throws into the caller. */
+var lcfChain = Promise.resolve();
+var lcfSoonTimers = {};
+var lcfSweptFor = '';
+var lcfSweepTimer = null;
+function lcfReady() { return !!(window.LiveClassFiling && window.LiveClassFiling.pure && akoReady()); }
+function lcfTeacher() { return !!(wheelTeacher() && currentUser && !currentUser.isAnonymous); }
+function lcfWait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+/* One worksheet loses this recording's pill (it belongs to another class). */
+async function liveClassDetachVideo(docId, jobId) {
+  var L = window.LiveClassFiling.pure;
+  if (!lcfTeacher() || !/^[A-Za-z0-9_-]{1,64}$/.test(String(docId || '')) || !L.mark(jobId)) return false;
+  if (docId === currentDocId) {
+    var held = practiceMode ? teacherAnswers : annotations;
+    if (!Array.isArray(held) || L.pillAction(held, jobId, '', false) !== 'remove') return false;
+    var kept = L.withoutPill(held, jobId);
+    held.length = 0;
+    Array.prototype.push.apply(held, kept);
+    if (!practiceMode) { renderAllOverlays(); setDirty(true); }
+    else await writeAnnotations(docId, JSON.stringify(held));
+    return true;
+  }
+  var ref = db.collection(COLLECTION).doc(docId);
+  var snap = await ref.get();
+  if (!snap.exists) return false;
+  var d = snap.data() || {};
+  if (d.ownerUid && currentUser && d.ownerUid !== currentUser.uid) return false;
+  var list = JSON.parse(await readAnnotationJson(d) || '[]');
+  if (!Array.isArray(list) || L.pillAction(list, jobId, '', false) !== 'remove') return false;
+  await writeAnnotations(docId, JSON.stringify(L.withoutPill(list, jobId)));
+  return true;
+}
+
+/* A worksheet's pdf.js pages, the shape buildAnnotatedPdf reads. */
+async function lcfPagesOf(buf) {
+  var pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
+  var out = [];
+  for (var n = 1; n <= pdf.numPages; n++) {
+    var page = await pdf.getPage(n);
+    var vp = page.getViewport({ scale: 1 });
+    out.push({ num: n, page: page, viewport1: vp, baseW: vp.width, baseH: vp.height });
+  }
+  return { pdf: pdf, pages: out };
+}
+
+/* The living apps' codes for a worksheet not on the screen: hosted copies
+   only, nothing marked dirty, nothing toasted. */
+async function lcfLappLinks(anns) {
+  var out = Object.create(null);
+  if (!window.LivingApps || typeof lappPublish !== 'function') return out;
+  var P = window.LivingApps.pure;
+  var list = (anns || []).filter(function (a) { return typeof annLivingApp === 'function' && annLivingApp(a); });
+  for (var i = 0; i < list.length; i++) {
+    try {
+      var pub = await lappPublish(list[i]);
+      var link = pub ? P.viewerUrl(location.href, pub.hash, pub.token) : '';
+      if (link) out[list[i].id] = link;
+    } catch (e) { console.warn('A living app on a filed key prints without its code', e); }
+  }
+  return out;
+}
+
+/* 📄 The answer key of a worksheet that is NOT on the screen, filed under
+   `day` exactly as ⬇ Download would make it (writing, 🎬 one-link video QR,
+   living app codes, share QR). The same fingerprint as akoPublish, so
+   nothing is exported twice. Resolves to the filed entry, a 'skip:<why>'
+   string, or throws. */
+async function akoPublishDoc(docId, day) {
+  var P = window.AnswerKeyOnline.pure;
+  if (!lcfTeacher()) return 'skip:not-teacher';
+  if (!P.validDocId(docId) || !P.validDay(day)) return 'skip:bad';
+  var ref = db.collection(COLLECTION).doc(docId);
+  var snap = await ref.get();
+  if (!snap.exists) return 'skip:missing';
+  var d = snap.data() || {};
+  if (d.ownerUid && d.ownerUid !== currentUser.uid) return 'skip:owner';
+  if (!d.storagePath) return 'skip:no-pdf';
+  var manual = window.FileActions ? window.FileActions.pure.manualDays(d.answerKeys) : {};
+  if (manual[day]) return 'skip:manual';
+  var anns = JSON.parse(await readAnnotationJson(d) || '[]');
+  if (!Array.isArray(anns)) return 'skip:bad-annotations';
+  var buf = await onlinePdfBytes(d.storagePath, d.pdfVersion);
+  var src = await lcfPagesOf(buf);
+  try {
+    // 🎬 The video list, hosted and remembered on the worksheet, so the
+    // printed QR code and Polymath Online's video page are this list.
+    var videos = null;
+    if (vplReady()) {
+      var V = window.VideoPlaylist.pure;
+      var pl = V.buildPlaylist(anns, { name: d.name || 'Worksheet', ws: docId, label: videoPillLabel });
+      var docPub = d.videoPlaylist && V.validHash(d.videoPlaylist.hash) && V.validToken(d.videoPlaylist.token) ? { hash: d.videoPlaylist.hash, token: d.videoPlaylist.token, n: Number(d.videoPlaylist.n) || 0 } : null;
+      if (pl) {
+        var pub = await vplPublish(pl, docPub);
+        var vurl = pub ? V.viewerUrl(location.href, pub.hash, pub.token) : '';
+        if (vurl) {
+          videos = { url: vurl, count: pl.items.length, hash: pl.hash };
+          if (!docPub || docPub.hash !== pub.hash || docPub.token !== pub.token || docPub.n !== pl.items.length) {
+            await ref.set({ videoPlaylist: { hash: pub.hash, token: pub.token, n: pl.items.length, at: Date.now() } }, { merge: true });
+            if (currentDocId === docId) vplDocPub = { hash: pub.hash, token: pub.token, n: pl.items.length };
+          }
+        }
+      }
+    }
+    var share = normalizeShare(d.share);
+    var qr = printQrOn && share.mode !== 'off' ? shareUrl(docId) : '';
+    var fp = P.fingerprint([JSON.stringify(anns), videos ? videos.url : '', qr, buf.byteLength || 0, src.pdf.numPages]);
+    var entries = P.entriesOf(d.answerKeys);
+    var plan = P.plan('class', { teacher: true, practice: false, docId: docId, hasPdf: true, entries: entries,
+      online: !!d.onlineCourseId, lessonDay: P.lastLessonDay(anns), now: Date.now(), fp: fp, classDay: day });
+    if (!plan.day) return 'skip:' + plan.why;
+    var lappQr = await lcfLappLinks(anns);
+    var bytes = await buildAnnotatedPdf(false, { anns: anns, qr: qr, lappQr: lappQr, videos: videos,
+      src: { bytes: buf.slice(0), pages: src.pages, pdf: src.pdf } });
+    var path = P.storagePath(STORAGE_DIR, docId, plan.day);
+    if (!path) return 'skip:path';
+    var sref = storage.ref(path);
+    await sref.put(new Blob([bytes], { type: 'application/pdf' }), { contentType: 'application/pdf', cacheControl: 'no-cache' });
+    var url = await sref.getDownloadURL();
+    if (!P.validUrl(url)) throw new Error('Storage gave no usable link for the answer key.');
+    var entry = P.docEntry({ url: url, path: path, at: Date.now(), pages: src.pdf.numPages, videos: videos ? videos.count : 0, fp: fp });
+    var patch = {}; patch[plan.day] = entry;
+    await ref.set({ answerKeys: patch }, { merge: true });
+    if (currentDocId === docId) {
+      var map = {};
+      akoEntries.forEach(function (e) { map[e.day] = e; });
+      map[plan.day] = entry;
+      akoEntries = P.entriesOf(map);
+    }
+    return P.cleanEntry(plan.day, entry);
+  } finally {
+    try { src.pdf.destroy(); } catch (e) {}
+  }
+}
+
+/* The key of one worksheet for the class day: the open worksheet through
+   akoPublish (what is on the screen, unsaved writing included), any other
+   one built from its saved copy. */
+async function lcfKeyFor(docId, day) {
+  if (docId === currentDocId && pdfDoc && !practiceMode) {
+    for (var i = 0; i < 120 && akoRunning; i++) await lcfWait(500);
+    var e = await akoPublish('class', { classDay: day });
+    return e || 'skip:unchanged-or-busy';
+  }
+  return akoPublishDoc(docId, day);
+}
+
+/* Files one class: { done, plan, keys } — done false when it could not be
+   decided (no record, the class lists unreadable). `opts.force` files even
+   a record already filed (a recording that has just arrived). */
+function liveClassFile(epoch, opts) {
+  var run = lcfChain.then(function () { return lcfFileNow(epoch, opts || {}); });
+  lcfChain = run.catch(function () {});
+  return run;
+}
+async function lcfFileNow(epoch, opts) {
+  if (!lcfReady() || !lcfTeacher()) return { done: false, why: 'not-ready' };
+  var L = window.LiveClassFiling.pure;
+  var ref = liveClassDoc(epoch);
+  if (!ref) return { done: false, why: 'no-record' };
+  await onlineCoursesReady(8000);
+  if (!onlineCoursesRaw) return { done: false, why: 'no-class-lists' };
+  var snap = await ref.get();
+  if (!snap.exists) return { done: false, why: 'no-record' };
+  var rec = snap.data() || {};
+  if (rec.demo) return { done: false, why: 'demo' };
+  if (!opts.force && !L.needsFiling(rec, Date.now())) return { done: true, why: 'filed' };
+  var startedAt = Number(rec.startedAt) || Number(rec.epoch) || Number(epoch) || 0;
+  var videos = rec.videos && typeof rec.videos === 'object' ? rec.videos : {};
+  var vids = L.videoIds(videos);
+  var plan = L.plan({ courses: onlineCoursesRaw, slotId: rec.slot, slotLabel: rec.slotLabel, startedAt: startedAt,
+    openDocs: L.openDocsOf(videos), clock: LessonClock });
+  if (!plan.docs.length) return { done: false, why: plan.why, plan: plan };
+  var problems = 0;
+  // 🎥 The videos: on the class's worksheets, off every other one they were put on.
+  for (var i = 0; i < vids.length; i++) {
+    var v = videos[vids[i]];
+    var job = { id: vids[i], startedAt: Number(v.startedAt) || startedAt };
+    for (var a = 0; a < plan.docs.length; a++) {
+      try { await liveClassAttachVideo(plan.docs[a], job, v); }
+      catch (e) { problems++; console.warn('The class video could not be put on its worksheet', e); }
+    }
+    var seen = Array.isArray(v.docs) ? v.docs : [];
+    for (var b = 0; b < seen.length; b++) {
+      var wrong = String(seen[b] && typeof seen[b] === 'object' ? seen[b].id : seen[b]);
+      if (plan.docs.indexOf(wrong) >= 0) continue;
+      try { await liveClassDetachVideo(wrong, vids[i]); }
+      catch (e) { problems++; console.warn('The class video could not be taken off another class’s worksheet', e); }
+    }
+  }
+  // The open worksheet's new pill reaches its saved copy before its key is made.
+  if (plan.docs.indexOf(currentDocId) >= 0 && typeof faFlush === 'function') { try { await faFlush(); } catch (e) {} }
+  // 📄 The answer keys, under the day of the class.
+  var day = L.classDay(startedAt);
+  var keys = {};
+  for (var k = 0; k < plan.docs.length; k++) {
+    try {
+      var got = await lcfKeyFor(plan.docs[k], day);
+      keys[plan.docs[k]] = typeof got === 'string' ? got : 'filed:' + got.day;
+    } catch (e) {
+      problems++;
+      keys[plan.docs[k]] = 'failed';
+      console.warn('The live class’s answer key could not be filed', e);
+    }
+  }
+  if (problems) return { done: false, why: 'retry', plan: plan, keys: keys };
+  try { await ref.set({ filed: L.filedRecord(plan, keys, Date.now(), vids) }, { merge: true }); }
+  catch (e) { console.warn('The live class could not be marked filed', e); }
+  var put = Object.keys(keys).filter(function (id) { return /^filed:/.test(keys[id]); }).length;
+  if (!opts.quiet && (vids.length || put)) {
+    toast('📮 ' + (rec.slotLabel || 'The live class') + ': ' + (vids.length ? 'the video' + (put ? ' and the answer key are' : ' is') : 'the answer key is') +
+      ' on Polymath Online under the class’s worksheet.', 5200);
+  }
+  return { done: true, why: plan.why, plan: plan, keys: keys };
+}
+
+/* A class has just ended: file it once the record has settled. */
+function liveClassFileSoon(epoch) {
+  if (!lcfTeacher()) return;
+  var k = String(epoch);
+  clearTimeout(lcfSoonTimers[k]);
+  lcfSoonTimers[k] = setTimeout(function () {
+    delete lcfSoonTimers[k];
+    liveClassFile(epoch, { why: 'ended' }).catch(function (e) { console.warn('The live class could not be filed', e); });
+  }, 20000);
+}
+
+/* Once a visit, for the teacher: the last fortnight's classes that were never
+   filed by their class (the record says), oldest first. */
+function liveClassFileSweepSoon() {
+  if (!lcfTeacher() || lcfSweptFor === currentUser.uid) return;
+  lcfSweptFor = currentUser.uid;
+  clearTimeout(lcfSweepTimer);
+  lcfSweepTimer = setTimeout(liveClassFileSweep, 15000);
+}
+async function liveClassFileSweep() {
+  if (!lcfReady() || !lcfTeacher()) return 0;
+  // A lesson being recorded keeps the machine to itself; try again later.
+  if (typeof lessonBusy === 'function' && lessonBusy()) { lcfSweepTimer = setTimeout(liveClassFileSweep, 120000); return 0; }
+  var L = window.LiveClassFiling.pure;
+  var snap;
+  try { snap = await db.collection('users').doc(currentUser.uid).collection('liveClass').orderBy('epoch', 'desc').limit(20).get(); }
+  catch (e) { console.warn('Recent live classes could not be read', e); return 0; }
+  var due = [];
+  var now = Date.now();
+  snap.forEach(function (doc) { var x = doc.data() || {}; if (L.needsFiling(x, now)) due.push(Number(x.epoch) || Number(doc.id)); });
+  due.sort(function (p, q) { return p - q; });
+  var n = 0;
+  for (var i = 0; i < due.length; i++) {
+    try { var r = await liveClassFile(due[i], { why: 'sweep' }); if (r && r.done) n++; }
+    catch (e) { console.warn('A past live class could not be filed', e); }
+  }
+  return n;
+}
+/* ================= End live class filing glue ================= */
+/* ================= ✅ Worksheet done — glue (the rules are worksheet-done.js) =================
+   A class moves on at the end of a lesson only once its worksheet is done
+   (the lesson clock reads `doneDocs` on the class list). After every save of
+   the worksheet a class is on, this asks worksheet-done.js whether the
+   teacher's answers now cover it, and marks it done on the class list (or
+   takes the mark off again, while the class is still on it). Teacher only,
+   never in practice. Never throws into the save. */
+var wsDoneTimer = null;
+var wsDoneKeyPages = {};      // docId → pages of the hidden answers (or [] when none)
+function wsDoneReady() { return !!(window.WorksheetDone && window.WorksheetDone.pure && LessonClock); }
+
+async function wsDoneQuestionPages(docId, n) {
+  var W = window.WorksheetDone.pure;
+  var k = typeof liveKeys !== 'undefined' ? liveKeys[docId] : null;
+  if (k && k.status === 'ready' && Array.isArray(k.items)) return W.questionPagesOf(k.items, n);
+  if (!wsDoneKeyPages[docId]) {
+    var saved = null;
+    try { saved = typeof liveKeyLoad === 'function' ? await liveKeyLoad(docId) : null; } catch (e) { saved = null; }
+    wsDoneKeyPages[docId] = saved ? W.questionPagesOf(saved.items, n) : [];
+  }
+  return wsDoneKeyPages[docId];
+}
+
+/* The check for the worksheet on the screen: [{ course, write }] done. */
+async function wsDoneCheckNow() {
+  if (!wsDoneReady() || !onlineTeacherHere() || practiceMode || !currentDocId || !pdfDoc || !Array.isArray(pages) || !pages.length) return [];
+  var W = window.WorksheetDone.pure;
+  var docId = currentDocId;
+  var on = W.classesOn(onlineCourses, docId, LessonClock.isDone);
+  if (!on.length) return [];
+  var qp = await wsDoneQuestionPages(docId, pages.length);
+  if (currentDocId !== docId || practiceMode) return [];
+  var result = W.check({ pageCount: pages.length, anns: annotations, starPages: typeof starredPages === 'function' ? starredPages() : [], questionPages: qp });
+  var done = [];
+  for (var i = 0; i < on.length; i++) {
+    var c = on[i];
+    var write = W.writeFor(result, c.marked);
+    if (!write) continue;
+    var ref = db.collection(ONLINE_COURSES).doc(c.id);
+    try {
+      if (write === 'mark') {
+        var patch = {}; patch[docId] = firebase.firestore.FieldValue.serverTimestamp();
+        await ref.set({ doneDocs: patch }, { merge: true });
+      } else {
+        var del = {}; del['doneDocs.' + docId] = onlineFieldDelete();
+        await ref.update(del);
+      }
+      var local = onlineLocalCourse(c.id);
+      if (local) {
+        local.doneDocs = Object.assign({}, local.doneDocs || {});
+        if (write === 'mark') local.doneDocs[docId] = Date.now(); else delete local.doneDocs[docId];
+      }
+      done.push({ course: c, write: write });
+      var name = c.title || 'The class';
+      if (write === 'mark') {
+        toast('✅ Every question on worksheet ' + (c.at + 1) + ' is answered · ' + name + ' moves on to worksheet ' +
+          Math.min(c.at + 2, c.total) + ' when the lesson is over.', 5600);
+      } else {
+        toast('⏸ Worksheet ' + (c.at + 1) + ' is not finished any more (' + W.sayWhy(result) + ') · ' + name + ' stays on it.', 5200);
+      }
+    } catch (e) {
+      console.warn('The class list could not be told the worksheet is done', e);
+    }
+  }
+  if (done.length) onlineAfterProgress();
+  return done;
+}
+
+/* After a save: once the teacher pauses. */
+function wsDoneAfterSave() {
+  if (!wsDoneReady() || !onlineTeacherHere() || practiceMode || !currentDocId) return;
+  clearTimeout(wsDoneTimer);
+  wsDoneTimer = setTimeout(function () { wsDoneCheckNow().catch(function (e) { console.warn('Worksheet done check failed', e); }); }, window.WorksheetDone.pure.QUIET_MS);
+}
+/* ================= End worksheet done glue ================= */
+
+
 
 /* ================= 📚 Question bank — glue (the feature itself is question-bank.js) =================
    The teacher picks a question from the Science portal's bank and it lands
@@ -35605,10 +35963,11 @@ function vplReadDoc(d) {
 /* The hosted copy of `pl`: the one remembered when it is still this
    playlist, otherwise (the teacher only) uploaded now. Content-addressed:
    asked for first, written only when missing. */
-async function vplPublish(pl) {
+async function vplPublish(pl, docPub) {
   if (!pl || !vplReady()) return null;
   var P = window.VideoPlaylist.pure;
-  var have = P.publishedFor(pl, vplDocPub);
+  // `docPub`: another worksheet's filed list (a key built for a sheet not on screen).
+  var have = P.publishedFor(pl, docPub !== undefined ? docPub : vplDocPub);
   if (have) return have;
   if (!wheelTeacher() || typeof storage === 'undefined' || !storage) return null;
   var path = P.publishPath(pl.hash);
@@ -35713,10 +36072,12 @@ async function vplForget(docId) {
 /* Page 1, drawn small by pdf.js, as a measure of printed ink: a function
    from a rectangle in PDF points to the dark share of it (0…1), or null
    when the page cannot be drawn here. */
-async function vplInkMeter() {
+async function vplInkMeter(pdf) {
   try {
-    if (!pdfDoc || typeof pdfDoc.getPage !== 'function') return null;
-    var pg = await pdfDoc.getPage(1);
+    // `pdf`: a worksheet not on screen (pdf.js document); else the open one.
+    var src = pdf || pdfDoc;
+    if (!src || typeof src.getPage !== 'function') return null;
+    var pg = await src.getPage(1);
     var vp = pg.getViewport({ scale: 0.5 });
     var cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.round(vp.width));
@@ -35751,9 +36112,9 @@ async function vplInkMeter() {
 /* The teacher's writing on page 1 (everything that will be drawn, the
    pills excepted) and the worksheet's share code, as rectangles in PDF
    points — what the box should not cover. */
-function vplObstacles(anns, pdfPage, withShareQr) {
+function vplObstacles(anns, pdfPage, withShareQr, pgs) {
   var out = [];
-  var info = pages[0];
+  var info = (Array.isArray(pgs) ? pgs : pages)[0];
   (anns || []).forEach(function (a) {
     if (!a || a.page !== 1 || a.type === 'video' || !info || !info.viewport1) return;
     try {
@@ -35773,7 +36134,7 @@ function vplObstacles(anns, pdfPage, withShareQr) {
 }
 
 /* Where the box goes on page 1 of the pdf-lib document, or null. */
-function vplPlacement(pdfPage, anns, withShareQr, ink) {
+function vplPlacement(pdfPage, anns, withShareQr, ink, pgs) {
   if (!vplReady() || !pdfPage) return null;
   var box;
   try {
@@ -35782,7 +36143,7 @@ function vplPlacement(pdfPage, anns, withShareQr, ink) {
   } catch (e) {
     box = { x: 0, y: 0, width: pdfPage.getWidth(), height: pdfPage.getHeight() };
   }
-  return window.VideoPlaylist.pure.choosePlacement(box, vplObstacles(anns, pdfPage, withShareQr), ink);
+  return window.VideoPlaylist.pure.choosePlacement(box, vplObstacles(anns, pdfPage, withShareQr, pgs), ink);
 }
 
 /* After an export: says what happened to the videos, once. */
@@ -35831,22 +36192,28 @@ function akoShareQr() {
   try { return shareUrl(currentDocId); } catch (e) { return ''; }
 }
 
-function akoContext(trigger, fp) {
+function akoContext(trigger, fp, opts) {
   var P = window.AnswerKeyOnline.pure;
   return {
     teacher: wheelTeacher(), practice: !!practiceMode, docId: currentDocId || '',
     hasPdf: !!(pdfDoc && pdfBytes), entries: akoEntries, online: akoOnline,
-    lessonDay: P.lastLessonDay(annotations), now: Date.now(), fp: fp || ''
+    lessonDay: P.lastLessonDay(annotations), now: Date.now(), fp: fp || '',
+    // 📮 v1.227.0: trigger 'class' files under the live class's own day.
+    classDay: opts && opts.classDay || ''
   };
 }
 
 /* The whole run for one trigger: 'lesson' | 'save' | 'open' | 'manual'.
    Resolves to the filed entry, or null. */
-async function akoPublish(trigger) {
+async function akoPublish(trigger, opts) {
   if (!akoReady()) return null;
-  if (akoRunning) { if (!akoAgain || trigger === 'lesson' || trigger === 'manual') akoAgain = trigger; return null; }
+  if (akoRunning) {
+    // A live class's key waits its turn in liveClassFile (it is asked with a day).
+    if (trigger !== 'class' && (!akoAgain || trigger === 'lesson' || trigger === 'manual')) akoAgain = trigger;
+    return null;
+  }
   var P = window.AnswerKeyOnline.pure;
-  var first = P.plan(trigger, akoContext(trigger, ''));
+  var first = P.plan(trigger, akoContext(trigger, '', opts));
   if (!first.day) return null;
   // 📎 A PDF the teacher put up by hand for that day stays until they replace it themselves.
   if (trigger !== 'manual' && akoManualDays[first.day]) return null;
@@ -35860,7 +36227,7 @@ async function akoPublish(trigger) {
     var videos = typeof vplLinkFor === 'function' ? await vplLinkFor(anns, true) : null;
     var qr = akoShareQr();
     var fp = P.fingerprint([json, videos ? videos.url : '', qr, pdfBytes ? pdfBytes.byteLength || pdfBytes.length || 0 : 0, pdfDoc ? pdfDoc.numPages : 0]);
-    var plan = P.plan(trigger, akoContext(trigger, fp));
+    var plan = P.plan(trigger, akoContext(trigger, fp, opts));
     if (!plan.day || currentDocId !== docAtStart) return null;
     var lappQr = typeof lappQrLinks === 'function' ? await lappQrLinks(anns) : null;
     if (currentDocId !== docAtStart || practiceMode) return null;
@@ -35883,9 +36250,10 @@ async function akoPublish(trigger) {
     }
     filed = P.cleanEntry(plan.day, entry);
     delete akoManualDays[plan.day];
-    if (trigger !== 'save') toast('📄 The answer key for ' + P.dayLabel(plan.day) + ' is on Polymath Online' + (videos ? ', with the QR code to ' + videos.count + (videos.count === 1 ? ' video.' : ' videos.') : '.'), 4800);
+    if (trigger !== 'save' && trigger !== 'class') toast('📄 The answer key for ' + P.dayLabel(plan.day) + ' is on Polymath Online' + (videos ? ', with the QR code to ' + videos.count + (videos.count === 1 ? ' video.' : ' videos.') : '.'), 4800);
   } catch (e) {
     console.warn('The answer key could not be put on Polymath Online', e);
+    if (trigger === 'class') throw e;
     if (trigger === 'lesson' || trigger === 'manual') toast('The answer key could not be put on Polymath Online yet — it will try again at the next save.', 5200);
   } finally {
     akoRunning = false;
@@ -36006,7 +36374,7 @@ async function faBringUp(id, data) {
    portal counts it as up to date. */
 async function faVideosNow(id) {
   if (!vplReady()) throw new Error('the video list is still loading.');
-  var lessons = (annotations || []).filter(function (a) { return a && a.type === 'video' && a.url && a.lessonRecording; }).length;
+  var lessons = (annotations || []).filter(function (a) { return a && a.type === 'video' && a.url && (a.lessonRecording || (akoReady() && window.AnswerKeyOnline.pure.isLiveClassPill(a))); }).length;
   var pl = vplPlaylistFor(annotations);
   if (!pl) {
     if (vplDocPub) await vplForget(id);
@@ -39501,6 +39869,7 @@ async function performSave() {
     if (typeof llibAfterSave === 'function') llibAfterSave();   // 📚 the living app library
     if (typeof vplAfterSave === 'function') vplAfterSave();     // 🎬 one link to every video
     if (typeof akoAfterSave === 'function') akoAfterSave();     // 📄 the day's answer key on Polymath Online
+    if (typeof wsDoneAfterSave === 'function') wsDoneAfterSave(); // ✅ the class's worksheet finished? (v1.227.0)
     startLivePresence(); // now it exists, it can advertise that it is live
     dirty = false;
     scheduleDraftSave(); // mark the local draft clean too
@@ -39576,6 +39945,7 @@ async function autoSave() {
     if (typeof llibAfterSave === 'function') llibAfterSave();
     if (typeof vplAfterSave === 'function') vplAfterSave();     // 🎬 one link to every video
     if (typeof akoAfterSave === 'function') akoAfterSave();     // 📄 the day's answer key on Polymath Online
+    if (typeof wsDoneAfterSave === 'function') wsDoneAfterSave(); // ✅ the class's worksheet finished? (v1.227.0)
   } catch (e) {
     console.error('Auto-save failed', e);
     if (isSharedVisitor() && e && e.code === 'permission-denied') {
@@ -40511,6 +40881,18 @@ var LessonClock = (function () {
    *        first move goes.
    *      · An archived class, a class with no day or lesson time, and the last
    *        worksheet of a list stay where they are.
+   *      · ONLY A FINISHED WORKSHEET MOVES (portal v1.24.0, Ans Key v1.227.0).
+   *        Zhi Kai, 7 Dec 2026: "do not move on to the next worksheet until all
+   *        questions in the previous worksheet has been completed or when i
+   *        manually indicated so". A lesson that is over moves the class on
+   *        only when the worksheet it is on is DONE: `doneDocs[<worksheet id>]`
+   *        on the class, written by Ans Key once the teacher's answers cover
+   *        the worksheet. Until then the class stays on it, lesson after
+   *        lesson. The teacher's own moves (Finished, Make current, opening the
+   *        Next worksheet in Ans Key) are the manual way on, as before. A
+   *        worksheet done after its lesson moves the class at once (the lesson
+   *        is already over); one done during a lesson moves it when that lesson
+   *        is over.
    * 2. ANSWER KEYS AND VIDEOS OF A LESSON ARE OUT AT ITS RELEASE. A student
    *    sees a class day's answer key PDF and the lesson videos recorded in a
    *    lesson only once that lesson is over (`dayOpen`, `recordingOpen`). The
@@ -40648,6 +41030,26 @@ var LessonClock = (function () {
       if (list.length && finished && finished >= list[0].start && finished < list[0].release) list = list.slice(1);
       return list;
     }
+    /* Is a worksheet of the class finished (`doneDocs`, a time or true)? */
+    function isDone(course, id) {
+      var m = course && course.doneDocs;
+      if (!m || typeof m !== 'object' || !id || !Object.prototype.hasOwnProperty.call(m, id)) return false;
+      return m[id] === true || stampMs(m[id]) > 0;
+    }
+  
+    /* From when a worksheet's done mark can move the class (ms), or Infinity
+       when it is not done. Marked DURING one of the class's lessons: at the end
+       of that lesson (the class is still on it); otherwise at once. `true`
+       (no time) counts from the start. */
+    function doneFrom(course, id) {
+      if (!isDone(course, id)) return Infinity;
+      var v = course.doneDocs[id];
+      if (v === true) return 0;
+      var t = stampMs(v);
+      var lesson = course && validSlot(course.slot) ? lessonOn(course.day, course.slot, sgDayKey(t)) : null;
+      return lesson && t >= lesson.start && t < lesson.release ? lesson.release : t;
+    }
+  
     // A manual Next (Ans Key's `nextIndex`) that is a real other place, or -1.
     function manualNext(course, at) {
       var ids = idsOf(course);
@@ -40655,8 +41057,10 @@ var LessonClock = (function () {
       return n >= 0 && n < ids.length && n !== at ? n : -1;
     }
     /* The class as it stands at `now`: the same object when no lesson has
-       ended since its place was written, otherwise a copy with
-         currentIndex, currentDocId   moved one per lesson over (last one stays)
+       ended since its place was written (or the worksheet it is on is not
+       done), otherwise a copy with
+         currentIndex, currentDocId   moved one per lesson over, while the
+                                      worksheet it is on is done (last one stays)
          progressAt                   the release that moved it last (ms)
          nextIndex, nextDocId         gone (a manual Next is used up)
          autoMoved                    how many worksheets it moved
@@ -40669,14 +41073,35 @@ var LessonClock = (function () {
       var at = Math.min(storedIndex(course), ids.length - 1);
       var from = at;
       var manual = manualNext(course, at);
-      lessons.forEach(function (lesson, i) {
-        if (i === 0 && manual >= 0) at = manual;
-        else if (at + 1 < ids.length) at += 1;
-      });
-      if (at === from) return course;      // on the last worksheet: it stays
+      var n = Number(now);
+      if (!isFinite(n) || n <= 0) n = Date.now();
+      // Walk the lessons over in order. `waiting` is the end of the latest
+      // lesson over on the worksheet the class is on that has not moved it
+      // (0: none since it came onto it). The class moves when that worksheet's
+      // done mark counts (`doneFrom`) — at the end of the lesson, or later
+      // when it is finished after the lesson — and every lesson waiting on it
+      // is used up by that one move.
+      var last = 0, waiting = 0, i = 0;
+      for (var guard = 0; guard < 4 * MAX_LESSONS + 8; guard++) {
+        var nextEnd = i < lessons.length ? lessons[i].release : Infinity;
+        if (waiting) {
+          var ready = doneFrom(course, ids[at]);
+          if (ready <= nextEnd && ready <= n) {
+            var to = !last && manual >= 0 ? manual : at + 1 < ids.length ? at + 1 : at;
+            if (to === at) break;          // on the last worksheet: it stays
+            at = to;
+            last = Math.max(ready, waiting);
+            waiting = 0;
+            continue;
+          }
+        }
+        if (i >= lessons.length) break;
+        waiting = lessons[i].release;
+        i++;
+      }
+      if (at === from || !last) return course;
       var out = {};
       Object.keys(course).forEach(function (k) { out[k] = course[k]; });
-      var last = lessons[lessons.length - 1].release;
       out.currentIndex = at;
       out.currentDocId = ids[at];
       out.progressAt = last;
@@ -40729,7 +41154,7 @@ var LessonClock = (function () {
     return {
       SG_OFFSET_MS: SG_OFFSET_MS, DAYS: DAYS, START_HOURS_WEEKDAY: START_HOURS_WEEKDAY, START_HOURS_WEEKEND: START_HOURS_WEEKEND,
       LESSON_MINUTES: LESSON_MINUTES, RELEASE_AFTER_MINUTES: RELEASE_AFTER_MINUTES,
-      stampMs: stampMs, sgDayKey: sgDayKey, startHour: startHour, lessonOn: lessonOn, lessonsBetween: lessonsBetween,
+      stampMs: stampMs, isDone: isDone, doneFrom: doneFrom, sgDayKey: sgDayKey, startHour: startHour, lessonOn: lessonOn, lessonsBetween: lessonsBetween,
       nextRelease: nextRelease, anchorOf: anchorOf, lessonsOver: lessonsOver, courseNow: courseNow, nextChange: nextChange,
       dayReleaseAt: dayReleaseAt, dayOpen: dayOpen, recordingOpen: recordingOpen
     };
@@ -44361,11 +44786,16 @@ function fitPdfText(text, font, size, maxW) {
 async function buildAnnotatedPdf(includeTs, opts) {
   opts = opts || {};
   var anns = opts.anns || annotations;
+  // 📮 v1.227.0: `opts.src` = { bytes, pages, pdf } builds the key of a
+  // worksheet that is NOT on the screen (a live class filed after it ended);
+  // without it, the open worksheet as always.
+  var srcBytes = opts.src && opts.src.bytes ? opts.src.bytes : pdfBytes;
+  var srcPages = opts.src && Array.isArray(opts.src.pages) ? opts.src.pages : pages;
   var PDFDocument = PDFLib.PDFDocument;
   var rgb = PDFLib.rgb;
   var StandardFonts = PDFLib.StandardFonts;
   var LineCapStyle = PDFLib.LineCapStyle;
-  var outDoc = await PDFDocument.load(pdfBytes);
+  var outDoc = await PDFDocument.load(srcBytes);
   var font = await outDoc.embedFont(StandardFonts.Helvetica);
   var fontBold = await outDoc.embedFont(StandardFonts.HelveticaBold);
   var styledFonts = Object.create(null);
@@ -44380,10 +44810,10 @@ async function buildAnnotatedPdf(includeTs, opts) {
   var noteImages = await embedAiNoteImages(outDoc, anns);
   // 🎬 One link to every video (v1.195.0): measured before the synchronous
   // drawing pass, because drawing page 1 small is not synchronous either.
-  var vplInk = opts.videos && typeof vplInkMeter === 'function' ? await vplInkMeter() : null;
+  var vplInk = opts.videos && typeof vplInkMeter === 'function' ? await vplInkMeter(opts.src ? opts.src.pdf : null) : null;
 
     anns.forEach(function (a) {
-      var pageInfo = pages[a.page - 1];
+      var pageInfo = srcPages[a.page - 1];
       if (!pageInfo) return;
       var page = outDoc.getPage(a.page - 1);
       var H = page.getHeight();
@@ -44557,7 +44987,7 @@ async function buildAnnotatedPdf(includeTs, opts) {
   if (opts.lappQr && window.LivingApps && window.QuestionBank) {
     anns.forEach(function (a) {
       var link = opts.lappQr[a.id];
-      var pageInfo = pages[a.page - 1];
+      var pageInfo = srcPages[a.page - 1];
       if (!link || !annLivingApp(a) || !pageInfo) return;
       try {
         var vp = pageInfo.viewport1;
@@ -44583,7 +45013,7 @@ async function buildAnnotatedPdf(includeTs, opts) {
   if (opts.videos && opts.videos.url && window.VideoPlaylist && window.QuestionBank && outDoc.getPageCount()) {
     try {
       var vplPage = outDoc.getPage(0);
-      var vplSpot = vplPlacement(vplPage, anns, !!opts.qr, vplInk);
+      var vplSpot = vplPlacement(vplPage, anns, !!opts.qr, vplInk, srcPages);
       if (vplSpot) {
         window.VideoPlaylist.drawOnPdf(outDoc, vplPage, {
           url: opts.videos.url, count: opts.videos.count, spot: vplSpot, lib: PDFLib, font: font, fontBold: fontBold,
@@ -46640,8 +47070,10 @@ loadAiNotePrefs();
 <script>bankQInit();</script>
 <script src="living-question.js"></script>
 <script src="living-apps.js"></script>
-<script src="video-playlist.js?v=1.196.0"></script>
-<script src="answer-key-online.js?v=1.197.0"></script>
+<script src="video-playlist.js?v=1.227.0"></script>
+<script src="answer-key-online.js?v=1.227.0"></script>
+<script src="live-class-filing.js?v=1.227.0"></script>
+<script src="worksheet-done.js?v=1.227.0"></script>
 <script src="class-summary.js?v=1.204.0"></script>
 <script src="receipts.js?v=1.205.0"></script>
 <script>rcptInit();</script>

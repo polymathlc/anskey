@@ -477,6 +477,8 @@ test('🔁 every place that fetches a class PDF passes its pdfVersion', () => {
    Next worksheets by itself after the lesson. Every lesson that is over (at
    the next lesson time: 5pm for 3 to 4:45pm) moves the class one on. */
 const sg = (s) => Date.parse(s + '+08:00');
+// v1.227.0: only a FINISHED worksheet moves on by itself (`doneDocs`).
+const allDone = (ids) => Object.fromEntries(ids.map((id) => [id, true]));
 
 test('⏰ the clock is the same file as Polymath Online\'s and is loaded here', () => {
   const c = makeContext();
@@ -488,7 +490,7 @@ test('⏰ the clock is the same file as Polymath Online\'s and is loaded here', 
 test('⏰ a class taught from its Current worksheet moves on when the lesson is over', () => {
   const c = makeContext({ currentUser: { email: 'teacher@example.test' } });
   const raw = { id: 'k1', title: 'P5 Science · Saturday 9am', day: 'Saturday', slot: 0, worksheetIds: tenSheets(), currentIndex: 3, releasedThrough: 6,
-    progressAt: sg('2026-11-07T09:30:00') };
+    progressAt: sg('2026-11-07T09:30:00'), doneDocs: allDone(tenSheets()) };
   const now = c.onlineClockNow(raw, sg('2026-11-16T21:27:00'));
   assert.equal(now.currentIndex, 5, 'over on 7 Nov and 14 Nov: Current is worksheet 6');
   assert.equal(c.onlineClassAt(now), 5);
@@ -500,7 +502,7 @@ test('⏰ a class taught from its Current worksheet moves on when the lesson is 
 
 test('⏰ the watched class lists are kept as they stand now, and redrawn when a lesson ends', () => {
   const c = makeContext({ currentUser: { email: 'teacher@example.test' } });
-  c.onlineCoursesRaw = { k1: { id: 'k1', day: 'Monday', slot: 0, worksheetIds: tenSheets(), currentIndex: 1, progressAt: Date.now() - 30 * 864e5 } };
+  c.onlineCoursesRaw = { k1: { id: 'k1', day: 'Monday', slot: 0, worksheetIds: tenSheets(), currentIndex: 1, progressAt: Date.now() - 30 * 864e5, doneDocs: allDone(tenSheets()) } };
   c.onlineCoursesLoaded = true;
   c.onlineCoursesDerive(true);
   assert.ok(c.onlineCourses.k1.currentIndex >= 5, 'four or more Monday lessons over: moved on');
@@ -509,7 +511,7 @@ test('⏰ the watched class lists are kept as they stand now, and redrawn when a
 
 test('⏰ opening a worksheet the clock already finished does not take the class back', async () => {
   let written = null;
-  const course = { title: 'P5 Science', day: 'Monday', slot: 0, worksheetIds: tenSheets(), currentIndex: 1, releasedThrough: 4, progressAt: Date.now() - 15 * 864e5 };
+  const course = { title: 'P5 Science', day: 'Monday', slot: 0, worksheetIds: tenSheets(), currentIndex: 1, releasedThrough: 4, progressAt: Date.now() - 15 * 864e5, doneDocs: allDone(tenSheets()) };
   const c = makeContext({
     currentUser: { email: 'teacher@example.test' },
     db: {
@@ -528,7 +530,7 @@ test('⏰ opening a worksheet the clock already finished does not take the class
 
 test('⏰ Finished counts from where the class stands now and stamps the clock', async () => {
   let written = null;
-  const course = { title: 'P5 Science', day: 'Monday', slot: 0, worksheetIds: tenSheets(), currentIndex: 1, releasedThrough: 4, progressAt: Date.now() - 8 * 864e5 };
+  const course = { title: 'P5 Science', day: 'Monday', slot: 0, worksheetIds: tenSheets(), currentIndex: 1, releasedThrough: 4, progressAt: Date.now() - 8 * 864e5, doneDocs: allDone(tenSheets()) };
   const c = makeContext({
     currentUser: { email: 'teacher@example.test' },
     db: {
