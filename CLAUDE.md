@@ -18,6 +18,34 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 📮 Live class filing, answer keys online, worksheet done (v1.230.0)
+
+- **`live-class-filing.js`** (`window.LiveClassFiling.pure`): `plan(rec, courses, clock)` finds the class of the record's
+  `slot` (`coursesFor`, `slotParts`, `labelHints`) and the worksheet it was on at `startedAt + SETTLE_MS`
+  (`courseDocAt` via `LessonClock.courseNow`); `needsFiling(rec)` (no `filed`, an older `VERSION`, or a `videos` id
+  not in `filed.videos`); `pillAction` / `withoutPill` move a `liveClassVideo` pill; `filedRecord` is what is written
+  back as `rec.filed`. `SWEEP_DAYS` 14.
+- **Glue `📮 Live class filing — glue`** (after End live class glue): `liveClassFile(epoch, opts)` (serialised by
+  `lcfChain`) → `lcfFileNow` waits for `onlineCoursesReady`, attaches the pill to the planned worksheet, detaches it from
+  any other (`liveClassDetachVideo`), `faFlush` when the open doc is touched, then `lcfKeyFor` (open doc:
+  `akoPublish('class', {classDay})`; otherwise `akoPublishDoc(docId, day)`, which builds the key headlessly from
+  `onlinePdfBytes` with the SAME fingerprint recipe and `buildAnnotatedPdf({src})`). Triggers: `liveClassRecSaved`
+  (force), `liveClassSaveSession` with `endedAt` (`liveClassFileSoon`), `liveClassRoleChanged` (`liveClassFileSweepSoon`,
+  once per uid, deferred while `lessonBusy()`). Demo records are never filed.
+- **answer-key-online.js**: trigger `class` files under `ctx.classDay` and is never blocked as not-online; `save` uses
+  the newest filed day. `manualDays` are never replaced. `buildAnnotatedPdf` labels go through `winAnsiSafe` (a 🎥
+  threw "WinAnsi cannot encode" and killed the whole PDF).
+- **videos.html** reads `pdfAnnotator/<ws>.answerKeys` over Firestore REST (`P.answerKeyDocUrl`, `P.newestAnswerKey`,
+  `keyPdfUrlOk`) and links the PDF itself. Never link the app from it.
+- **The lesson clock now waits for done**: `doneDocs[id]` (true or a timestamp) on `onlineCourses/{id}`; `isDone`,
+  `doneFrom`. Lessons ending while the current worksheet is not done are waiting; one move consumes them all. The
+  clock is byte for byte cer `online/lesson-clock.js` = `shop-function/functions/lesson-clock.js` = the inline copy
+  here (two-space indented). Change all three together.
+- **`worksheet-done.js`** (`window.WorksheetDone.pure`: `check`, `isAnswerMark`, `questionPagesOf`, `classesOn`,
+  `writeFor`, `sayWhy`) + glue `✅ Worksheet done — glue` (`wsDoneCheckNow` after both saves and a ★ toggle) writes or
+  deletes `doneDocs.{docId}` on each started class whose current worksheet this is.
+- Run `node --test tools/live-class-filing-tests.mjs tools/answer-key-online-tests.mjs tools/video-playlist-tests.mjs
+  tools/online-tests.mjs`, `node tools/class-queue-check.mjs` and `node tools/live-class-filing-check.mjs`.
 ## 😀 Live class: Zoom's basics, and 📒 every child's live record (v1.229.0)
 
 - **Pure** (`live-class.js`): `REACTIONS`, `STATUSES` (`cleanStatus`, `statusTally`); `VIEWS` (`cleanView`),

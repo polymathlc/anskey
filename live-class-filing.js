@@ -1,0 +1,258 @@
+/* 📮 Live class filing — which worksheet a live class's video and answer key
+ * belong to (v1.230.0)
+ *
+ * A live class knows its LESSON TIME: the slot the server opened it for
+ * (`MON-2` = Monday 5:00pm, from the /office timetable) and that slot's label
+ * ("Mon 5:00pm · P6 Mathematics"). Polymath Online's class lists
+ * (`onlineCourses/{id}` = { day: 'Monday', slot: 0|1|2, level, subject,
+ * worksheetIds, currentIndex, … }) say which worksheet each class is on.
+ *
+ * Before v1.230.0 the recording was put on whichever worksheets happened to be
+ * on the teacher's screen while it recorded. Start the 7pm Science class with
+ * the 5pm Maths worksheet still open and the Science video landed on the Maths
+ * worksheet, and the Science class on Polymath Online got nothing.
+ *
+ * Now the CLASS decides:
+ *   1. the class lists for that day and lesson time (and, when two share it,
+ *      the level and subject in the slot's label) are the class's lists;
+ *   2. the worksheets of THOSE lists that were on the screen during the class
+ *      are what was taught;
+ *   3. if none of them was on the screen, the worksheet the class was on when
+ *      it started (the lesson clock, `courseNow`) is what was taught;
+ *   4. a worksheet that belongs to ANOTHER class is never given the video;
+ *   5. with no class list for the lesson time at all, the old rule stands
+ *      (the worksheets on the screen), so nothing is lost.
+ *
+ * Pure: no Firebase, no DOM. index.html holds the glue
+ * (`📮 Live class filing — glue`).
+ */
+(function (root) {
+  'use strict';
+
+  var VERSION = 1;                     // bump to make every recent class be filed again
+  var DAY_CODES = { MON: 'Monday', TUE: 'Tuesday', WED: 'Wednesday', THU: 'Thursday', FRI: 'Friday', SAT: 'Saturday', SUN: 'Sunday' };
+  var DOC_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+  var JOB_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+  var AT_MIN = Date.UTC(2020, 0, 1);
+  var AT_MAX = Date.UTC(2100, 0, 1);
+  var SETTLE_MS = 5 * 60 * 1000;       // where the class stood five minutes in
+  var SWEEP_DAYS = 14;                 // classes this recent are checked again on boot
+  var DOCS_MAX = 6;
+
+  function str(v) { return v == null ? '' : String(v); }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  /* 'MON-2' → { day: 'Monday', slot: 1 } (slot 0–2 = the 1st–3rd lesson of
+     the day), or null. */
+  function slotParts(slotId) {
+    var m = /^([A-Z]{3})-([1-3])$/.exec(str(slotId).trim().toUpperCase());
+    if (!m || !DAY_CODES[m[1]]) return null;
+    return { day: DAY_CODES[m[1]], slot: Number(m[2]) - 1 };
+  }
+
+  /* What the slot's label says about the class: its level (P1–P6, Sec n)
+     and subject ('math' | 'science' | ''). */
+  function labelHints(label) {
+    var s = str(label);
+    var lv = /\bP\s?([1-6])\b/i.exec(s);
+    var sec = /\bSec(?:ondary)?\s?([1-5])\b/i.exec(s);
+    var level = lv ? 'P' + lv[1] : sec ? 'S' + sec[1] : '';
+    var math = /\bmath(?:s|ematics)?\b/i.test(s);
+    var sci = /\bscience\b/i.test(s);
+    return { level: level, subject: math && !sci ? 'math' : sci && !math ? 'science' : '' };
+  }
+
+  function levelKey(v) {
+    var s = str(v).trim().toUpperCase().replace(/\s+/g, '');
+    var p = /^P(?:RIMARY)?([1-6])$/.exec(s);
+    if (p) return 'P' + p[1];
+    var q = /^S(?:EC(?:ONDARY)?)?([1-5])$/.exec(s);
+    return q ? 'S' + q[1] : s;
+  }
+  function subjectKey(v) {
+    var s = str(v).toLowerCase();
+    if (/math/.test(s)) return 'math';
+    if (/sci/.test(s)) return 'science';
+    return s;
+  }
+
+  function listOf(courses) {
+    if (Array.isArray(courses)) return courses.filter(Boolean);
+    if (!courses || typeof courses !== 'object') return [];
+    return Object.keys(courses).map(function (k) {
+      var c = courses[k];
+      if (!c || typeof c !== 'object') return null;
+      return c.id ? c : Object.assign({ id: k }, c);
+    }).filter(Boolean);
+  }
+  function idsOf(course) { return course && Array.isArray(course.worksheetIds) ? course.worksheetIds.filter(function (x) { return DOC_ID_RE.test(str(x)); }) : []; }
+
+  /* The class lists a lesson time belongs to. All the lists on that day and
+     lesson time; when more than one, the ones whose level and subject agree
+     with the label (a list that says nothing about one of them is not ruled
+     out by it). */
+  function coursesFor(courses, slotId, label) {
+    var at = slotParts(slotId);
+    if (!at) return [];
+    var same = listOf(courses).filter(function (c) {
+      return !c.archived && c.day === at.day && c.slot === at.slot && idsOf(c).length;
+    });
+    if (same.length < 2) return same;
+    var hint = labelHints(label);
+    var fit = same.filter(function (c) {
+      if (hint.level && c.level && levelKey(c.level) !== hint.level) return false;
+      if (hint.subject && c.subject && subjectKey(c.subject) !== hint.subject && subjectKey(c.subject) !== 'both') return false;
+      return true;
+    });
+    return fit.length ? fit : same;
+  }
+
+  /* The worksheet a class was on at `at` (ms): the lesson clock's answer
+     when it is given (`clock.courseNow`), the stored place otherwise;
+     worksheet 1 when the class has not started its list. */
+  function courseDocAt(course, at, clock) {
+    var ids = idsOf(course);
+    if (!ids.length) return '';
+    var c = course;
+    if (clock && typeof clock.courseNow === 'function' && Number(at) > 0) {
+      try { c = clock.courseNow(course, Number(at) + SETTLE_MS) || course; } catch (e) { c = course; }
+    }
+    var i = typeof c.currentIndex === 'number' && isFinite(c.currentIndex) ? Math.floor(c.currentIndex) : -1;
+    if (i < 0) i = 0;
+    if (i >= ids.length) i = ids.length - 1;
+    var id = str(c.currentDocId);
+    return ids.indexOf(id) === i ? id : ids[i];
+  }
+
+  /* The whole decision:
+       { courses: [course ids], docs: [worksheet ids that get the video and
+         the key], dropped: [worksheets on the screen that do NOT get it],
+         why: 'taught' | 'class-current' | 'no-class' | 'no-slot' }
+     `openDocs` are the worksheets the recording saw on the screen, in order. */
+  function plan(o) {
+    o = o || {};
+    var open = [];
+    (Array.isArray(o.openDocs) ? o.openDocs : []).forEach(function (d) {
+      var id = str(d && typeof d === 'object' ? d.id : d);
+      if (DOC_ID_RE.test(id) && open.indexOf(id) < 0) open.push(id);
+    });
+    if (!slotParts(o.slotId)) return { courses: [], docs: open.slice(0, DOCS_MAX), dropped: [], why: 'no-slot' };
+    var mine = coursesFor(o.courses, o.slotId, o.slotLabel);
+    if (!mine.length) return { courses: [], docs: open.slice(0, DOCS_MAX), dropped: [], why: 'no-class' };
+    var mineIds = {};
+    mine.forEach(function (c) { idsOf(c).forEach(function (id) { mineIds[id] = true; }); });
+    var taught = open.filter(function (id) { return mineIds[id]; });
+    var docs, why;
+    if (taught.length) { docs = taught; why = 'taught'; }
+    else {
+      docs = [];
+      mine.forEach(function (c) { var id = courseDocAt(c, o.startedAt, o.clock); if (id && docs.indexOf(id) < 0) docs.push(id); });
+      why = 'class-current';
+    }
+    docs = docs.slice(0, DOCS_MAX);
+    return {
+      courses: mine.map(function (c) { return str(c.id); }),
+      docs: docs,
+      dropped: open.filter(function (id) { return docs.indexOf(id) < 0; }),
+      why: why
+    };
+  }
+
+  /* The calendar day of the class on this device ('YYYY-MM-DD'), the same
+     reading answer-key-online.js's dayKey uses. */
+  function classDay(ms) {
+    var n = Number(ms);
+    if (!(n >= AT_MIN && n < AT_MAX)) return '';
+    var d = new Date(n);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function mark(jobId) { return JOB_ID_RE.test(str(jobId)) ? 'lc:' + str(jobId) : ''; }
+
+  /* What a worksheet's annotations need for one recording:
+       'add'    — the target has no pill for it,
+       'update' — it has one, with another link or no length,
+       'remove' — a worksheet that must not have it has it,
+       ''       — nothing to do. */
+  function pillAction(anns, jobId, url, isTarget, durationMs) {
+    var m = mark(jobId);
+    if (!m) return '';
+    var mine = (Array.isArray(anns) ? anns : []).filter(function (a) { return a && a.type === 'video' && a.liveClassVideo === m; });
+    if (!isTarget) return mine.length ? 'remove' : '';
+    if (!mine.length) return 'add';
+    var d = Math.max(0, Math.floor(Number(durationMs) || 0));
+    return mine.some(function (a) { return a.url !== url || (d && Number(a.durationMs) !== d); }) ? 'update' : '';
+  }
+
+  /* Takes this recording's pills off a list (a copy). */
+  function withoutPill(anns, jobId) {
+    var m = mark(jobId);
+    return (Array.isArray(anns) ? anns : []).filter(function (a) { return !(a && a.type === 'video' && a.liveClassVideo === m); });
+  }
+
+  /* Which recent records the boot sweep looks at again: a real lesson time,
+     not a demo, started in the last SWEEP_DAYS, over (ended, or started more
+     than three hours ago), and not yet filed by this version. */
+  function needsFiling(rec, now) {
+    if (!rec || rec.demo) return false;
+    if (!slotParts(rec.slot)) return false;
+    var t = Number(now) || Date.now();
+    var started = Number(rec.startedAt) || Number(rec.epoch) || 0;
+    if (!(started >= AT_MIN) || t - started > SWEEP_DAYS * 86400000) return false;
+    var over = Number(rec.endedAt) > 0 || t - started > 3 * 3600000;
+    if (!over) return false;
+    var f = rec.filed;
+    if (!(f && typeof f === 'object' && Number(f.v) >= VERSION)) return true;
+    // A recording that finished uploading after the class was filed has
+    // not been put on the class's worksheet yet.
+    var seen = Array.isArray(f.videos) ? f.videos.map(str) : [];
+    return videoIds(rec.videos).some(function (id) { return seen.indexOf(id) < 0; });
+  }
+
+  /* The ids of a record's recordings that have a link, in a fixed order. */
+  function videoIds(videos) {
+    if (!videos || typeof videos !== 'object') return [];
+    return Object.keys(videos).filter(function (k) {
+      var v = videos[k];
+      return JOB_ID_RE.test(k) && v && typeof v === 'object' && typeof v.url === 'string' && v.url;
+    }).sort();
+  }
+
+  /* The worksheets the recordings saw on the screen, in the order they
+     were first seen (each recording's `docs`). */
+  function openDocsOf(videos) {
+    var out = [];
+    videoIds(videos).forEach(function (k) {
+      var d = videos[k].docs;
+      (Array.isArray(d) ? d : []).forEach(function (x) {
+        var id = str(x && typeof x === 'object' ? x.id : x);
+        if (DOC_ID_RE.test(id) && out.indexOf(id) < 0) out.push(id);
+      });
+    });
+    return out;
+  }
+
+  /* Plain data for the record's `filed` field. */
+  function filedRecord(p, keys, now, videos) {
+    return {
+      v: VERSION,
+      at: Number(now) || Date.now(),
+      videos: (Array.isArray(videos) ? videos : []).filter(function (id) { return JOB_ID_RE.test(str(id)); }).slice(0, 20).map(str),
+      why: str(p && p.why).slice(0, 20),
+      courses: (p && p.courses || []).slice(0, DOCS_MAX).map(str),
+      docs: (p && p.docs || []).slice(0, DOCS_MAX).map(str),
+      keys: keys && typeof keys === 'object' ? keys : {}
+    };
+  }
+
+  var api = {
+    pure: {
+      VERSION: VERSION, SETTLE_MS: SETTLE_MS, SWEEP_DAYS: SWEEP_DAYS, DOCS_MAX: DOCS_MAX,
+      slotParts: slotParts, labelHints: labelHints, coursesFor: coursesFor, courseDocAt: courseDocAt,
+      plan: plan, classDay: classDay, mark: mark, pillAction: pillAction, withoutPill: withoutPill,
+      needsFiling: needsFiling, filedRecord: filedRecord, videoIds: videoIds, openDocsOf: openDocsOf
+    }
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.LiveClassFiling = api;
+})(typeof window !== 'undefined' ? window : globalThis);

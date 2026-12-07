@@ -293,8 +293,8 @@ test('the PDF leaves the pills off only when the link goes on', () => {
   const build = section('async function buildAnnotatedPdf(', 'async function downloadAnnotated(');
   assert.match(build, /a\.type === 'video'\) \{[\s\S]{0,200}if \(opts\.videos\) return;/);
   assert.match(build, /opts\.videos && opts\.videos\.url[\s\S]*VideoPlaylist\.drawOnPdf\(outDoc, vplPage/);
-  assert.match(build, /vplPlacement\(vplPage, anns, !!opts\.qr, vplInk\)/, 'the share code is an obstacle');
-  assert.ok(build.indexOf('await vplInkMeter()') < build.indexOf('anns.forEach'), 'measured before the synchronous pass');
+  assert.match(build, /vplPlacement\(vplPage, anns, !!opts\.qr, vplInk, srcPages\)/, 'the share code is an obstacle (on the worksheet being built)');
+  assert.ok(build.indexOf('await vplInkMeter(') < build.indexOf('anns.forEach'), 'measured before the synchronous pass');
   const dl = section('async function downloadAnnotated(', 'function isIOS(');
   assert.match(dl, /await vplLinkFor\(annotations\)/);
   assert.match(dl, /videos: videos/);
@@ -314,7 +314,7 @@ test('only the teacher uploads, every save files it, and a worksheet change forg
   assert.equal(saves.length, 2, 'both the manual save and the auto-save file the list');
   assert.equal((html.match(/vplReadDoc\((d|data)\);/g) || []).length, 2, 'both ways a worksheet arrives read its hosted list');
   assert.match(html, /vplDocPub = null;\s+\/\/ 🎬 a new worksheet/);
-  assert.match(html, /<script src="living-apps\.js"><\/script>\n<script src="video-playlist\.js\?v=1\.196\.0"><\/script>/);
+  assert.match(html, /<script src="living-apps\.js"><\/script>\n<script src="video-playlist\.js\?v=1\.\d+\.\d+"><\/script>/);
 });
 
 test('the player page writes nothing from the file as markup', () => {
@@ -322,7 +322,7 @@ test('the player page writes nothing from the file as markup', () => {
   assert.ok(!/innerHTML/.test(src));
   assert.match(page, /P\.readPublished\(text, want\.hash\)/, 'the file is checked against the code');
   assert.match(page, /P\.mediaUrl\(want\.hash, want\.token\)/, 'the address is rebuilt, never read from the link');
-  assert.match(page, /<script src="video-playlist\.js\?v=1\.196\.0"><\/script>/);
+  assert.match(page, /<script src="video-playlist\.js\?v=1\.\d+\.\d+"><\/script>/);
   assert.ok(!/firebase/i.test(page.replace(/Firebase Storage|Firebase\s+SDK/g, '')), 'no Firebase SDK on the page');
   // Dark mode follows the design rules: tokens on :root, redefined twice.
   assert.match(css, /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\)/);
@@ -414,13 +414,27 @@ test('the player steps through the day order and opens on a #day- link', () => {
   assert.ok(!/play\(index \+ 1/.test(page) && !/play\(index - 1/.test(page));
 });
 
-test('the answer key is one tap away, and always the live one', () => {
-  assert.equal(P.answerKeyLink({ ws: 'doc_1' }), './?ws=doc_1');
-  assert.equal(P.answerKeyLink({ ws: 'doc_1' }, true), './?ws=doc_1&do=print-answers');
-  assert.equal(P.answerKeyLink({ ws: '' }), '');
-  assert.equal(P.answerKeyLink({ ws: 'a/b' }), '');
+test('📄 the answer key is the newest filed PDF, never a link into the app (v1.230.0)', () => {
+  const cfg = { projectId: 'mathgen--app', apiKey: 'AIzaSyAUSI3Uh28IeqASEp0JhH4QPaVt-O3meBo' };
+  assert.equal(P.answerKeyDocUrl({ ws: 'doc_1' }, cfg),
+    'https://firestore.googleapis.com/v1/projects/mathgen--app/databases/(default)/documents/pdfAnnotator/doc_1?key=AIzaSyAUSI3Uh28IeqASEp0JhH4QPaVt-O3meBo&mask.fieldPaths=answerKeys');
+  assert.equal(P.answerKeyDocUrl({ ws: 'a/b' }, cfg), '');
+  assert.equal(P.answerKeyDocUrl({ ws: 'doc_1' }, { projectId: '../x', apiKey: cfg.apiKey }), '');
+  const T = '0f1e2d3c-4b5a-6978-8a9b-acbdcedf0011';
+  const u = (day) => `https://firebasestorage.googleapis.com/v0/b/mathgen--app.firebasestorage.app/o/pdf-annotator%2Flesson-key-doc_1-${day}.pdf?alt=media&token=${T}`;
+  const entry = (url) => ({ mapValue: { fields: { url: { stringValue: url }, at: { integerValue: '1' } } } });
+  const doc = { fields: { answerKeys: { mapValue: { fields: {
+    '2026-11-30': entry(u('2026-11-30')), '2026-12-07': entry(u('2026-12-07')), '2026-12-09': entry('javascript:alert(1)'), junk: entry(u('x'))
+  } } } } };
+  assert.deepEqual(P.newestAnswerKey(doc), { day: '2026-12-07', url: u('2026-12-07') }, 'the newest day with a real PDF');
+  assert.equal(P.newestAnswerKey({}), null);
+  assert.equal(P.newestAnswerKey(null), null);
+  assert.ok(!P.keyPdfUrlOk('https://evil.example/pdf-annotator%2Fx.pdf'));
   assert.match(page, /id="vpKeyLinks" hidden/);
-  assert.match(page, /P\.answerKeyLink\(playlist, true\)/);
+  assert.match(page, /P\.answerKeyDocUrl\(playlist, KEY_CFG\)/);
+  assert.match(page, /P\.newestAnswerKey\(doc\)/);
+  assert.ok(!/P\.answerKeyLink\(/.test(page), 'no link into the Ans Key app');
+  assert.ok(!/do=print-answers/.test(page));
 });
 
 test('every lesson saved files the list at once, and a sheet with no videos takes it off', () => {

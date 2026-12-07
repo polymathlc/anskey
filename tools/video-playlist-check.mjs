@@ -473,7 +473,19 @@ console.log('\n📅 Lesson days');
   });
   await pg.route('https://media.example.org/**', route => route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'audio/wav', body: WAV }));
   await pg.route(/youtube-nocookie\.com|youtube\.com|drive\.google\.com/, route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  // v1.230.0: the 📄 button is the newest answer key PDF filed on the
+  // worksheet (read over Firestore REST), never a link into the Ans Key app.
+  const KEY_OLD = 'https://firebasestorage.googleapis.com/v0/b/mathgen--app.firebasestorage.app/o/pdf-annotator%2Flesson-key-doc1-2026-11-05.pdf?alt=media&token=11111111-2222-4333-8444-555555555555';
+  const KEY_NEW = 'https://firebasestorage.googleapis.com/v0/b/mathgen--app.firebasestorage.app/o/pdf-annotator%2Flesson-key-doc1-2026-11-12.pdf?alt=media&token=66666666-7777-4888-9999-000000000000';
+  let keyAsked = '';
+  await pg.route('https://firestore.googleapis.com/**', route => {
+    keyAsked = route.request().url();
+    const entry = (url) => ({ mapValue: { fields: { url: { stringValue: url } } } });
+    return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json',
+      body: JSON.stringify({ fields: { answerKeys: { mapValue: { fields: { '2026-11-05': entry(KEY_OLD), '2026-11-12': entry(KEY_NEW) } } } } }) });
+  });
   await pg.goto(dviewer);
+  await pg.waitForFunction(() => !document.getElementById('vpKeyLinks').hidden, null, { timeout: 5000 }).catch(() => {});
   await pg.waitForSelector('.vpShell.ready', { timeout: 5000 }).catch(() => {});
   const view = await pg.evaluate(() => ({
     sub: document.getElementById('vpSub').textContent,
@@ -488,7 +500,7 @@ console.log('\n📅 Lesson days');
   ok('…each day’s videos under it, undated videos last',
     JSON.stringify(view.rows) === JSON.stringify(['#Thu 5 Nov', 'Q6 · lesson · 0:01', '#Thu 12 Nov', 'Q5 · video lesson · 0:01', '#More videos', 'Q1 worked solution', 'Q8 on YouTube', 'Q9 on Vimeo']), JSON.stringify(view.rows));
   ok('…it says so, and opens on the first lesson day', /lesson day by lesson day/.test(view.sub) && view.now === 'Q6 · lesson · 0:01' && /Video 1 of 5 · Thu 5 Nov lesson/.test(view.num), JSON.stringify(view));
-  ok('the answer key is one tap away, live in Ans Key', view.key === './?ws=doc1' && view.print === './?ws=doc1&do=print-answers', JSON.stringify(view));
+  ok('the answer key is the newest PDF filed on the worksheet, never the Ans Key app', view.key === KEY_NEW && view.print === KEY_NEW && /pdfAnnotator\/doc1\?/.test(keyAsked) && /mask\.fieldPaths=answerKeys/.test(keyAsked), JSON.stringify(view) + ' ' + keyAsked);
   await pg.click('#vpNextBtn');
   ok('Next follows the day order, not the paper order', await pg.evaluate(() => document.getElementById('vpNowTitle').textContent === 'Q5 · video lesson · 0:01'));
   await pg.click('#vpPrev');

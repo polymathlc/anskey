@@ -810,6 +810,37 @@
     return './?ws=' + encodeURIComponent(pl.ws) + (print ? '&do=print-answers' : '');
   }
 
+  /* 📄 v1.230.0 (Zhi Kai, 7 Dec 2026: "answer key should be most updated
+     version in pdf and not open answer key app"): the page links the
+     worksheet's NEWEST filed answer key PDF (`answerKeys` on its
+     pdfAnnotator document, the same PDF Polymath Online opens), read over
+     Firestore's REST door with the public web key. The link into the Ans Key
+     app is gone; with no PDF filed yet there is no button. */
+  var KEY_PROJECT_RE = /^[a-z0-9-]{4,40}$/;
+  var KEY_API_RE = /^[A-Za-z0-9_-]{20,60}$/;
+  function answerKeyDocUrl(pl, cfg) {
+    cfg = cfg || {};
+    if (!pl || !WS_RE.test(str(pl.ws)) || !KEY_PROJECT_RE.test(str(cfg.projectId)) || !KEY_API_RE.test(str(cfg.apiKey))) return '';
+    return 'https://firestore.googleapis.com/v1/projects/' + cfg.projectId + '/databases/(default)/documents/pdfAnnotator/' +
+      encodeURIComponent(pl.ws) + '?key=' + encodeURIComponent(cfg.apiKey) + '&mask.fieldPaths=answerKeys';
+  }
+  function keyPdfUrlOk(u) {
+    var s = str(u);
+    return s.length < 2000 && /^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/[A-Za-z0-9._-]+\/o\/pdf-annotator%2F[A-Za-z0-9._%-]+\?alt=media&token=[0-9a-f-]{36}$/.test(s);
+  }
+  /* The newest day's PDF from a REST reply: { day, url } or null. */
+  function newestAnswerKey(doc) {
+    var f = doc && doc.fields && doc.fields.answerKeys && doc.fields.answerKeys.mapValue && doc.fields.answerKeys.mapValue.fields;
+    if (!f || typeof f !== 'object') return null;
+    var days = Object.keys(f).filter(function (k) { return DAY_RE.test(k); }).sort().reverse();
+    for (var i = 0; i < days.length; i++) {
+      var e = f[days[i]] && f[days[i]].mapValue && f[days[i]].mapValue.fields;
+      var url = e && e.url && e.url.stringValue;
+      if (keyPdfUrlOk(url)) return { day: days[i], url: url };
+    }
+    return null;
+  }
+
   var api = Object.freeze({
     drawOnPdf: drawOnPdf,
     pure: Object.freeze({
@@ -831,7 +862,8 @@
       writingLink: writingLink, startIndex: startIndex, nextIndex: nextIndex,
       AT_MIN: AT_MIN, AT_MAX: AT_MAX, UNDATED_LABEL: UNDATED_LABEL,
       dayKey: dayKey, dayLabel: dayLabel, dayHeading: dayHeading, lessonDays: lessonDays, playOrder: playOrder,
-      orderNext: orderNext, orderPrev: orderPrev, dayStart: dayStart, answerKeyLink: answerKeyLink
+      orderNext: orderNext, orderPrev: orderPrev, dayStart: dayStart, answerKeyLink: answerKeyLink,
+      answerKeyDocUrl: answerKeyDocUrl, newestAnswerKey: newestAnswerKey, keyPdfUrlOk: keyPdfUrlOk
     })
   });
   root.VideoPlaylist = api;

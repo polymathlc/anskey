@@ -27,8 +27,8 @@
       <h1 id="vpTitle">Opening the videos…</h1>
       <p class="vpSub" id="vpSub">Fetching the list from your worksheet.</p>
       <div class="vpKeyLinks" id="vpKeyLinks" hidden>
-        <a class="vpBtn vpBtnSoft" id="vpKey" href="#" target="_blank" rel="noopener">📄 Answer key</a>
-        <a class="vpBtn" id="vpKeyPrint" href="#" target="_blank" rel="noopener">🖨 Print answer key</a>
+        <a class="vpBtn vpBtnSoft" id="vpKey" href="#" target="_blank" rel="noopener">📄 Answer key (PDF)</a>
+        <a class="vpBtn" id="vpKeyPrint" href="#" target="_blank" rel="noopener" download>⬇ Download</a>
       </div>
     </div>
   </header>
@@ -81,8 +81,10 @@
 
   <p class="vpFoot">Polymath Learning Centre · Answer Keys</p>
 </main>
-<script src="video-playlist.js?v=1.196.0"></script>
+<script src="video-playlist.js?v=1.230.0"></script>
 <script>
+// The public web API key (NOT a secret) — only to read the worksheet's filed answer key PDF.
+var KEY_CFG = { projectId: 'mathgen--app', apiKey: 'AIzaSyAUSI3Uh28IeqASEp0JhH4QPaVt-O3meBo' };
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -412,12 +414,21 @@
       $('vpSub').textContent = n === 1 ? 'The video for this worksheet.'
         : dated ? 'All ' + n + ' videos for this worksheet, lesson day by lesson day.'
         : 'All ' + n + ' videos for this worksheet, in question order.';
-      // 📄 The answer key is Ans Key's own, always the latest the teacher saved.
-      var key = P.answerKeyLink(playlist, false);
-      if (key) {
-        $('vpKey').href = key;
-        $('vpKeyPrint').href = P.answerKeyLink(playlist, true);
-        $('vpKeyLinks').hidden = false;
+      // 📄 The answer key is the newest PDF filed on the worksheet (v1.230.0),
+      // the same file Polymath Online opens — never the Ans Key app.
+      var keyDoc = P.answerKeyDocUrl(playlist, KEY_CFG);
+      if (keyDoc) {
+        fetch(keyDoc, { cache: 'no-store' })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (doc) {
+            var key = P.newestAnswerKey(doc);
+            if (!key) return;
+            $('vpKey').href = key.url;
+            $('vpKey').title = 'The answer key as it stands now (filed ' + key.day + ')';
+            $('vpKeyPrint').href = key.url;
+            $('vpKeyLinks').hidden = false;
+          })
+          .catch(function () { /* no key button: the videos still play */ });
       }
       $('vpCount').textContent = n + (n === 1 ? ' video' : ' videos');
       $('vpBody').hidden = false;
