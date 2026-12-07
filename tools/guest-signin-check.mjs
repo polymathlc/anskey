@@ -62,6 +62,8 @@ async function openPage(viewport, answers) {
     };
     window.guestSignInToken = async function (res) { window.__signedIn.push(res.token); };
     window.guestSignInInit();
+    // The sign-in state arriving (nobody signed in) draws the top bar.
+    window.renderAuthArea();
   }, answers);
   return { ctx, page, errors };
 }

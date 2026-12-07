@@ -37692,7 +37692,8 @@ function guestSignInInit() {
   var b = $('emptyGuestBtn');
   if (b) b.addEventListener('click', guestSignInOpen);
   guestSignInSync();
-  renderAuthArea();
+  // No renderAuthArea here: the top bar is drawn once the sign-in state is
+  // known, and asks guestSignInAvailable itself then.
 }
 /* ================= End guest sign-in glue ================= */
 
