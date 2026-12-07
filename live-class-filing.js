@@ -1,5 +1,5 @@
 /* 📮 Live class filing — which worksheet a live class's video and answer key
- * belong to (v1.229.0)
+ * belong to (v1.230.0)
  *
  * A live class knows its LESSON TIME: the slot the server opened it for
  * (`MON-2` = Monday 5:00pm, from the /office timetable) and that slot's label
@@ -7,7 +7,7 @@
  * (`onlineCourses/{id}` = { day: 'Monday', slot: 0|1|2, level, subject,
  * worksheetIds, currentIndex, … }) say which worksheet each class is on.
  *
- * Before v1.229.0 the recording was put on whichever worksheets happened to be
+ * Before v1.230.0 the recording was put on whichever worksheets happened to be
  * on the teacher's screen while it recorded. Start the 7pm Science class with
  * the 5pm Maths worksheet still open and the Science video landed on the Maths
  * worksheet, and the Science class on Polymath Online got nothing.

@@ -177,7 +177,7 @@ ok('loadPdf builds its pages through the shared builder',
 const abStart = html.indexOf('📖 THE ANSWER BOOK — the teacher');
 const abEnd = abStart >= 0 ? html.indexOf('End answer book', abStart) : -1;
 let outsideAb = abStart >= 0 && abEnd > abStart ? html.slice(0, abStart) + html.slice(abEnd) : html;
-/* 📮 v1.229.0: a live class's answer key for a worksheet NOT on the screen is
+/* 📮 v1.230.0: a live class's answer key for a worksheet NOT on the screen is
    built from its own pdf.js document (lcfPagesOf), which never touches the
    screen's pages either; counted separately too. */
 {

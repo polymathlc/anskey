@@ -4071,7 +4071,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.228.0">
+<link rel="stylesheet" href="live-class.css?v=1.229.0">
 <link rel="stylesheet" href="question-bank.css">
 <link rel="stylesheet" href="living-apps.css">
 <link rel="stylesheet" href="living-library.css">
@@ -4094,6 +4094,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="consult-alert.css">
 <link rel="stylesheet" href="consult-answer.css">
 <link rel="stylesheet" href="gap-view.css">
+<link rel="stylesheet" href="live-book.css?v=1.229.0">
 <link rel="stylesheet" href="lo-marks.css?v=1.188.0">
 <link rel="stylesheet" href="lo-view.css">
 <link rel="stylesheet" href="lo-practice.css?v=1.188.0">
@@ -6012,6 +6013,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
+<script src="live-book.js?v=1.229.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6080,7 +6082,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.229.0';
+var APP_VERSION = 'v1.230.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -33354,6 +33356,28 @@ function studentAdminRow(uid, p) {
     });
     row.appendChild(loBtn);
   }
+  /* 🎥 THE LIVE BOOK (v1.229.0): every question pushed to this child in a
+     live lesson, their answer and its mark, filed on their record by the
+     live class (functions/live-class.js `learn`) — see live-book.js. A
+     Google account linked to an /office record reads both. */
+  if (typeof LiveBook !== 'undefined' && LiveBook && LiveBook.open) {
+    var lbN = LiveBook.count(p), lbAsked = LiveBook.asked(p);
+    var lbBtn = document.createElement('button');
+    lbBtn.className = 'btn stuLiveBtn';
+    lbBtn.textContent = lbAsked ? '🎥 Live (' + lbN + ')' : '🎥 Live';
+    lbBtn.title = lbAsked
+      ? (p.name || 'This student') + ' was asked ' + lbAsked + ' question' + (lbAsked === 1 ? '' : 's') + ' in live lessons; ' + lbN + ' wrong or part right — see them and make practice'
+      : 'No live lesson questions on this record yet — they are filed when a live lesson ends';
+    lbBtn.addEventListener('click', function () {
+      var more = [];
+      if (p && /^office-[A-Za-z0-9-]+$/.test(String(p.officeUid || ''))) more.push(p.officeUid);
+      LiveBook.open({ db: db, uid: uid, profile: p, ids: more, collection: PROFILES_COLLECTION, toast: toast,
+                      isTeacher: function () { return !!(currentUser && isAdmin(currentUser) && !actingStudent); },
+                      ask: loPracticeAsk,
+                      parse: function (raw) { return _parseAIJson(raw); } });
+    });
+    row.appendChild(lbBtn);
+  }
   var actBtn = document.createElement('button');
   actBtn.className = 'btn btnPrimary';
   actBtn.textContent = 'Practise as';
@@ -33694,7 +33718,7 @@ async function liveClassSaveSession(epoch, session) {
     questions: (session.questions || []).length, students: people,
     json: json, at: firebase.firestore.FieldValue.serverTimestamp()
   }, { merge: true });
-  // 📮 v1.229.0: the class has ended — file its answer key (and any video
+  // 📮 v1.230.0: the class has ended — file its answer key (and any video
   // already up) on the class's own worksheet once the record settles.
   if (Number(session.endedAt) > 0 && !session.demo && typeof liveClassFileSoon === 'function') liveClassFileSoon(epoch);
 }
@@ -34436,7 +34460,7 @@ async function liveClassAttachVideo(docId, job, video) {
     list.push({ id: newAnnId(), page: 1, type: 'video', x: w ? round2(Math.max(4, w - VIDEO_BTN_W - 8)) : 8,
       y: round2(8 + n * (VIDEO_BTN_H + 8)), w: VIDEO_BTN_W, h: VIDEO_BTN_H, url: video.url,
       label: liveClassRecLabel(job), liveClassVideo: mark, ts: job.startedAt || Date.now() });
-    // 📮 v1.229.0: the length, so Polymath Online can say how long the class video is.
+    // 📮 v1.230.0: the length, so Polymath Online can say how long the class video is.
     if (dur) list[list.length - 1].durationMs = dur;
     return list;
   };
@@ -34482,7 +34506,7 @@ async function liveClassRecSaved(job, result) {
     var field = {}; field[job.id] = video;
     await ref.set({ epoch: Number(job.epoch), slotLabel: job.slotLabel || '', videos: field }, { merge: true });
   }
-  // 📮 v1.229.0: the CLASS decides which worksheet gets the video (its
+  // 📮 v1.230.0: the CLASS decides which worksheet gets the video (its
   // lesson time → its class list on Polymath Online), not whichever
   // worksheet was on the screen. Only when that cannot be worked out (no
   // record, the class lists unreadable) does the old rule stand.
@@ -34527,6 +34551,25 @@ function liveClassRecBoot() {
   if (wheelTeacher()) liveClassRec.boot();
 }
 
+/* 📒 v1.229.0 — the live record of the children in the room (their
+   earlier live-lesson mistakes, to ask again). Reads only: the server's
+   `learn` action is the one writer. Teacher only. */
+async function liveClassLoadBooks(want) {
+  if (liveClassRole() !== 'teacher' || !window.LiveClass) return {};
+  var P = window.LiveClass.pure;
+  var out = {};
+  await Promise.all((Array.isArray(want) ? want : []).slice(0, 60).map(async function (w) {
+    var profs = [];
+    for (var id of P.bookDocIds(w)) {
+      try { var snap = await db.collection(PROFILES_COLLECTION).doc(id).get(); if (snap.exists) profs.push(snap.data() || {}); }
+      catch (e) { /* a record nobody may read is simply not there */ }
+    }
+    var b = P.booksMerge(w.name, profs);
+    if (b.rows.length) out[w.identity] = b;
+  }));
+  return out;
+}
+
 function liveClassLink() {
   return location.origin + location.pathname + '?live';
 }
@@ -34565,6 +34608,8 @@ function liveClassInit() {
     loadProgress: liveClassLoadProgress,
     saveProgress: liveClassSaveProgress,
     loadAbsences: liveClassLoadAbsences,
+    // 📒 The live record of the children here (v1.229.0).
+    loadBooks: liveClassLoadBooks,
     // polymathlc.com.sg/live → "I have a PIN" opens the PIN tab (`?live&pin`).
     startTab: function () { return /(?:^|[?&])pin(?:[=&]|$)/.test(location.search.replace(/^\?/, '')) ? 'pin' : ''; },
     snapWorksheet: liveClassSnapWorksheet,
@@ -36198,7 +36243,7 @@ function akoContext(trigger, fp, opts) {
     teacher: wheelTeacher(), practice: !!practiceMode, docId: currentDocId || '',
     hasPdf: !!(pdfDoc && pdfBytes), entries: akoEntries, online: akoOnline,
     lessonDay: P.lastLessonDay(annotations), now: Date.now(), fp: fp || '',
-    // 📮 v1.229.0: trigger 'class' files under the live class's own day.
+    // 📮 v1.230.0: trigger 'class' files under the live class's own day.
     classDay: opts && opts.classDay || ''
   };
 }
@@ -39889,7 +39934,7 @@ async function performSave() {
     if (typeof llibAfterSave === 'function') llibAfterSave();   // 📚 the living app library
     if (typeof vplAfterSave === 'function') vplAfterSave();     // 🎬 one link to every video
     if (typeof akoAfterSave === 'function') akoAfterSave();     // 📄 the day's answer key on Polymath Online
-    if (typeof wsDoneAfterSave === 'function') wsDoneAfterSave(); // ✅ the class's worksheet finished? (v1.229.0)
+    if (typeof wsDoneAfterSave === 'function') wsDoneAfterSave(); // ✅ the class's worksheet finished? (v1.230.0)
     startLivePresence(); // now it exists, it can advertise that it is live
     dirty = false;
     scheduleDraftSave(); // mark the local draft clean too
@@ -39965,7 +40010,7 @@ async function autoSave() {
     if (typeof llibAfterSave === 'function') llibAfterSave();
     if (typeof vplAfterSave === 'function') vplAfterSave();     // 🎬 one link to every video
     if (typeof akoAfterSave === 'function') akoAfterSave();     // 📄 the day's answer key on Polymath Online
-    if (typeof wsDoneAfterSave === 'function') wsDoneAfterSave(); // ✅ the class's worksheet finished? (v1.229.0)
+    if (typeof wsDoneAfterSave === 'function') wsDoneAfterSave(); // ✅ the class's worksheet finished? (v1.230.0)
   } catch (e) {
     console.error('Auto-save failed', e);
     if (isSharedVisitor() && e && e.code === 'permission-denied') {
@@ -44806,7 +44851,7 @@ function fitPdfText(text, font, size, maxW) {
 async function buildAnnotatedPdf(includeTs, opts) {
   opts = opts || {};
   var anns = opts.anns || annotations;
-  // 📮 v1.229.0: `opts.src` = { bytes, pages, pdf } builds the key of a
+  // 📮 v1.230.0: `opts.src` = { bytes, pages, pdf } builds the key of a
   // worksheet that is NOT on the screen (a live class filed after it ended);
   // without it, the open worksheet as always.
   var srcBytes = opts.src && opts.src.bytes ? opts.src.bytes : pdfBytes;
@@ -44977,7 +45022,7 @@ async function buildAnnotatedPdf(includeTs, opts) {
           x: vx, y: vy, width: vw, height: vh,
           color: rgb(0.42, 0.45, 0.85), borderColor: rgb(0.33, 0.35, 0.72), borderWidth: 1
         });
-        // 📮 v1.229.0: a live class pill's label starts with 🎥, which the
+        // 📮 v1.230.0: a live class pill's label starts with 🎥, which the
         // PDF's font cannot draw — it threw and the whole PDF failed.
         var vLabel = winAnsiSafe(a.label || 'Watch video solution').replace(/^\?+\s*/, '') || 'Watch video solution';
         var vSize = 9.5;
@@ -47084,7 +47129,7 @@ loadAiNotePrefs();
 <script>liveCamsInit();</script>
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
-<script src="live-class.js?v=1.228.0"></script>
+<script src="live-class.js?v=1.229.0"></script>
 <script>liveClassInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
 <script src="question-apps.js"></script>
@@ -47092,10 +47137,10 @@ loadAiNotePrefs();
 <script>bankQInit();</script>
 <script src="living-question.js"></script>
 <script src="living-apps.js"></script>
-<script src="video-playlist.js?v=1.229.0"></script>
-<script src="answer-key-online.js?v=1.229.0"></script>
-<script src="live-class-filing.js?v=1.229.0"></script>
-<script src="worksheet-done.js?v=1.229.0"></script>
+<script src="video-playlist.js?v=1.230.0"></script>
+<script src="answer-key-online.js?v=1.230.0"></script>
+<script src="live-class-filing.js?v=1.230.0"></script>
+<script src="worksheet-done.js?v=1.230.0"></script>
 <script src="class-summary.js?v=1.204.0"></script>
 <script src="receipts.js?v=1.205.0"></script>
 <script>rcptInit();</script>

@@ -222,7 +222,7 @@ const read = () => {
     const sat = (() => { const d = new Date(Date.now() + 8 * 3600e3); const back = (d.getUTCDay() + 1) % 7 || 7; return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - back, 9, 30) - 8 * 3600e3; })();
     onlineCoursesRaw = { k9: { id: 'k9', title: 'P5 Science · Saturday 9am', level: 'P5', subject: 'science', day: 'Saturday', slot: 0,
       worksheetIds: ids.slice(), currentIndex: 1, releasedThrough: 4, progressAt: sat - week,
-      // v1.229.0: every worksheet finished, so each lesson over moves it on.
+      // v1.230.0: every worksheet finished, so each lesson over moves it on.
       doneDocs: Object.fromEntries(ids.map((id) => [id, true])) } };
     onlineCoursesLoaded = true;
     onlineCoursesRecompute();

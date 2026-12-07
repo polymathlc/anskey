@@ -473,7 +473,7 @@ console.log('\n📅 Lesson days');
   });
   await pg.route('https://media.example.org/**', route => route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'audio/wav', body: WAV }));
   await pg.route(/youtube-nocookie\.com|youtube\.com|drive\.google\.com/, route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><body></body>' }));
-  // v1.229.0: the 📄 button is the newest answer key PDF filed on the
+  // v1.230.0: the 📄 button is the newest answer key PDF filed on the
   // worksheet (read over Firestore REST), never a link into the Ans Key app.
   const KEY_OLD = 'https://firebasestorage.googleapis.com/v0/b/mathgen--app.firebasestorage.app/o/pdf-annotator%2Flesson-key-doc1-2026-11-05.pdf?alt=media&token=11111111-2222-4333-8444-555555555555';
   const KEY_NEW = 'https://firebasestorage.googleapis.com/v0/b/mathgen--app.firebasestorage.app/o/pdf-annotator%2Flesson-key-doc1-2026-11-12.pdf?alt=media&token=66666666-7777-4888-9999-000000000000';
