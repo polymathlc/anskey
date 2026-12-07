@@ -57,6 +57,8 @@ const LIVE_CLASS_LIMITS = Object.freeze({
   // 📈 A parent's performance report (v1.214.0): the HTML card with every
   // question, so it may be far bigger than any other request here.
   reportBytes: 400000,
+  // 📒 v1.228.0: one batch of children's rows (live-class.js sends six at a time).
+  learnBytes: 600000,
   reportHtmlMax: 300000,
   reportTextMax: 60000,
   reportSubjectMax: 200,
@@ -255,8 +257,8 @@ function alertMailId(kind, day, slotId, rosterId) {
   return (kind === 'catchup' ? CATCHUP_MAIL_PREFIX : ABSENT_MAIL_PREFIX) + day + '-' + String(slotId).replace(/[^A-Za-z0-9-]/g, '') + '-' + String(rosterId).replace(/[^A-Za-z0-9_-]/g, '');
 }
 
-const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'report', 'attendance', 'trial', 'demo']);
-const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo']);
+const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'report', 'attendance', 'trial', 'demo', 'learn']);
+const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo', 'learn']);
 
 /* ---------- 🧪 Demo mode (v1.223.0) ----------
    A practice room only the teacher can see or enter. The teacher opens it,
@@ -856,6 +858,135 @@ function studyProfileDoc(student, schedule, rosterId, t, existing) {
   };
   if (!existing) doc.createdAt = Number(t) || Date.now();
   return doc;
+}
+
+/* ---------- 📒 every child's live questions and mistakes, on their own record (v1.228.0) ----------
+   Zhi Kai, 7 Dec 2026: "questions and mistakes are remembered for each
+   student and synced with other systems so worksheets and practice can be
+   given." The teacher's live-class window sends one row per question per
+   child (live-class.js learnPlan); this files them:
+     - a /office child (identity r:<family>_<child>) on
+       studentProfiles/office-<family>-<child>, the record Study Buddy and
+       guest sign-in already keep for that child (made from /office when it
+       is not there yet), and on the Google account they joined with too
+       when that account already has a record of its own;
+     - a trial or walk-in (identity g:…) on the account they joined with,
+       only when that account already has a record (a walk-in's day record,
+       a trial child's own Google account). Anything else is reported back
+       as `skipped` — its answers stay in the lesson record only.
+   The record holds `liveBook` { v, at, rows, lessons } — every answer,
+   newest first, with the question and its key so it can be asked again —
+   and `liveMistakes`, the wrong and partly-right answers in the shape of
+   Study Buddy's mistake mirror (`tutorMistakes`), so a practice or worksheet
+   generator reads them as it reads that. Rows are keyed `<epoch>-<qid>`:
+   filing them again REPLACES them (a mark changed after the class follows).
+   Arrays only, never a map that grows: a merge write never deletes a key. */
+const LEARN_LIMITS = { people: 8, rowsIn: 150, rows: 160, mistakes: 80, lessons: 40, q: 500, mine: 400, ans: 400, why: 200, text: 600, option: 240 };
+const LEARN_KINDS = ['mcq', 'blank', 'open', 'cloze'];
+const LEARN_MARKS = ['correct', 'partial', 'wrong', 'none', ''];
+function learnText(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); }
+// The question as it may be asked again (its key included: the child's own
+// record is read only by the child and the teacher, after the lesson).
+function cleanLearnQuestion(kq) {
+  if (!kq || typeof kq !== 'object') return null;
+  const kind = LEARN_KINDS.includes(kq.kind) ? kq.kind : '';
+  if (!kind) return null;
+  const out = { kind, text: learnText(kq.text, LEARN_LIMITS.text) };
+  if (kind === 'mcq') {
+    const opts = (Array.isArray(kq.options) ? kq.options : []).slice(0, 6).map(o => learnText(o, LEARN_LIMITS.option));
+    if (opts.length < 2) return null;
+    out.options = opts;
+    const a = Math.floor(Number(kq.answer));
+    out.answer = a >= 0 && a < opts.length ? a : -1;
+  } else if (kind === 'blank') {
+    out.accepted = (Array.isArray(kq.accepted) ? kq.accepted : []).slice(0, 8).map(a => learnText(a, LEARN_LIMITS.option)).filter(Boolean);
+  } else if (kind === 'cloze') {
+    const parts = (Array.isArray(kq.parts) ? kq.parts : []).slice(0, 40).map(p => (typeof p === 'number' && p >= 0 && p < 8 ? Math.floor(p) : learnText(p, 300)));
+    if (!parts.some(p => typeof p === 'number')) return null;
+    out.parts = parts;
+    if (Array.isArray(kq.keys)) out.keys = kq.keys.slice(0, 8).map(k => (Array.isArray(k) ? k.slice(0, 4).map(w => learnText(w, 120)) : learnText(k, 120)));
+  } else {
+    out.photo = kq.photo !== false;
+  }
+  const model = learnText(kq.model, 1200);
+  if (model) out.model = model;
+  if (!out.text && kind !== 'cloze') return null;
+  return out;
+}
+function cleanLearnRow(r, lesson) {
+  if (!r || typeof r !== 'object') return null;
+  const id = String(r.id || '');
+  const m = /^(\d{1,16})-([A-Za-z0-9_-]{1,64})$/.exec(id);
+  if (!m) return null;
+  const ep = Number(m[1]);
+  if (lesson && lesson.epoch && ep !== lesson.epoch) return null;   // a row of another lesson is not this call's to file
+  const out = {
+    id, ep, qid: m[2], at: Math.max(0, Math.floor(Number(r.at) || ep)), n: Math.max(0, Math.min(999, Math.floor(Number(r.n) || 0))),
+    k: LEARN_KINDS.includes(r.k) ? r.k : 'open',
+    q: learnText(r.q, LEARN_LIMITS.q), ans: learnText(r.ans, LEARN_LIMITS.ans), mine: learnText(r.mine, LEARN_LIMITS.mine),
+    ph: !!r.ph, m: LEARN_MARKS.includes(r.m) ? r.m : '', by: ['teacher', 'ai', 'key', ''].includes(r.by) ? r.by : '',
+    why: learnText(r.why, LEARN_LIMITS.why),
+    sub: lesson ? lesson.sub : '', lvl: lesson ? lesson.lvl : '', slot: lesson ? lesson.slot : ''
+  };
+  if (!out.q && !r.img) return null;
+  const kq = cleanLearnQuestion(r.kq);
+  if (kq) out.kq = kq;
+  if (r.img) out.img = 1;
+  if (r.pred) out.pred = 1;
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(String(r.again || ''))) out.again = String(r.again);
+  const sure = Math.floor(Number(r.sure));
+  if (sure >= 1 && sure <= 3) out.sure = sure;
+  if (Number(r.pts) > 0) out.pts = Math.min(10000, Math.floor(Number(r.pts)));
+  if (r.secs != null && r.secs !== '' && Number(r.secs) >= 0) out.secs = Math.min(21600, Math.floor(Number(r.secs)));
+  if (Number(r.left) > 0) out.left = Math.min(999, Math.floor(Number(r.left)));
+  return out;
+}
+function learnIsMistake(row) { return !!row && !row.pred && (row.m === 'wrong' || row.m === 'partial'); }
+// A row as a row of Study Buddy's mistake mirror (lo-practice.js fromMirror).
+function liveMistakeRow(row) {
+  return { id: 'live-' + row.id, q: row.q, n: row.n ? String(row.n) : '', doc: 'Live lesson' + (row.slotLabel ? ' · ' + row.slotLabel : ''),
+    ans: row.ans, mine: row.mine || (row.ph ? '(a photo of the working)' : ''), v: row.m === 'partial' ? 'partial' : 'wrong',
+    mk: '', lo: '', top: '', sub: row.sub || '', at: row.at, done: false, src: 'live', by: row.by, kind: row.k };
+}
+// Merge one lesson's rows into a record: this lesson's rows replace any held
+// under the same ids, the newest kept; the mistakes and lessons follow.
+function mergeLiveBook(existing, rows, lesson, t) {
+  const had = existing && existing.liveBook && typeof existing.liveBook === 'object' ? existing.liveBook : {};
+  const ids = new Set(rows.map(r => r.id));
+  const kept = (Array.isArray(had.rows) ? had.rows : []).filter(r => r && typeof r.id === 'string' && !ids.has(r.id));
+  const all = kept.concat(rows).sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0) || (a.id < b.id ? 1 : -1)).slice(0, LEARN_LIMITS.rows);
+  const sum = { ep: lesson.epoch, at: lesson.at || t, slot: lesson.slot, slotLabel: lesson.slotLabel, sub: lesson.sub, lvl: lesson.lvl, asked: 0, answered: 0, right: 0, partial: 0, wrong: 0 };
+  for (const r of rows) {
+    sum.asked++;
+    if (r.m !== 'none') sum.answered++;
+    if (r.m === 'correct') sum.right++;
+    if (r.m === 'partial') sum.partial++;
+    if (r.m === 'wrong') sum.wrong++;
+  }
+  const lessons = (Array.isArray(had.lessons) ? had.lessons : []).filter(x => x && Number(x.ep) !== lesson.epoch).concat([sum])
+    .sort((a, b) => (Number(b.ep) || 0) - (Number(a.ep) || 0)).slice(0, LEARN_LIMITS.lessons);
+  // The mistakes: the live ones rebuilt from the book (so a mark changed to ✓
+  // takes the row out), any done flag a practice tool set on a row kept.
+  const oldMis = Array.isArray(existing && existing.liveMistakes) ? existing.liveMistakes : [];
+  const doneIds = new Set(oldMis.filter(x => x && x.done).map(x => x.id));
+  const fromBook = all.filter(learnIsMistake).map(r => {
+    const mr = liveMistakeRow(Object.assign({}, r, { slotLabel: r.ep === lesson.epoch ? lesson.slotLabel : '' }));
+    if (doneIds.has(mr.id)) mr.done = true;
+    return mr;
+  });
+  const bookIds = new Set(all.map(r => 'live-' + r.id));
+  // A mistake older than the rows the book keeps stays until the cap pushes it out.
+  const older = oldMis.filter(x => x && typeof x.id === 'string' && x.id.indexOf('live-') === 0 && !bookIds.has(x.id) && !ids.has(x.id.slice(5)));
+  const liveMistakes = fromBook.concat(older).slice(0, LEARN_LIMITS.mistakes);
+  return { liveBook: { v: 1, at: t, rows: all, lessons }, liveMistakes, liveBookAt: t };
+}
+function learnLesson(body, schedule, t) {
+  const epoch = Math.floor(Number(body.epoch) || 0);
+  const slot = cleanSlot(body.slot);
+  const row = slot && schedule && schedule.slots ? schedule.slots[slot] : null;
+  const subs = subjectWords(row && row.subject);
+  return { epoch, slot, slotLabel: learnText(body.slotLabel, 80) || (slot ? slotLabel(slot, schedule) : ''),
+    sub: subs.length === 1 ? subs[0] : '', lvl: studyLevel(row && row.level), at: epoch || t };
 }
 
 /* ---------- 👋 Guest sign-in for a lesson (v1.226.0) ----------
@@ -1617,6 +1748,69 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     return { token, uid: temp.uid, slot: temp.slot, slotLabel: slotLabel(temp.slot, schedule), marked: false,
       me: { id, name: doc.name, level: doc.level, subject: doc.subject, kind: 'added' } };
   }
+  async function learnAction(body, t) {
+    const schedule = await readSchedule();
+    const lesson = learnLesson(body, schedule, t);
+    if (!lesson.epoch) fail(400, 'invalid_request', 'Which lesson? The class record has no start time.');
+    const people = (Array.isArray(body.people) ? body.people : []).slice(0, LEARN_LIMITS.people);
+    const families = new Map();
+    async function familyOf(id) {
+      if (families.has(id)) return families.get(id);
+      let f = null;
+      try { const snap = await db.collection(OFFICE_FAMILIES).doc(id).get(); f = snap.exists ? { ...(snap.data() || {}), id } : null; } catch (error) { report('live_class_learn_family', error); }
+      families.set(id, f);
+      return f;
+    }
+    async function fileOn(uid, rows, make) {
+      const ref = db.collection(PROFILES_COLLECTION).doc(uid);
+      const snap = await ref.get();
+      const existing = snap.exists ? snap.data() || {} : null;
+      let extra = null;
+      if (!existing) { extra = make ? await make() : null; if (!extra) return false; }
+      const next = mergeLiveBook(existing || {}, rows, lesson, t);
+      await ref.set(Object.assign({}, extra || {}, next), { merge: true });
+      return true;
+    }
+    const out = { filed: 0, skipped: [], records: [] };
+    for (const p of people) {
+      const identity = cleanIdentity(p && p.identity);
+      const name = learnText(p && p.name, 60) || 'Student';
+      if (!identity || identity.startsWith('t:') || /^g:demo-\d{1,2}$/.test(identity)) continue;
+      const rows = (Array.isArray(p.rows) ? p.rows : []).slice(0, LEARN_LIMITS.rowsIn).map(r => cleanLearnRow(r, lesson)).filter(Boolean);
+      if (!rows.length) continue;
+      const uid = /^[A-Za-z0-9_-]{1,128}$/.test(String(p.uid || '')) ? String(p.uid) : '';
+      const filedOn = [];
+      try {
+        const roster = /^r:([A-Za-z0-9-]{1,60}_[A-Za-z0-9-]{1,60})$/.exec(identity);
+        if (roster) {
+          const rosterId = roster[1];
+          const key = splitRosterKey(rosterId);
+          const office = studyUid(rosterId);
+          if (key && office) {
+            const ok = await fileOn(office, rows, async () => {
+              // Not signed in to Study Buddy yet: the record is made from /office.
+              const fam = await familyOf(key.familyId);
+              if (!fam) return null;
+              const st = enrolledStudents([fam], sgMonth(t)).find(s => s.id === rosterId);
+              if (st) return studyProfileDoc(st, schedule, rosterId, t, null);
+              const raw = (Array.isArray(fam.students) ? fam.students : []).find(s => s && rosterKey(fam.id, s.id) === rosterId);
+              return raw && cleanName(raw.name, '') ? { name: cleanName(raw.name, ''), officeId: rosterId, levelSource: 'office', createdAt: t, updatedAt: t } : null;
+            });
+            if (ok) filedOn.push(office);
+          }
+          // Their own Google account's record too, when it has one.
+          if (uid && uid !== office && !uid.startsWith(STUDY_UID_PREFIX) && await fileOn(uid, rows, null)) filedOn.push(uid);
+        } else {
+          const own = uid || (/^g:([A-Za-z0-9_-]{1,128})$/.exec(identity) || [])[1] || '';
+          if (own && !own.startsWith('trial-') && await fileOn(own, rows, null)) filedOn.push(own);
+        }
+      } catch (error) { report('live_class_learn_write', error); }
+      if (filedOn.length) { out.filed++; out.records.push({ identity, uids: filedOn, rows: rows.length }); }
+      else out.skipped.push({ identity, name });
+    }
+    return out;
+  }
+
   async function guestAction(actor, body, t) {
     const op = ['list', 'enter', 'add'].includes(body.op) ? body.op : 'list';
     if (op !== 'list' && actor.isTeacher) fail(400, 'teacher_pass', 'Guest sign-in is for a student\'s device. Sign out first, or use "Practise as".');
@@ -1832,6 +2026,9 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       await db.collection(REPORT_MAIL_COLLECTION).doc(id).set(reportMail({ to, subject: body.subject, html, text, epoch, rosterId: body.rosterId, test, by: actor.uid, at: t }));
       return { sent: true, test, to, id };
     }
+
+    // 📒 Every child's questions and mistakes, on their own record (TEACHER_ACTIONS).
+    if (body.action === 'learn') return learnAction(body, t);
 
     if (body.action === 'slots') {
       const { students, schedule } = await enrolment(t);
@@ -2146,7 +2343,8 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     if (req.method !== 'POST') return res.status(405).json({ error: { code: 'method_not_allowed', message: 'Use POST.' } });
     try {
       if (!/^application\/json(?:;|$)/i.test(req.get('content-type') || '')) fail(415, 'invalid_request', 'Send JSON.');
-      const maxBytes = req.body && req.body.action === 'report' ? LIVE_CLASS_LIMITS.reportBytes : LIVE_CLASS_LIMITS.bodyBytes;
+      const maxBytes = req.body && req.body.action === 'report' ? LIVE_CLASS_LIMITS.reportBytes
+        : req.body && req.body.action === 'learn' ? LIVE_CLASS_LIMITS.learnBytes : LIVE_CLASS_LIMITS.bodyBytes;
       if ((req.rawBody?.length || 0) > maxBytes) fail(413, 'invalid_request', 'That request is too large.');
       const body = validateBody(req.body);
       const actor = await identify(req);
@@ -2173,6 +2371,7 @@ module.exports = {
   PASS_LIMITS_PIN: PIN_LIMITS, STUDY_PIN_LIMITS, STUDY_UID_PREFIX, PROFILES_COLLECTION, LIVE_CLASS_ORIGINS,
   TRIAL_BOOKINGS, TRIAL_LINKS, parseTrialLive, trialLiveMac, trialLiveCode, trialLiveRefusal, trialWrongClass,
   liveClassOrigin, studyUid, subjectWords, slotSubjects, studySubject, studyLevel, studyProfileDoc, passCode, parsePass, checkPass, cleanPin, pinFor, cleanPasses, ensurePasses, pinOwner, pinTriesAllowed, pinTriesAfterMiss, passRows,
+  LEARN_LIMITS, cleanLearnQuestion, cleanLearnRow, learnIsMistake, liveMistakeRow, mergeLiveBook, learnLesson,
   GUEST_UID_PREFIX, GUEST_TEMP_PREFIX, GUEST_AFTER_MIN, GUEST_TEMPS_MAX, GUEST_ADDS_PER_UID, guestSlotNow, taughtSlots, guestNextToday, guestLesson, slotLevelSubject, cleanGuestName, nameKey, matchRosterName, cleanGuestDoc, guestListRows, guestProfileDoc, guestUid,
   GUEST_CODE_DEFAULT, GUEST_CODE_LIMITS, cleanGuestCode, guestCodeMac, guestCodeMacOf, guestTicket, guestCodeCheck, guestCodePublic,
   DEMO_ROOM_PREFIX, DEMO_OPS, DEMO_STUDENTS_MAX, DEMO_TTL_SECONDS, demoRoomFor, demoSeat, demoIdentity, isDemoIdentity,

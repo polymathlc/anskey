@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.227.0';
+  var VERSION = '1.228.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -169,7 +169,8 @@
     if (q.predict === true && kind !== 'cloze') out.predict = true;
     if (validId(q.again) && q.again !== id && kind !== 'cloze') out.again = q.again;
     // 🎙 Where a question came from: the teacher's speech or a typed instruction.
-    if (q.from === 'talk' || q.from === 'typed') out.from = q.from;
+    // 🔁 v1.228.0: 'book' = asked again from the children's own records of earlier lessons.
+    if (q.from === 'talk' || q.from === 'typed' || q.from === 'book') out.from = q.from;
     return out;
   }
   // The part of a question a STUDENT's device is sent: never the answer.
@@ -210,7 +211,7 @@
         out.push(outKeys.length);
         outKeys.push(words);
       } else {
-        var t = str(p).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ');
+        var t = str(p).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ').replace(/[ \t]{2,}/g, ' ');
         if (!t) continue;
         t = t.slice(0, Math.max(0, LIMITS.answer - chars));
         if (!t) continue;
@@ -463,7 +464,7 @@
   /* ---------- the teacher's record of the lesson ---------- */
   function emptySession(epoch, slot, startedAt) {
     return { v: 1, epoch: Number(epoch) || 0, slot: str(slot), startedAt: Number(startedAt) || 0, endedAt: 0,
-      questions: [], answers: {}, people: {}, notes: {}, talk: [] };
+      questions: [], answers: {}, people: {}, notes: {}, chat: [], talk: [] };
   }
   function cleanPerson(p) {
     return {
@@ -472,6 +473,9 @@
       home: oneLine(p.home, 120), joinedAt: Number(p.joinedAt) || 0, leftAt: Number(p.leftAt) || 0,
       ms: Number(p.ms) || 0, hands: Number(p.hands) || 0, here: !!p.here, since: Number(p.since) || 0,
       via: p.via === 'zoom' ? 'zoom' : '',
+      // 📒 v1.228.0: the account they joined with (from the token the server
+      // made), so their answers can be filed on that account's record too.
+      uid: /^[A-Za-z0-9_-]{1,128}$/.test(str(p.uid)) ? str(p.uid) : '',
       // 📈 v1.216.0: milliseconds the class screen was hidden on the child's
       // device, and how many times it was left (their device's own count).
       away: Math.max(0, Math.min(FOCUS_MAX_MS, Number(p.away) || 0)), awayN: Math.max(0, Math.min(9999, Math.floor(Number(p.awayN) || 0))),
@@ -585,6 +589,7 @@
     var prev = session.people[id] ? cleanPerson(session.people[id]) : cleanPerson({ identity: id, joinedAt: now });
     var p = cleanPerson(Object.assign({}, prev, {
       name: info.name || prev.name, kind: info.kind || prev.kind, rosterId: info.rosterId || prev.rosterId, home: info.home || prev.home,
+      uid: info.uid || prev.uid,
       via: info.via === undefined ? prev.via : info.via
     }));
     if (!p.here) { p.here = true; p.since = now; }
@@ -1593,7 +1598,8 @@
       return true;
     }
     if (source === 'microphone') return true;      // a classmate the teacher lets speak is heard
-    return !!(prefs && prefs.classmates) && !(prefs && prefs.lowData) && source === 'camera';
+    // 🔳 v1.228.0: the gallery shows every classmate's camera, as Zoom does.
+    return !!(prefs && (prefs.classmates || prefs.view === 'gallery')) && !(prefs && prefs.lowData) && source === 'camera';
   }
   // Filter the "Who are you?" list by what is typed: every word must match
   // the start of a word in the name, so "eth li" finds Ethan Lim.
@@ -1751,7 +1757,14 @@
       pvSize: PV_SIZES.indexOf(p.pvSize) !== -1 ? p.pvSize : 'phone',
       // 🖥 v1.225.0: how big the teacher's camera is beside a shared worksheet
       // on THIS child's screen (a fraction of the stage's width).
-      pipW: cleanPipFrac(p.pipW) };
+      pipW: cleanPipFrac(p.pipW),
+      // 💬 v1.228.0: Zoom's basics. A child's view (speaker / gallery), the
+      // devices they chose, push-to-talk; the teacher's chat setting.
+      view: cleanView(p.view),
+      camId: cleanDeviceId(p.camId), micId: cleanDeviceId(p.micId), spkId: cleanDeviceId(p.spkId),
+      ptt: p.ptt !== false,
+      chatMode: cleanChatMode(p.chatMode),
+      chatSound: p.chatSound !== false };
   }
 
   /* 🔗 Personal links and PINs (v1.210.0). The server makes and checks the
@@ -2009,7 +2022,7 @@
   var DEMO_HERE_MAX = 6;                 // demo student windows on ONE page
   var DEMO_KEEP_DAYS = 7;
   var DEMO_LABEL = '🧪 Demo';
-  var DEMO_OFF = Object.freeze(['attendance', 'letin', 'passes', 'repass', 'settings', 'roster', 'pass', 'trial', 'study']);
+  var DEMO_OFF = Object.freeze(['attendance', 'letin', 'passes', 'repass', 'settings', 'roster', 'pass', 'trial', 'study', 'learn']);
   var DEMO_WORDS = Object.freeze({
     points: '🧪 Demo: no points go to the reward register.',
     email: '🧪 Demo mode never emails a parent. Press ✉ Test to send the report to your own inbox.',
@@ -2109,6 +2122,8 @@
     env.loadProgress = function () { return Promise.resolve({ v: 1, students: {} }); };
     env.saveProgress = function () { return Promise.resolve(); };
     env.loadAbsences = function () { return Promise.resolve({}); };
+    // 📒 v1.228.0: a demo files nothing on a child's record and reads none.
+    env.loadBooks = function () { return Promise.resolve({}); };
     env.slots = function () { return Promise.resolve([]); };
     env.guessSlot = function () { return ''; };
     // The recording: marked demo, so it is filed in the demo's own place.
@@ -2127,6 +2142,384 @@
       env.recorder = null;
     }
     return env;
+  }
+
+  /* ================================================================
+     💬 A CLASS THAT FEELS LIKE ZOOM (v1.228.0)
+     ----------------------------------------------------------------
+     Zhi Kai, 7 Dec 2026: "make sure when students join through our browser
+     live lessons they have a close to zoom experience. difference is the
+     questions we can push to them and the performance tracking."
+     The basics a child expects from Zoom, kept in the shape this class
+     already has (the teacher's device is the hub):
+       • 💬 Chat. A child's message goes to the TEACHER's device only, and
+         the teacher's device passes it on to the class when the teacher's
+         chat setting allows it ("Everyone" / "Only me" / "Off"). A child's
+         device still obeys and shows only what the teacher's identity sends,
+         so a child can never write straight onto another child's screen.
+       • 😀 Reactions (👍 👏 ❤️ 😂 😮 🎉) float up for a few seconds, and the
+         Zoom feedback buttons (✅ yes ❌ no 🐢 slower 🐇 faster ☕ away) stay
+         on the child's tile until they clear it or the teacher clears them.
+       • 🔲 Speaker view (the teacher big) or 🔳 gallery (everyone in tiles).
+       • 🗣 Who is talking: a ring on the talking picture and their name.
+       • ⚙ Settings: choose the camera, microphone and speaker, test the
+         microphone, mirror my video.
+       • ⌨ Zoom's own keys: Alt+A mute, Alt+V video, Alt+Y hand, Alt+H chat,
+         hold Space to talk while muted.
+       • 🔇 "Your teacher muted you" said in words, never a mute that just
+         happens.
+     ================================================================ */
+  var CHAT = { text: 500, keep: 200, show: 120, modes: ['all', 'teacher', 'off'] };
+  var CHAT_MODE_WORDS = { all: 'Everyone', teacher: 'Only the teacher', off: 'Off' };
+  var REACTIONS = ['👍', '👏', '❤️', '😂', '😮', '🎉'];
+  var REACTION_MS = 6000;
+  var STATUSES = ['yes', 'no', 'slow', 'fast', 'away'];
+  var STATUS_ICON = { yes: '✅', no: '❌', slow: '🐢', fast: '🐇', away: '☕' };
+  var STATUS_WORDS = { yes: 'Yes', no: 'No', slow: 'Go slower', fast: 'Go faster', away: 'Away' };
+  var VIEWS = ['speaker', 'gallery'];
+  function cleanChatMode(v) { return CHAT.modes.indexOf(v) !== -1 ? v : 'all'; }
+  function cleanChatText(v) {
+    return str(v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, CHAT.text);
+  }
+  // One chat line, the same shape on the wire, in the record and on screen.
+  //   { id, at, from (identity), name, text, to: 'all' | 'teacher' }
+  function cleanChat(x) {
+    if (!x || typeof x !== 'object') return null;
+    var id = validId(x.id) ? str(x.id) : '';
+    var text = cleanChatText(x.text);
+    var from = validIdentity(x.from) ? str(x.from) : '';
+    if (!id || !text || !from) return null;
+    return { id: id, at: Math.max(0, Math.floor(Number(x.at) || 0)), from: from,
+      name: oneLine(x.name, LIMITS.name) || (roleOfIdentity(from) === 'teacher' ? 'Teacher' : 'Student'),
+      text: text, to: x.to === 'teacher' ? 'teacher' : 'all' };
+  }
+  function cleanChats(list) {
+    return (Array.isArray(list) ? list : []).map(cleanChat).filter(Boolean).slice(-CHAT.keep);
+  }
+  // Merge a line in: never twice (a resend), in time order, the newest kept.
+  function chatAdd(list, msg) {
+    var c = cleanChat(msg);
+    var cur = cleanChats(list);
+    if (!c) return cur;
+    if (cur.some(function (m) { return m.id === c.id; })) return cur;
+    return cur.concat([c]).sort(function (a, b) { return a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); }).slice(-CHAT.keep);
+  }
+  // Whether the teacher's device passes a child's line on to the class.
+  //   'all'     — a line to everyone goes to everyone; a private one to the teacher only.
+  //   'teacher' — every child's line reaches the teacher alone.
+  //   'off'     — a child cannot chat (the line is refused on the teacher's device).
+  function chatRoute(mode, to) {
+    mode = cleanChatMode(mode);
+    if (mode === 'off') return 'refuse';
+    if (mode === 'teacher' || to === 'teacher') return 'teacher';
+    return 'all';
+  }
+  // What a child's screen shows: lines to everyone, and their own private
+  // lines to the teacher (and nothing private between other children).
+  function chatVisible(list, identity) {
+    return cleanChats(list).filter(function (m) { return m.to === 'all' || m.from === identity; });
+  }
+  function chatUnread(list, seenAt, identity) {
+    var n = 0;
+    cleanChats(list).forEach(function (m) { if (m.at > (Number(seenAt) || 0) && m.from !== identity) n++; });
+    return n;
+  }
+  function cleanReaction(e) { return REACTIONS.indexOf(str(e)) !== -1 ? str(e) : ''; }
+  function cleanStatus(s) { return STATUSES.indexOf(str(s)) !== -1 ? str(s) : ''; }
+  function statusWord(s) { s = cleanStatus(s); return s ? STATUS_ICON[s] + ' ' + STATUS_WORDS[s] : ''; }
+  // How many children said each thing (the teacher's "3 ✅ · 1 ❌").
+  function statusTally(map) {
+    var out = {};
+    Object.keys(map || {}).forEach(function (id) { var s = cleanStatus(map[id] && map[id].s); if (s) out[s] = (out[s] || 0) + 1; });
+    return STATUSES.filter(function (s) { return out[s]; }).map(function (s) { return { s: s, n: out[s], icon: STATUS_ICON[s], word: STATUS_WORDS[s] }; });
+  }
+  function cleanView(v) { return VIEWS.indexOf(v) !== -1 ? v : 'speaker'; }
+  // The words under the stage: "🗣 Ms Tan is talking" / "🗣 Amy and Ben are talking".
+  function talkingWords(names) {
+    var list = (names || []).map(function (n) { return oneLine(n, LIMITS.name); }).filter(Boolean);
+    if (!list.length) return '';
+    if (list.length === 1) return '🗣 ' + list[0] + ' is talking';
+    if (list.length === 2) return '🗣 ' + list[0] + ' and ' + list[1] + ' are talking';
+    return '🗣 ' + list[0] + ', ' + list[1] + ' and ' + (list.length - 2) + ' more are talking';
+  }
+  // ⌨ Zoom's own shortcuts. `e` is a plain object (key, code, alt, ctrl,
+  // meta, shift, repeat, typing): a key typed into an answer or the chat is
+  // the child's words, never a shortcut — except Escape, which the window
+  // already handles.
+  function keyAction(e) {
+    if (!e) return '';
+    var code = str(e.code), key = str(e.key);
+    if (e.alt && !e.ctrl && !e.meta) {
+      if (code === 'KeyA' || /^a$/i.test(key)) return 'mute';
+      if (code === 'KeyV' || /^v$/i.test(key)) return 'video';
+      if (code === 'KeyY' || /^y$/i.test(key)) return 'hand';
+      if (code === 'KeyH' || /^h$/i.test(key)) return 'chat';
+      return '';
+    }
+    if (e.typing) return '';
+    if ((code === 'Space' || key === ' ') && !e.ctrl && !e.meta && !e.alt && !e.shift) return 'ptt';
+    return '';
+  }
+  // 🔳 The gallery: who has a tile, teacher first, then everyone by name, me last.
+  function galleryOrder(people, teacherId, selfId) {
+    var list = (people || []).filter(function (p) { return p && validIdentity(p.identity); });
+    var t = list.filter(function (p) { return p.identity === teacherId; });
+    var rest = list.filter(function (p) { return p.identity !== teacherId && p.identity !== selfId; })
+      .sort(function (a, b) { return oneLine(a.name, 60).localeCompare(oneLine(b.name, 60)); });
+    var me = list.filter(function (p) { return p.identity === selfId; });
+    return t.concat(rest).concat(me).map(function (p) { return p.identity; });
+  }
+  // The devices a settings list offers: real ones with a label, the browser
+  // default first, never two rows for one device.
+  function deviceRows(list, kind) {
+    var seen = {}, out = [];
+    (Array.isArray(list) ? list : []).forEach(function (d, i) {
+      if (!d || (kind && d.kind && d.kind !== kind)) return;
+      var id = str(d.deviceId);
+      if (!id || seen[id]) return;
+      seen[id] = true;
+      var label = oneLine(d.label, 80) || (kind === 'audioinput' ? 'Microphone ' : kind === 'videoinput' ? 'Camera ' : 'Speaker ') + (i + 1);
+      out.push({ id: id, label: id === 'default' ? label.replace(/^default\s*-\s*/i, '') + ' (default)' : label });
+    });
+    return out;
+  }
+  function cleanDeviceId(v) { var s = str(v); return /^[A-Za-z0-9+/=_.:-]{1,200}$/.test(s) ? s : ''; }
+
+  /* ================================================================
+     📒 EVERY CHILD'S LIVE QUESTIONS AND MISTAKES, ON THEIR OWN RECORD (v1.228.0)
+     ----------------------------------------------------------------
+     "questions and mistakes are remembered for each student and synced
+     with other systems so worksheets and practice can be given."
+     The lesson record (users/{teacher}/liveClass/{epoch}) always kept every
+     answer, but under the CLASS, keyed by who was in the room that day. Now
+     the teacher's device hands the server one row per question per child
+     (learnPlan), and the server files them on the child's own record:
+       • a /office child (identity r:<family>_<child>) on
+         studentProfiles/office-<family>-<child> — the record Study Buddy
+         and guest sign-in already use for that child — and on their own
+         Google account's record too when they joined signed in with it;
+       • a trial or walk-in child (identity g:…) on the account they joined
+         with, but only when that account already has a record (a walk-in's
+         day record, a trial child's Google account). An anonymous join with
+         no record keeps its answers in the lesson record alone.
+     The record is `liveBook` (every answer: the question with its key so it
+     can be asked again, what the child wrote, the mark and who gave it) and
+     `liveMistakes` (the wrong and partly-right ones in the shape of Study
+     Buddy's mistake mirror, `tutorMistakes`, so lo-practice.js reads them
+     as they are). Rows are keyed `<epoch>-<qid>`: sending them again
+     REPLACES them, so a mark the teacher changes after the class follows.
+     A mark is the teacher's when they gave one, else Chung GPT's or the
+     key's, and says which (`by`) — a generator can trust 'teacher' and
+     weigh the rest. A prediction is a guess made before the teaching: it is
+     kept but is never a mistake.
+     ================================================================ */
+  var LEARN = { q: 500, mine: 400, ans: 400, why: 200, rows: 160, mistakes: 80, lessons: 40, batch: 6, everyMs: 120000 };
+  function learnMark(m) { return m === true ? 'correct' : m === false ? 'wrong' : m === 'partial' ? 'partial' : ''; }
+  // The question as it can be asked again: its words and its key, never its
+  // picture (a picture lives with the lesson) and never who it went to.
+  function learnQuestion(q) {
+    var c = cleanQuestion(q);
+    if (!c) return null;
+    var out = { kind: c.kind, text: c.text };
+    if (c.options) { out.options = c.options.slice(); out.answer = c.answer; }
+    if (c.accepted) out.accepted = c.accepted.slice();
+    if (c.parts) out.parts = c.parts.slice();
+    if (c.keys) out.keys = c.keys.map(function (k) { return Array.isArray(k) ? k.slice() : k; });
+    if (c.model) out.model = c.model;
+    if (c.kind === 'open') out.photo = c.photo;
+    return out;
+  }
+  function questionWords(q) {
+    if (!q) return '';
+    if (q.kind === 'cloze') return clozeText(q.parts, (q.parts || []).filter(function (p) { return typeof p === 'number'; }).map(function () { return '____'; }));
+    return str(q.text);
+  }
+  function keyWords(q) {
+    if (!q) return '';
+    if (q.kind === 'mcq') return q.answer >= 0 && q.options && q.options[q.answer] != null ? letter(q.answer) + '. ' + q.options[q.answer] : '';
+    if (q.kind === 'blank') return (q.accepted || [])[0] || '';
+    if (q.kind === 'cloze') return q.model || clozeFull(q);
+    return q.model || '';
+  }
+  // One child's rows for one lesson: every question meant for them while
+  // they were there (as participation counts them), answered or not.
+  function learnRows(session, identity, nowMs) {
+    if (!session || !session.people || !session.people[identity]) return [];
+    var p = cleanPerson(session.people[identity]);
+    var ep = Number(session.epoch) || 0;
+    if (!ep) return [];
+    return (session.questions || []).filter(function (q) {
+      return meantFor(q, identity) && (q.at || 0) >= (p.joinedAt || 0) - 60000;
+    }).map(function (q) {
+      var e = (session.answers[q.id] || {})[identity] || null;
+      var conf = confirmedOf(e), prov = provisionalOf(e);
+      var m = conf != null ? conf : prov;
+      var by = conf != null ? 'teacher' : m == null ? '' : (e.ai && cleanVerdict(e.ai)) ? 'ai' : 'key';
+      var ai = e && e.ai ? cleanVerdict(e.ai) : null;
+      var row = {
+        id: ep + '-' + q.id, ep: ep, qid: q.id, at: Number(q.at) || ep, n: q.n || 0,
+        k: q.kind, q: oneLine(questionWords(q), LEARN.q) || (q.img ? '(picture question)' : ''),
+        ans: oneLine(keyWords(q), LEARN.ans),
+        mine: e ? oneLine(answerText(q, e.v), LEARN.mine) : '',
+        ph: !!(e && e.ph),
+        m: e ? learnMark(m) : 'none',
+        by: by,
+        why: ai && by === 'ai' ? oneLine(ai.why, LEARN.why) : '',
+        kq: learnQuestion(q)
+      };
+      if (q.img) row.img = 1;
+      if (q.predict) row.pred = 1;
+      if (q.again) row.again = q.again;
+      if (e && e.sure) row.sure = e.sure;
+      if (e && e.pts) row.pts = e.pts;
+      if (e && Number(e.sentAt) && Number(q.at)) {
+        var secs = Math.round((Number(e.sentAt) - Number(q.at)) / 1000);
+        if (secs >= 0 && secs < 6 * 3600) row.secs = secs;
+      }
+      if (e && e.out && e.out.n) row.left = e.out.n;
+      return row;
+    });
+  }
+  // Is this row a mistake practice should be made from?
+  function isMistake(row) {
+    return !!row && !row.pred && (row.m === 'wrong' || row.m === 'partial');
+  }
+  // The whole class's rows, one entry per child the server can file.
+  function learnPlan(session, nowMs) {
+    if (!session || !session.people || session.demo) return [];
+    return Object.keys(session.people).filter(function (id) {
+      return validIdentity(id) && roleOfIdentity(id) === 'student' && !isDemoIdentity(id);
+    }).map(function (id) {
+      var p = cleanPerson(session.people[id]);
+      var rows = learnRows(session, id, nowMs);
+      var roster = /^r:([A-Za-z0-9-]{1,60}_[A-Za-z0-9-]{1,60})$/.exec(id);
+      return { identity: id, name: p.name, kind: p.kind, rosterId: roster ? roster[1] : '', uid: p.uid || '', rows: rows,
+        target: roster ? 'roster' : 'account' };
+    }).filter(function (x) { return x.rows.length; });
+  }
+  // A cheap fingerprint of what a sync would send, so nothing unchanged is sent twice.
+  function learnPrint(plan) {
+    var s = JSON.stringify((plan || []).map(function (x) {
+      return [x.identity, x.rows.map(function (r) { return [r.id, r.m, r.by, r.mine, r.ans, r.pts || 0]; })];
+    }));
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul ? Math.imul(h, 16777619) : (h * 16777619) | 0; }
+    return (h >>> 0).toString(36) + ':' + s.length;
+  }
+  // The plan in batches the server takes in one call.
+  function learnBatches(plan, size) {
+    var out = [], n = Math.max(1, size || LEARN.batch);
+    for (var i = 0; i < (plan || []).length; i += n) out.push(plan.slice(i, i + n));
+    return out;
+  }
+  // A filed row, read back (the server's shape is the same): the one door
+  // for anything that reads a child's record.
+  function cleanLearnRow(r) {
+    if (!r || typeof r !== 'object') return null;
+    var id = str(r.id);
+    if (!/^\d{1,16}-[A-Za-z0-9_-]{1,64}$/.test(id)) return null;
+    var kq = r.kq && typeof r.kq === 'object' ? r.kq : null;
+    var out = {
+      id: id, ep: Number(r.ep) || 0, qid: str(r.qid).slice(0, 64), at: Number(r.at) || 0, n: Math.max(0, Math.min(999, Math.floor(Number(r.n) || 0))),
+      k: KINDS.indexOf(r.k) !== -1 ? r.k : 'open', q: oneLine(r.q, LEARN.q), ans: oneLine(r.ans, LEARN.ans), mine: oneLine(r.mine, LEARN.mine),
+      ph: !!r.ph, m: ['correct', 'partial', 'wrong', 'none', ''].indexOf(r.m) !== -1 ? r.m : '',
+      by: ['teacher', 'ai', 'key', ''].indexOf(r.by) !== -1 ? r.by : '', why: oneLine(r.why, LEARN.why),
+      sub: ['math', 'science'].indexOf(r.sub) !== -1 ? r.sub : '', lvl: oneLine(r.lvl, 12), slot: oneLine(r.slot, 40)
+    };
+    if (kq) {
+      var c = cleanQuestion(Object.assign({}, kq, { id: 'k' + out.qid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || 'kq' }));
+      if (c) out.kq = learnQuestion(c);
+    }
+    if (r.img) out.img = 1;
+    if (r.pred) out.pred = 1;
+    if (validId(r.again)) out.again = str(r.again);
+    if (cleanSure(r.sure)) out.sure = cleanSure(r.sure);
+    if (Number(r.pts) > 0) out.pts = Math.min(10000, Math.floor(Number(r.pts)));
+    if (Number(r.secs) >= 0 && r.secs != null && r.secs !== '') out.secs = Math.min(21600, Math.floor(Number(r.secs)));
+    if (Number(r.left) > 0) out.left = Math.min(999, Math.floor(Number(r.left)));
+    return out;
+  }
+  function bookRows(profile) {
+    var b = profile && profile.liveBook;
+    return (b && Array.isArray(b.rows) ? b.rows : []).map(cleanLearnRow).filter(Boolean)
+      .sort(function (a, c) { return (c.at - a.at) || (c.id < a.id ? -1 : 1); });
+  }
+  // 🔁 Earlier mistakes of the children in the room, one entry per question
+  // (the same question missed by three children is ONE thing to ask again),
+  // most children first, then the newest. This lesson's own rows are left
+  // out: they are on the board already.
+  function revisitList(books, epoch, max) {
+    var by = {};
+    Object.keys(books || {}).forEach(function (identity) {
+      var b = books[identity] || {};
+      (Array.isArray(b.rows) ? b.rows : []).map(cleanLearnRow).filter(Boolean).forEach(function (r) {
+        if (!isMistake(r) || r.ep === Number(epoch) || !r.kq) return;
+        if (!r.kq.text && r.kq.kind !== 'cloze') return;   // a picture-only question cannot be asked again without its picture
+        var g = by[r.id] || (by[r.id] = { id: r.id, q: r.q, ans: r.ans, k: r.k, kq: r.kq, at: r.at, who: [], names: [] });
+        if (g.who.indexOf(identity) === -1) { g.who.push(identity); g.names.push(oneLine(b.name, LIMITS.name) || 'Student'); }
+      });
+    });
+    return Object.keys(by).map(function (k) { return by[k]; })
+      .sort(function (a, b) { return (b.who.length - a.who.length) || (b.at - a.at); })
+      .slice(0, max || 12);
+  }
+  // A question to push again from a book row (a fresh id, `from: 'book'`).
+  function revisitCompose(item, id, to) {
+    if (!item || !item.kq) return null;
+    var q = Object.assign({}, item.kq, { id: id, at: 0, to: Array.isArray(to) && to.length ? to : 'all', from: 'book' });
+    return cleanQuestion(q);
+  }
+  // A filed row as a row of Study Buddy's mistake mirror (lo-practice's `fromMirror`).
+  function mirrorOf(row, meta) {
+    meta = meta || {};
+    return {
+      id: 'live-' + row.id, q: row.q, n: row.n ? String(row.n) : '', doc: oneLine(meta.doc || 'Live lesson', 80),
+      ans: row.ans, mine: row.mine || (row.ph ? '(a photo of the working)' : ''), v: row.m === 'partial' ? 'partial' : 'wrong',
+      mk: '', lo: '', top: '', sub: row.sub || meta.sub || '', at: row.at, done: false, src: 'live', by: row.by, kind: row.k
+    };
+  }
+  // Which studentProfiles documents hold a child's book: the /office record
+  // (`office-<family>-<child>`, the same id the server's studyUid makes) and
+  // the account they joined with, when there is one. A trial's own uid has no
+  // record worth reading, so it is asked only when it is not a demo seat.
+  function officeUidOf(rosterId) {
+    var m = /^([A-Za-z0-9-]{1,60})_([A-Za-z0-9-]{1,60})$/.exec(str(rosterId));
+    return m ? 'office-' + m[1] + '-' + m[2] : '';
+  }
+  function bookDocIds(w) {
+    var out = [];
+    if (!w) return out;
+    var o = officeUidOf(w.rosterId);
+    if (o) out.push(o);
+    var u = str(w.uid);
+    if (/^[A-Za-z0-9_-]{6,128}$/.test(u) && out.indexOf(u) === -1) out.push(u);
+    return out;
+  }
+  // The rows of every record a child has, as ONE book: the same row filed on
+  // both records is one row (the newest copy wins).
+  function booksMerge(name, profiles) {
+    var by = {};
+    (profiles || []).forEach(function (p) {
+      bookRows(p).forEach(function (r) { var o = by[r.id]; if (!o || r.at >= o.at) by[r.id] = r; });
+    });
+    var rows = Object.keys(by).map(function (k) { return by[k]; })
+      .sort(function (a, c) { return (c.at - a.at) || (c.id < a.id ? -1 : 1); });
+    return { name: oneLine(name, LIMITS.name), rows: rows };
+  }
+  // How a child did across the lessons in their book (the teacher's window).
+  function bookSummary(rows) {
+    var out = { lessons: 0, asked: 0, answered: 0, right: 0, partial: 0, wrong: 0, none: 0, mistakes: 0, provisional: 0 };
+    var eps = {};
+    (rows || []).forEach(function (r) {
+      eps[r.ep] = true; out.asked++;
+      if (r.m === 'none') out.none++; else out.answered++;
+      if (r.m === 'correct') out.right++;
+      if (r.m === 'partial') out.partial++;
+      if (r.m === 'wrong') out.wrong++;
+      if (isMistake(r)) { out.mistakes++; if (r.by !== 'teacher') out.provisional++; }
+    });
+    out.lessons = Object.keys(eps).length;
+    return out;
   }
 
   var pure = {
@@ -2149,6 +2542,7 @@
     confirmPlan: confirmPlan, tallyOf: tallyOf, choosersOf: choosersOf, questionFromAi: questionFromAi,
     participation: participation, participationLine: participationLine, reportText: reportText, reportHtml: reportHtml,
     personFocus: personFocus, presentMs: presentMs, performance: performance, levelWord: levelWord, sgClock: sgClock, sgDay: sgDay, secondsWords: secondsWords,
+    officeUidOf: officeUidOf, bookDocIds: bookDocIds, booksMerge: booksMerge,
     perfSummary: perfSummary, cleanSummary: cleanSummary, progressMerge: progressMerge, historyFor: historyFor, historyLines: historyLines, trendOf: trendOf,
     historyWithAbsences: historyWithAbsences, attJoinedMap: attJoinedMap, attPending: attPending, namesWords: namesWords, attStatus: attStatus,
     reportCardHtml: reportCardHtml, FOCUS_PREFIX: FOCUS_PREFIX, PROGRESS_KEEP: PROGRESS_KEEP,
@@ -2169,7 +2563,14 @@
     mindChanges: mindChanges, mindLine: mindLine, MIND_WORDS: MIND_WORDS,
     DEMO_STUDENTS_MAX: DEMO_STUDENTS_MAX, DEMO_HERE_MAX: DEMO_HERE_MAX, DEMO_KEEP_DAYS: DEMO_KEEP_DAYS, DEMO_LABEL: DEMO_LABEL, DEMO_OFF: DEMO_OFF, DEMO_WORDS: DEMO_WORDS,
     demoFromSearch: demoFromSearch, demoLink: demoLink, demoSeat: demoSeat, demoSeatFree: demoSeatFree, demoAwaySeat: demoAwaySeat, demoName: demoName,
-    isDemoIdentity: isDemoIdentity, demoStale: demoStale, demoLeft: demoLeft, demoEnvOf: demoEnvOf
+    isDemoIdentity: isDemoIdentity, demoStale: demoStale, demoLeft: demoLeft, demoEnvOf: demoEnvOf,
+    CHAT: CHAT, CHAT_MODE_WORDS: CHAT_MODE_WORDS, REACTIONS: REACTIONS, REACTION_MS: REACTION_MS, STATUSES: STATUSES, STATUS_ICON: STATUS_ICON, STATUS_WORDS: STATUS_WORDS, VIEWS: VIEWS,
+    cleanChatMode: cleanChatMode, cleanChatText: cleanChatText, cleanChat: cleanChat, cleanChats: cleanChats, chatAdd: chatAdd, chatRoute: chatRoute, chatVisible: chatVisible, chatUnread: chatUnread,
+    cleanReaction: cleanReaction, cleanStatus: cleanStatus, statusWord: statusWord, statusTally: statusTally, cleanView: cleanView, talkingWords: talkingWords, keyAction: keyAction,
+    galleryOrder: galleryOrder, deviceRows: deviceRows, cleanDeviceId: cleanDeviceId,
+    LEARN: LEARN, learnMark: learnMark, learnQuestion: learnQuestion, questionWords: questionWords, keyWords: keyWords, learnRows: learnRows, isMistake: isMistake,
+    learnPlan: learnPlan, learnPrint: learnPrint, learnBatches: learnBatches, cleanLearnRow: cleanLearnRow, bookRows: bookRows, revisitList: revisitList,
+    revisitCompose: revisitCompose, mirrorOf: mirrorOf, bookSummary: bookSummary
   };
 
   /* ================================================================
@@ -2291,7 +2692,12 @@
       ['keydown', 'keyup', 'keypress'].forEach(function (type) {
         w.addEventListener(type, function (e) {
           e.stopPropagation();
+          // ⌨ v1.228.0: Zoom's keys (Alt+A / V / Y / H, hold Space to talk).
+          if (type === 'keydown' && e.key !== 'Escape') onKey(e);
+          if (type === 'keyup') onKeyUp(e);
           if (type === 'keydown' && e.key === 'Escape') {
+            if (S.setOpen) { S.setOpen = false; paintSettings(); paintControls(); return; }
+            if (S.reactOpen) { S.reactOpen = false; paintReactBox(); paintControls(); return; }
             var t = e.target;
             if (S.bigPhoto) { closeBigPhoto(); return; }
             if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { t.blur(); return; }
@@ -2308,6 +2714,8 @@
       document.body.appendChild(w);
       S.win = w;
       root.addEventListener('resize', function () { if (!S.win.hidden) { placeWindow(); sizePip(); } });
+      // A Space held while the window lost focus must not leave the microphone on.
+      root.addEventListener('blur', function () { pttRelease(); });
       return w;
     }
 
@@ -2998,7 +3406,7 @@
       return Promise.resolve(env.loadSession(res.epoch)).then(function (saved) {
         if (saved && Number(saved.epoch) === Number(res.epoch)) {
           S.session = Object.assign(fresh, saved, { people: saved.people || {}, answers: saved.answers || {}, questions: (saved.questions || []).map(cleanQuestion).filter(Boolean), notes: saved.notes || {},
-            talk: cleanTalk(saved.talk) });
+            talk: cleanTalk(saved.talk), chat: cleanChats(saved.chat) });
           // Nobody is "here" until LiveKit says so again.
           Object.keys(S.session.people).forEach(function (k) { S.session = personLeft(S.session, k, now()); });
         } else {
@@ -3044,6 +3452,8 @@
       S.leaving = true;
       disconnect();
       Promise.resolve(done).then(function () {
+        // 📒 Every child's questions and mistakes, filed on their own record.
+        learnSync(true);
         if (S.session && S.session.questions.length + Object.keys(S.session.people).length) {
           S.mode = 'ended';
           S.tab = 'reports';
@@ -3897,6 +4307,8 @@
       clearInterval(S.tick);
       S.tick = setInterval(function () { paintPresence(); }, 30000);
       if (!room.canPlaybackAudio && !answerOnlyHere()) showAudioGate(true);
+      // ⚙ v1.228.0: the camera, microphone and speaker this device chose last time.
+      if (!answerOnlyHere()) setTimeout(applySavedDevices, 600);
       layout();
     }
     // A student's phone that only answers (the child is in Zoom).
@@ -3909,7 +4321,14 @@
       room.on(E.TrackPublished, function (pub, p) { if (S.role === 'student') subscribeOne(pub, p); });
       room.on(E.TrackSubscribed, function (track, pub, p) { trackIn(track, pub, p); });
       room.on(E.TrackUnsubscribed, function (track, pub, p) { trackOut(track, pub, p); });
-      room.on(E.TrackMuted, function () { layout(); });
+      room.on(E.TrackMuted, function (pub, participant) {
+        // 🔇 v1.228.0: a mute this child did not make is the teacher's, and is said.
+        if (S.role === 'student' && participant && participant === room.localParticipant && sourceOf(pub) === 'microphone' && !S.pttOn && now() - (S.selfMuting || 0) > 2500) {
+          say('🔇 Your teacher muted your microphone. Tap 🎤 (or hold Space) when you are asked to speak.');
+          paintControls();
+        }
+        layout();
+      });
       room.on(E.TrackUnmuted, function () { layout(); });
       room.on(E.LocalTrackPublished, function (pub) { localTrackIn(pub); });
       room.on(E.LocalTrackUnpublished, function (pub) { localTrackOut(pub); });
@@ -3924,13 +4343,13 @@
       room.on(E.Reconnecting, function () { setNet('Reconnecting…', 'warn'); });
       room.on(E.Reconnected, function () {
         setNet('', '');
-        if (S.role === 'student') { sayHello(); flushOutbox(true); }
+        if (S.role === 'student') { sayHello(); flushOutbox(true); chatRetry(); }
         else resendOpenQuestions();
       });
       room.on(E.ActiveSpeakersChanged, function (speakers) {
         var ids = {};
         (speakers || []).forEach(function (s) { ids[s.identity] = true; });
-        Object.keys(S.tiles).forEach(function (id) { S.tiles[id].el.classList.toggle('speaking', !!ids[id]); });
+        onSpeakers(ids);
         if (S.role === 'teacher') zoomSpeakers(ids);
       });
       if (E.MediaDevicesError) room.on(E.MediaDevicesError, function (e) { say('Camera or microphone: ' + ((e && e.message) || e)); });
@@ -4005,6 +4424,7 @@
 
     function disconnect() {
       talkStop(true, false);
+      S.pttOn = false; stopMeter();
       stopRecording(false);
       stopShareTrack();
       stopZoom(true);
@@ -4066,12 +4486,35 @@
         if (S.room && S.room.startAudio) S.room.startAudio().then(function () { showAudioGate(false); }, function () {});
       });
       S.gate.hidden = true;
-      if (S.role === 'teacher') S.stage.appendChild(S.grid); else S.stage.appendChild(S.main);
+      // 💬 v1.228.0: reactions float over the stage, and who is talking is said under it.
+      S.fx = el('div', 'vcFx');
+      S.fx.setAttribute('aria-hidden', 'true');
+      S.talkLabel = el('div', 'vcTalking');
+      S.talkLabel.setAttribute('aria-live', 'polite');
+      S.talkLabel.hidden = true;
+      if (S.role === 'teacher') S.stage.appendChild(S.grid);
+      else { S.stage.appendChild(S.main); S.grid.hidden = true; S.stage.appendChild(S.grid); }
       S.stage.appendChild(S.pip);
       S.stage.appendChild(S.self);
       S.stage.appendChild(S.strip);
+      S.stage.appendChild(S.fx);
+      S.stage.appendChild(S.talkLabel);
       S.stage.appendChild(S.qLayer);
       S.stage.appendChild(S.gate);
+      // 💬 The child's chat, the reactions and the ⚙ settings sit over the stage.
+      S.reactBox = el('div', 'vcPop vcReactBox');
+      S.reactBox.hidden = true;
+      S.setBox = el('div', 'vcPop vcSetBox');
+      S.setBox.hidden = true;
+      S.stage.appendChild(S.reactBox);
+      S.stage.appendChild(S.setBox);
+      if (S.role !== 'teacher') {
+        S.chatBox = el('div', 'vcChatBox');
+        S.chatBox.hidden = true;
+        S.chatBox.setAttribute('role', 'complementary');
+        S.chatBox.setAttribute('aria-label', 'Chat');
+        S.stage.appendChild(S.chatBox);
+      }
       live.appendChild(S.stage);
       S.bar = el('div', 'vcBar');
       live.appendChild(S.bar);
@@ -4087,6 +4530,7 @@
       }
       paintControls();
       layout();
+      paintChatBox(); paintReactBox(); paintSettings();
       if (S.role === 'student') paintQuestion();
       else paintAttBanner();
     }
@@ -4102,13 +4546,8 @@
       var lp = S.room.localParticipant;
       var micOn = !!(lp && lp.isMicrophoneEnabled), camOn = !!(lp && lp.isCameraEnabled), shareOn = !!(lp && lp.isScreenShareEnabled);
       if (answerOnlyHere()) return paintAnswerOnlyBar();
-      S.bar.appendChild(ctl(micOn ? '' : 'off', micOn ? '🎤' : '🔇', micOn ? 'Mute your microphone' : 'Unmute your microphone', micOn, function () {
-        Promise.resolve(lp.setMicrophoneEnabled(!micOn)).catch(function (e) { say('Microphone: ' + ((e && e.message) || e)); }).then(paintControls);
-      }));
-      S.bar.appendChild(ctl(camOn ? '' : 'off', camOn ? '📷' : '🚫', camOn ? 'Turn your camera off' : 'Turn your camera on', camOn, function () {
-        S.prefs.cameraOff = camOn; savePrefs();
-        Promise.resolve(lp.setCameraEnabled(!camOn)).catch(function (e) { say('Camera: ' + ((e && e.message) || e)); }).then(function () { paintControls(); layout(); });
-      }));
+      S.bar.appendChild(ctl(micOn ? '' : 'off', micOn ? '🎤' : '🔇', (micOn ? 'Mute your microphone' : 'Unmute your microphone') + ' (Alt+A' + (S.prefs.ptt ? ', or hold Space to talk' : '') + ')', micOn, function () { toggleMic(); }));
+      S.bar.appendChild(ctl(camOn ? '' : 'off', camOn ? '📷' : '🚫', (camOn ? 'Turn your camera off' : 'Turn your camera on') + ' (Alt+V)', camOn, function () { toggleCam(); }));
       if (S.role === 'teacher') {
         var canShare = !!(root.navigator && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
         if (canShare) S.bar.appendChild(ctl('vcShare', shareOn ? '🛑 Stop sharing' : '🖥 Share worksheet', shareOn ? 'Stop sharing the worksheet' : 'Share the worksheet with the class — only the worksheet, never this window or the toolbars (choose “This tab”)', shareOn, function () {
@@ -4148,15 +4587,32 @@
             try { root.open(demoLinkHere(), '_blank', 'noopener'); } catch (e) {}
           }));
         }
+        // 💬 v1.228.0: the class chat, reactions and the children's feedback.
+        var tUnread = chatUnreadNow();
+        S.bar.appendChild(ctl('vcChatCtl' + (tUnread ? ' vcUnread' : ''), '💬' + (tUnread ? ' ' + tUnread : ''), 'Chat with the class' + (tUnread ? ' — ' + tUnread + ' new' : '') + ' (Alt+H)', S.tab === 'chat', function () { toggleChat(); }));
+        var tally = statusTally(S.statuses);
+        S.bar.appendChild(ctl('vcReactCtl', '😀' + (tally.length ? ' ' + tally.map(function (x) { return x.icon + x.n; }).join(' ') : ''),
+          tally.length ? 'Students are saying: ' + tally.map(function (x) { return x.n + ' ' + x.word; }).join(', ') + '. Press to react, or see People.' : 'Send a reaction to the class', !!S.reactOpen, function () {
+          S.reactOpen = !S.reactOpen; S.setOpen = false; paintSettings(); paintReactBox(); paintControls();
+        }));
+        S.bar.appendChild(ctl('vcSetCtl', '⚙', 'Camera, microphone and speaker', !!S.setOpen, function () { S.reactOpen = false; paintReactBox(); openSettings(); paintControls(); }));
         S.bar.appendChild(el('span', 'vcBarGap'));
         S.bar.appendChild(ctl('vcEnd', S.demo ? 'End demo' : 'End class', S.demo ? 'End the demo (only your demo students are in it)' : 'End the class for everyone', false, endClass));
       } else {
-        S.bar.appendChild(ctl(S.handUp ? 'vcHandUp' : '', S.handUp ? '✋ Hand up' : '✋', S.handUp ? 'Put your hand down' : 'Raise your hand', S.handUp, function () {
-          S.handUp = !S.handUp;
-          sendTeacher({ t: 'hand', up: S.handUp });
-          paintControls();
+        S.bar.appendChild(ctl(S.handUp ? 'vcHandUp' : '', S.handUp ? '✋ Hand up' : '✋', (S.handUp ? 'Put your hand down' : 'Raise your hand') + ' (Alt+Y)', S.handUp, function () { toggleHand(); }));
+        // 💬 v1.228.0: Zoom's basics — reactions and feedback, the chat, the views, settings.
+        S.bar.appendChild(ctl('vcReactCtl' + (S.myStatus ? ' vcHasStatus' : ''), S.myStatus ? STATUS_ICON[S.myStatus] : '😀',
+          S.myStatus ? 'Your teacher sees: ' + STATUS_WORDS[S.myStatus] + '. Press to change it, or to react.' : 'Reactions: 👍 👏 ❤️ 😂 😮 🎉, and ✅ yes ❌ no 🐢 slower 🐇 faster', !!S.reactOpen, function () {
+          S.reactOpen = !S.reactOpen; S.setOpen = false; paintSettings(); if (S.reactOpen) S.chatOpen = false; paintChatBox(); paintReactBox(); paintControls();
         }));
-        S.bar.appendChild(ctl('', '👥', S.prefs.classmates ? 'Hide classmates' : 'See classmates', S.prefs.classmates, function () {
+        var unread = chatUnreadNow();
+        S.bar.appendChild(ctl('vcChatCtl' + (unread ? ' vcUnread' : ''), '💬' + (unread ? ' ' + unread : ''), (S.chatOpen ? 'Close the chat' : 'Open the chat') + (unread ? ' — ' + unread + ' new' : '') + ' (Alt+H)', !!S.chatOpen, function () { toggleChat(); }));
+        var gal = S.prefs.view === 'gallery';
+        S.bar.appendChild(ctl('vcViewCtl', gal ? '🔳' : '🔲', gal ? 'Gallery view: everyone in tiles. Press for speaker view (your teacher big).' : 'Speaker view: your teacher big. Press for gallery view (everyone in tiles).', gal, function () {
+          S.prefs.view = gal ? 'speaker' : 'gallery'; savePrefs(); applySubscriptions(); layout(); paintControls();
+          say(gal ? 'Speaker view: your teacher is big.' : 'Gallery view: everyone in tiles. When your teacher shares the worksheet, it comes first.');
+        }));
+        if (!gal) S.bar.appendChild(ctl('', '👥', S.prefs.classmates ? 'Hide classmates' : 'See classmates', S.prefs.classmates, function () {
           S.prefs.classmates = !S.prefs.classmates; savePrefs(); applySubscriptions(); layout(); paintControls();
         }));
         S.bar.appendChild(ctl('', S.prefs.hideSelf ? '🙈' : '🙂', S.prefs.hideSelf ? 'Show my own video (your teacher still sees you)' : 'Hide my own video from my screen (your teacher still sees you)', !S.prefs.hideSelf, function () {
@@ -4165,6 +4621,7 @@
         S.bar.appendChild(ctl('', '📶', S.prefs.lowData ? 'Low data is on: the teacher’s camera is hidden so the screen and voice stay clear' : 'Low data: hide the teacher’s camera on weak wifi', S.prefs.lowData, function () {
           setLowData(!S.prefs.lowData, false);
         }));
+        S.bar.appendChild(ctl('vcSetCtl', '⚙', 'Settings: camera, microphone, speaker, keys', !!S.setOpen, function () { S.reactOpen = false; paintReactBox(); if (!S.setOpen) S.chatOpen = false; paintChatBox(); openSettings(); paintControls(); }));
         var qCount = openQuestions().length;
         if (qCount && S.popMin) S.bar.appendChild(ctl('vcQPill', '❓ Question', 'Show the question', true, function () { S.popMin = false; paintQuestion(); paintControls(); }));
         if (S.demoAs) {
@@ -4187,6 +4644,8 @@
       }));
       var qCount = openQuestions().length;
       if (qCount && S.popMin) S.bar.appendChild(ctl('vcQPill', '❓ Question', 'Show the question', true, function () { S.popMin = false; paintQuestion(); paintControls(); }));
+      var unread = chatUnreadNow();
+      S.bar.appendChild(ctl('vcChatCtl' + (unread ? ' vcUnread' : ''), '💬' + (unread ? ' ' + unread : ''), 'The class chat', !!S.chatOpen, function () { toggleChat(); }));
       S.bar.appendChild(ctl('vcZoomOnly', '📱 Zoom', 'You answer here and watch on Zoom. Press to watch and listen on this device instead.', true, function () {
         setAnswerOnly(false);
       }));
@@ -4606,7 +5065,7 @@
       var r = roleOfIdentity(p.identity);
       if (S.role === 'teacher' && r === 'student') {
         var a = p.attributes || {};
-        S.session = personJoined(S.session, { identity: p.identity, name: p.name, kind: a.kind, rosterId: a.rosterId, home: a.home }, now());
+        S.session = personJoined(S.session, { identity: p.identity, name: p.name, kind: a.kind, rosterId: a.rosterId, home: a.home, uid: a.uid }, now());
         saveSoon();
         tileFor(p.identity, p.name);
         paintSide();
@@ -4618,6 +5077,7 @@
       if (S.role === 'teacher' && roleOfIdentity(p.identity) === 'student') {
         S.session = personLeft(S.session, p.identity, now());
         delete S.hands[p.identity];
+        if (S.statuses) delete S.statuses[p.identity];
         saveSoon();
         dropTile(p.identity);
         paintControls(); paintSide();
@@ -4755,13 +5215,16 @@
     }
     function tileFor(identity, name) {
       if (S.tiles[identity]) { if (name) S.tiles[identity].name.textContent = name; return S.tiles[identity]; }
-      var t = { el: el('div', 'vcTile'), media: el('div', 'vcTileMedia'), name: el('div', 'vcTileName', name || ''), badge: el('div', 'vcTileBadge'), net: el('div', 'vcTileNet'), hand: el('div', 'vcTileHand', '✋'), initials: el('div', 'vcInitials', initials(name)) };
+      var t = { el: el('div', 'vcTile'), media: el('div', 'vcTileMedia'), name: el('div', 'vcTileName', name || ''), badge: el('div', 'vcTileBadge'), net: el('div', 'vcTileNet'), hand: el('div', 'vcTileHand', '✋'), initials: el('div', 'vcInitials', initials(name)),
+        // 💬 v1.228.0: a reaction for a few seconds; a ✅ ❌ 🐢 🐇 ☕ until cleared; 🔇 when muted.
+        react: el('div', 'vcTileReact'), status: el('div', 'vcTileStatus'), mic: el('div', 'vcTileMic') };
       t.hand.hidden = true;
       t.el.dataset.identity = identity;
       if (S.session && S.session.people[identity] && S.session.people[identity].via === 'zoom') t.el.classList.add('vcViaZoom');
       if (S.session && S.session.people[identity] && isAwayNow(cleanPerson(S.session.people[identity]))) t.el.classList.add('vcOutNow');
       t.media.appendChild(t.initials);
       t.el.appendChild(t.media); t.el.appendChild(t.name); t.el.appendChild(t.badge); t.el.appendChild(t.net); t.el.appendChild(t.hand);
+      t.el.appendChild(t.react); t.el.appendChild(t.status); t.el.appendChild(t.mic);
       if (S.role === 'teacher') {
         t.el.tabIndex = 0;
         t.el.title = 'Tap for this student';
@@ -4803,6 +5266,10 @@
           var showVideo = v && !(pub && pub.isMuted);
           if (v) { if (showVideo) put(t.media, v); else if (v.parentNode) v.remove(); }
           t.initials.hidden = !!showVideo;
+          var stt = S.statuses && S.statuses[id] ? cleanStatus(S.statuses[id].s) : '';
+          t.status.textContent = stt ? STATUS_ICON[stt] : '';
+          t.status.title = stt ? STATUS_WORDS[stt] : '';
+          t.mic.textContent = micMutedFor(id) ? '🔇' : '';
           t.hand.hidden = !S.hands[id];
           t.el.classList.toggle('hand', !!S.hands[id]);
           var q = currentQuestion();
@@ -4833,6 +5300,13 @@
       var tid = teacherIdentity();
       var screen = tid ? media(tid, 'screen') : null;
       var cam = tid ? media(tid, 'camera') : null;
+      // 🔳 v1.228.0: gallery view — everyone in tiles while nothing is shared.
+      // A shared worksheet always comes first, as in Zoom.
+      var gallery = S.prefs.view === 'gallery' && !screen && !answerOnlyHere();
+      S.stage.classList.toggle('vcGallery', gallery);
+      S.grid.hidden = !gallery;
+      S.main.hidden = gallery;
+      if (gallery) return layoutGallery(tid, cam, selfCam);
       var mainNode = screen || cam;
       Array.prototype.slice.call(S.main.querySelectorAll('video')).forEach(function (v) { if (v !== mainNode) v.remove(); });
       Array.prototype.slice.call(S.pip.querySelectorAll('video')).forEach(function (v) { if (v !== cam || !screen) v.remove(); });
@@ -4864,6 +5338,48 @@
       });
       Object.keys(S.tiles).forEach(function (id) { if (!keep[id]) dropTile(id); });
       S.strip.hidden = !classmates.length;
+      if (S.talking) onSpeakers(S.talking);
+    }
+    function micMutedFor(identity) {
+      try {
+        var rp = S.room && S.room.getParticipantByIdentity ? S.room.getParticipantByIdentity(identity) : null;
+        if (!rp || !S.LK) return false;
+        var pub = rp.getTrackPublication(S.LK.Track.Source.Microphone);
+        return !pub || !!pub.isMuted;
+      } catch (e) { return false; }
+    }
+    // 🔳 The child's gallery: the teacher first, classmates by name, me last.
+    function layoutGallery(tid, cam, selfCam) {
+      Array.prototype.slice.call(S.main.querySelectorAll('video')).forEach(function (v) { v.remove(); });
+      Array.prototype.slice.call(S.pip.querySelectorAll('video')).forEach(function (v) { v.remove(); });
+      S.pip.hidden = true;
+      S.strip.hidden = true;
+      S.self.hidden = true;
+      if (selfCam && selfCam.parentNode === S.self) selfCam.remove();
+      var people = [];
+      if (tid) people.push({ identity: tid, name: nameOf(tid) });
+      if (S.room && !S.prefs.lowData) S.room.remoteParticipants.forEach(function (p) { if (roleOfIdentity(p.identity) === 'student') people.push({ identity: p.identity, name: p.name }); });
+      if (S.identity && !S.prefs.hideSelf) people.push({ identity: S.identity, name: 'You' });
+      var order = galleryOrder(people, tid, S.identity);
+      var keep = {};
+      order.forEach(function (id) {
+        keep[id] = true;
+        var p = people.filter(function (x) { return x.identity === id; })[0];
+        var t = tileFor(id, id === tid ? nameOf(tid) : p.name);
+        t.el.classList.toggle('vcTeacherTile', id === tid);
+        t.el.classList.toggle('vcSelfTile', id === S.identity);
+        put(S.grid, t.el);
+        var v = id === tid ? (S.prefs.lowData ? null : cam) : id === S.identity ? selfCam : media(id, 'camera');
+        Array.prototype.slice.call(t.media.querySelectorAll('video')).forEach(function (x) { if (x !== v) x.remove(); });
+        if (v) put(t.media, v);
+        t.initials.hidden = !!v;
+        t.mic.textContent = id === S.identity ? (micOnNow() ? '' : '🔇') : micMutedFor(id) ? '🔇' : '';
+      });
+      Object.keys(S.tiles).forEach(function (id) { if (!keep[id]) dropTile(id); });
+      var g = gridFor(order.length, S.grid.clientWidth || 600, S.grid.clientHeight || 400);
+      S.grid.style.gridTemplateColumns = 'repeat(' + g.cols + ', minmax(0, 1fr))';
+      S.grid.dataset.count = String(order.length);
+      if (S.talking) onSpeakers(S.talking);
     }
     function paintPresence() {
       if (S.role === 'teacher') { paintSide(true); }
@@ -4906,6 +5422,9 @@
         if (msg.t === 'hand') return onHand(from, !!msg.up);
         if (msg.t === 'needimg') return onNeedImage(from, msg.ref);
         if (msg.t === 'focus') return onFocus(from, msg);
+        if (msg.t === 'chat') return onChat(from, msg);
+        if (msg.t === 'react') return onReact(from, msg);
+        if (msg.t === 'status') return onStatus(from, msg);
         return;
       }
       // A student's device obeys only the teacher's identity, which the
@@ -4923,6 +5442,12 @@
         else if (!msg.up) say('Your teacher put your hand down.');
         return;
       }
+      // 💬 v1.228.0: the chat, reactions and the teacher clearing the feedback.
+      if (msg.t === 'chat') { var cm = cleanChat(msg.m); if (cm && (cm.to === 'all' || cm.from === S.identity)) { var fresh = !chatList().some(function (x) { return x.id === cm.id; }); chatPut(cm); if (fresh && cm.from !== S.identity && !S.chatOpen) { if (S.prefs.chatSound) chime(); say('💬 ' + cm.name + ': ' + oneLine(cm.text, 80)); } paintChatAll(); } return; }
+      if (msg.t === 'chatlog') { (Array.isArray(msg.list) ? msg.list : []).forEach(function (m) { var c = cleanChat(m); if (c && (c.to === 'all' || c.from === S.identity)) chatPut(c); }); if (msg.mode) S.chatMode = cleanChatMode(msg.mode); paintChatAll(); return; }
+      if (msg.t === 'chatmode') { S.chatMode = cleanChatMode(msg.mode); if (S.chatMode === 'off') say('Your teacher switched the chat off.'); paintChatAll(); return; }
+      if (msg.t === 'react') { if (msg.from !== S.identity) floatReaction(msg.e, oneLine(msg.name, LIMITS.name)); return; }
+      if (msg.t === 'status') { if (msg.clear) { if (S.myStatus) say('Your teacher cleared the ✅ ❌ 🐢 🐇 answers.'); S.myStatus = ''; paintReactBox(); paintControls(); } return; }
       if (msg.t === 'end') { S.leaving = true; disconnect(); paintStudentEnded(); return; }
     }
     function imageArrived(ref, dataUrl, from) {
@@ -4976,7 +5501,10 @@
       qs.forEach(function (q) { if (q.img && S.images[q.img.ref]) chain = chain.then(function () { return sendImage(S.images[q.img.ref], q.img.ref, [identity]); }); });
       chain.then(function () {
         send({ t: 'state', qs: qs.map(questionForStudent).filter(Boolean), mine: mine, revealed: revealed, hand: !!S.hands[identity] }, [identity]);
+        // 💬 v1.228.0: the chat so far and who may chat, on every (re)join.
+        send({ t: 'chatlog', list: chatLogFor(identity).slice(-40), mode: S.prefs.chatMode }, [identity]);
       });
+      if (msg && msg.s !== undefined) onStatus(identity, { s: msg.s });
     }
     // 📈 The child's device: how long the class screen has been hidden.
     function onFocus(identity, msg) {
@@ -5059,6 +5587,7 @@
       attendanceTick(false);
       syncRecorder();
       hiddenTick();
+      learnTick();
       // The lesson's time arrived: the door opened by itself.
       if (S.door && !S.door.open && Number(S.door.opensAt) && now() + (S.door.skew || 0) >= Number(S.door.opensAt)) { S.door = { open: true }; paintControls(); }
       else if (S.rec) paintControls();
@@ -5117,7 +5646,7 @@
       var tries = 0;
       (function again() {
         if (S.mode !== 'live' || S.role !== 'student' || S.gotState) return;
-        if (teacherIdentity()) sendTeacher(S.prefs.answerOnly ? { t: 'hello', zoom: true } : { t: 'hello' });
+        if (teacherIdentity()) { sendTeacher(S.prefs.answerOnly ? { t: 'hello', zoom: true } : { t: 'hello' }); if (S.myStatus) sendTeacher({ t: 'status', s: S.myStatus }); }
         if (++tries < 20) S.helloTimer = setTimeout(again, LIMITS.helloMs);
       })();
     }
@@ -5696,7 +6225,7 @@
     function previewDraft() {
       var c = S.compose;
       if (!c || !S.session) return;
-      var cz = c.kind === 'cloze' ? clozeFrom(c.model, c.gapPick) : null;
+      var cz = c.kind === 'cloze' ? (Array.isArray(c.parts) && c.parts.length ? cleanCloze(c.parts, c.keys) : clozeFrom(c.model, c.gapPick)) : null;
       if (c.kind === 'cloze' && !cz) { say('Tap at least one word of the answer to blank it out, then look again.'); return; }
       var img = c.img && validImage(c.img) ? { ref: PV_IMG, n: 1 } : null;
       var q = cleanQuestion({
@@ -5788,6 +6317,667 @@
 
 
     /* ================================================================
+       📒 EVERY CHILD'S QUESTIONS AND MISTAKES, ON THEIR OWN RECORD (v1.228.0)
+       The teacher's device hands the server each child's rows (learnPlan);
+       the server files them on the child's record (functions/live-class.js,
+       action `learn`). Sent during the class every LEARN.everyMs when
+       something changed, at the end of the class, and again a few seconds
+       after a mark is given or changed on the ended screen. A row is keyed
+       by lesson + question, so a resend REPLACES it and nothing is filed
+       twice. Never in a demo (demoEnvOf refuses `learn`).
+       ================================================================ */
+    function learnSoon() {
+      if (!isTeacher() || !S.session || S.demo) return;
+      clearTimeout(S.learnTimer);
+      S.learnTimer = setTimeout(function () { learnSync(false); }, S.mode === 'ended' ? 3000 : 20000);
+    }
+    function learnSync(force) {
+      if (!isTeacher() || !S.session || S.demo || S.session.demo) return Promise.resolve(null);
+      var plan = learnPlan(S.session, S.session.endedAt || now());
+      if (!plan.length) return Promise.resolve(null);
+      var print = learnPrint(plan);
+      if (!force && print === S.learnPrinted) return Promise.resolve(null);
+      if (S.learnBusy) { S.learnAgain = true; return S.learnBusy; }
+      var epoch = S.session.epoch;
+      var filed = 0, skipped = [], failed = '';
+      var chain = Promise.resolve();
+      learnBatches(plan, LEARN.batch).forEach(function (batch) {
+        chain = chain.then(function () {
+          if (!S.session || S.session.epoch !== epoch) return;
+          return call('learn', { epoch: epoch, slot: S.session.slot || S.slot || '', slotLabel: S.session.slotLabel || '', people: batch }).then(function (r) {
+            filed += Number(r && r.filed) || 0;
+            (r && Array.isArray(r.skipped) ? r.skipped : []).forEach(function (x) { skipped.push(x); });
+          }, function (e) { failed = (e && e.message) || String(e || 'The records could not be saved.'); });
+        });
+      });
+      S.learnAt = now();
+      S.learnBusy = chain.then(function () {
+        S.learnBusy = null;
+        if (!S.session || S.session.epoch !== epoch) return null;
+        if (!failed) S.learnPrinted = print;
+        S.learnState = { at: now(), filed: filed, skipped: skipped, error: failed, people: plan.length };
+        if (S.tab === 'reports' || S.mode === 'ended') paintSide(true);
+        if (S.learnAgain) { S.learnAgain = false; learnSoon(); }
+        return S.learnState;
+      });
+      return S.learnBusy;
+    }
+    function learnTick() {
+      if (!isTeacher() || !S.session || S.demo) return;
+      if (now() - (S.learnAt || 0) >= LEARN.everyMs) learnSync(false);
+    }
+    // The line on the Reports tab: what was filed, and who could not be.
+    function paintLearnNote(box) {
+      if (S.demo) return;
+      var st = S.learnState;
+      var row = el('div', 'vcLearnNote');
+      var words;
+      if (S.learnBusy) words = '📒 Saving each child’s questions and mistakes to their record…';
+      else if (!st) words = '📒 Each child’s questions, answers and mistakes are saved to their own record (/office, Study Buddy) as the class goes on and when it ends.';
+      else if (st.error) words = '⚠ The children’s records could not all be saved: ' + st.error;
+      else {
+        words = '📒 Saved to ' + st.filed + ' child' + (st.filed === 1 ? '’s' : 'ren’s') + ' record' + (st.filed === 1 ? '' : 's') + ' at ' + sgClock(st.at) + '.';
+        if (st.skipped.length) words += ' Kept in this lesson only (no record to file them on): ' + st.skipped.map(function (x) { return oneLine(x.name, 40); }).join(', ') + '.';
+      }
+      row.appendChild(el('span', null, words));
+      row.appendChild(el('span', 'vcBarGap'));
+      if (!S.learnBusy) row.appendChild(btn('', '↻ Save now', 'File every child’s questions and mistakes on their record again', function () { learnSync(true); paintSide(true); }));
+      box.appendChild(row);
+    }
+
+    /* ---------- 🔁 earlier mistakes, asked again ----------
+       The books of the children in the room (env.loadBooks: their records'
+       `liveBook`) — every question one of them got wrong in an earlier live
+       lesson, one entry per question, most children first. "Ask them" sends
+       it to just the children who missed it; "Ask everyone" to the class.
+       The answer goes with the question exactly as it was first set. */
+    function booksWanted() {
+      if (!S.session) return [];
+      return presentStudents().map(function (id) {
+        var p = cleanPerson(S.session.people[id]);
+        var m = /^r:(.+)$/.exec(id);
+        return { identity: id, rosterId: m ? m[1] : '', uid: p.uid || '', name: p.name };
+      });
+    }
+    function loadBooks(force) {
+      if (!isTeacher() || typeof env.loadBooks !== 'function' || S.demo) return;
+      var want = booksWanted();
+      var key = want.map(function (w) { return w.identity; }).sort().join(',');
+      if (!force && S.booksKey === key && S.books && now() - (S.booksAt || 0) < 5 * 60000) return;
+      if (S.booksBusy) return;
+      if (!want.length) { S.books = {}; S.booksKey = key; return; }
+      S.booksBusy = true;
+      Promise.resolve(env.loadBooks(want)).then(function (books) {
+        S.books = books && typeof books === 'object' ? books : {};
+        S.booksKey = key; S.booksAt = now();
+      }, function () { S.books = S.books || {}; }).then(function () {
+        S.booksBusy = false;
+        if (S.tab === 'ask') paintSide(true);
+      });
+    }
+    function paintRevisit(box) {
+      if (S.demo || typeof env.loadBooks !== 'function') return;
+      loadBooks(false);
+      var wrap = el('details', 'vcRevisit');
+      wrap.open = !!S.revisitOpen;
+      wrap.addEventListener('toggle', function () { S.revisitOpen = wrap.open; if (wrap.open) loadBooks(false); });
+      var list = revisitList(S.books || {}, S.session.epoch, 10);
+      wrap.appendChild(el('summary', null, '🔁 Earlier mistakes of the children here' + (list.length ? ' (' + list.length + ')' : '')));
+      if (S.booksBusy && !S.books) wrap.appendChild(el('p', 'vcMuted', 'Reading their records…'));
+      else if (!list.length) wrap.appendChild(el('p', 'vcMuted', presentStudents().length ? 'Nobody here has a wrong answer from an earlier live lesson on their record.' : 'When the children join, the questions they got wrong in earlier live lessons show here.'));
+      list.forEach(function (it) {
+        var r = el('div', 'vcRevisitRow');
+        var t = el('div', 'vcRevisitText');
+        t.appendChild(el('b', null, oneLine(it.q || '(question)', 160)));
+        t.appendChild(el('span', 'vcMuted', (it.ans ? 'Answer: ' + oneLine(it.ans, 80) + ' · ' : '') + 'missed by ' + it.names.join(', ')));
+        r.appendChild(t);
+        var acts = el('div', 'vcRow');
+        var here = it.who.filter(function (id) { return S.session.people[id] && S.session.people[id].here; });
+        acts.appendChild(btn('', '📤 Ask them', 'Send it again to ' + it.names.join(', ') + ' only', function () { revisitSend(it, here); }));
+        acts.appendChild(btn('', '📤 Ask everyone', 'Send it again to the whole class', function () { revisitSend(it, null); }));
+        r.appendChild(acts);
+        wrap.appendChild(r);
+      });
+      var foot = el('div', 'vcRow');
+      foot.appendChild(btn('vcLinkBtn', '↻ Read their records again', null, function () { loadBooks(true); }));
+      wrap.appendChild(foot);
+      box.appendChild(wrap);
+    }
+    function revisitSend(it, who) {
+      var q = revisitCompose(it, 'tmp', null);
+      if (!q) { say('That question cannot be asked again here.'); return; }
+      var c = { kind: q.kind, text: q.text, options: q.options, answer: q.answer == null ? -1 : q.answer, accepted: q.accepted, model: q.model,
+        photo: q.photo, parts: q.parts, keys: q.keys, from: 'book', to: 'all', pick: {} };
+      if (who) {
+        if (!who.length) { say('None of the children who missed it are here now.'); return; }
+        c.to = 'some';
+        who.forEach(function (id) { c.pick[id] = true; });
+      }
+      sendQuestion(c, false);
+    }
+
+    /* ================================================================
+       💬 ZOOM'S BASICS (v1.228.0): chat, reactions and feedback, speaker /
+       gallery view, who is talking, the devices, Zoom's own keys.
+       See the pure block "A CLASS THAT FEELS LIKE ZOOM" for the rules.
+       ================================================================ */
+    function chatList() { return S.role === 'teacher' ? (S.session ? cleanChats(S.session.chat) : []) : cleanChats(S.chat); }
+    function chatModeNow() { return S.role === 'teacher' ? S.prefs.chatMode : cleanChatMode(S.chatMode || 'all'); }
+    function chatShown() { return S.role === 'teacher' ? chatList() : chatVisible(chatList(), S.identity); }
+    function chatUnreadNow() {
+      var open = S.role === 'teacher' ? (S.tab === 'chat' && !!S.side) : !!S.chatOpen;
+      return open ? 0 : chatUnread(chatShown(), S.chatSeen, S.identity);
+    }
+    function chatSeenNow() {
+      var list = chatShown();
+      S.chatSeen = list.length ? Math.max(S.chatSeen || 0, list[list.length - 1].at) : (S.chatSeen || 0);
+    }
+    // A child's line, kept as the teacher's device sent it back (the teacher's
+    // copy is the true one: its time, its name and who it went to).
+    function chatPut(c) {
+      c = cleanChat(c);
+      if (!c) return;
+      S.chat = chatAdd(cleanChats(S.chat).filter(function (x) { return x.id !== c.id; }), c);
+      if (S.chatFailed) delete S.chatFailed[c.id];
+    }
+    function chatSend(text, to) {
+      text = cleanChatText(text);
+      if (!text || !S.room) return false;
+      if (now() - (S.chatLastSent || 0) < 700) { say('Wait a moment before sending again.'); return false; }
+      S.chatLastSent = now();
+      if (S.role === 'teacher') {
+        if (!isTeacher() || !S.session) return false;
+        var c = cleanChat({ id: randomId('c'), at: now(), from: S.identity, name: 'Teacher', text: text, to: 'all' });
+        if (!c) return false;
+        S.session = Object.assign({}, S.session, { chat: chatAdd(S.session.chat, c) });
+        saveSoon();
+        broadcast({ t: 'chat', m: c });
+        chatSeenNow();
+        paintChatAll();
+        return true;
+      }
+      if (chatModeNow() === 'off') { say('Your teacher has switched the chat off.'); return false; }
+      var mine = cleanChat({ id: randomId('c'), at: now(), from: S.identity || 'g:me', name: S.name || 'Me', text: text, to: to === 'teacher' || chatModeNow() === 'teacher' ? 'teacher' : 'all' });
+      if (!mine) return false;
+      S.chat = chatAdd(S.chat, mine);
+      S.chatFailed = S.chatFailed || {};
+      sendTeacher({ t: 'chat', m: { id: mine.id, text: mine.text, to: mine.to } }).then(function (ok) {
+        if (!ok) { S.chatFailed[mine.id] = mine.text; say('Your message did not reach your teacher. It will be sent again.'); paintChatAll(); }
+      });
+      chatSeenNow();
+      paintChatAll();
+      return true;
+    }
+    // Lines that did not reach the teacher go again on a rejoin.
+    function chatRetry() {
+      if (S.role !== 'student' || !S.chatFailed) return;
+      Object.keys(S.chatFailed).forEach(function (id) {
+        var line = chatList().filter(function (m) { return m.id === id; })[0];
+        if (!line) { delete S.chatFailed[id]; return; }
+        sendTeacher({ t: 'chat', m: { id: line.id, text: line.text, to: line.to } }).then(function (ok) { if (ok) { delete S.chatFailed[id]; paintChatAll(); } });
+      });
+    }
+    // The teacher's device: a child's line arrives.
+    function onChat(from, msg) {
+      if (!S.session) return;
+      var m = msg && msg.m;
+      if (!m || typeof m !== 'object') return;
+      var route = chatRoute(S.prefs.chatMode, m.to === 'teacher' ? 'teacher' : 'all');
+      if (route === 'refuse') { send({ t: 'chatmode', mode: 'off' }, [from]); return; }
+      var p = S.session.people[from];
+      var c = cleanChat({ id: m.id, at: now(), from: from, name: p ? p.name : 'Student', text: m.text, to: route === 'teacher' ? 'teacher' : 'all' });
+      if (!c) return;
+      var had = cleanChats(S.session.chat).filter(function (x) { return x.id === c.id; })[0];
+      if (had) { send({ t: 'chat', m: had }, [from]); return; }   // a resend: echo the copy already held
+      S.session = Object.assign({}, S.session, { chat: chatAdd(S.session.chat, c) });
+      saveSoon();
+      if (route === 'all') broadcast({ t: 'chat', m: c });
+      else send({ t: 'chat', m: c }, [from]);
+      if (S.tab !== 'chat') {
+        if (S.prefs.chatSound) chime();
+        say('💬 ' + c.name + (c.to === 'teacher' ? ' (to you)' : '') + ': ' + oneLine(c.text, 80));
+      }
+      paintChatAll();
+    }
+    function setChatMode(mode) {
+      if (!isTeacher()) return;
+      S.prefs.chatMode = cleanChatMode(mode); savePrefs();
+      broadcast({ t: 'chatmode', mode: S.prefs.chatMode });
+      say('Students can chat to: ' + CHAT_MODE_WORDS[S.prefs.chatMode] + '.');
+      paintChatAll();
+    }
+    // A child's screen is told the chat so far when it (re)joins.
+    function chatLogFor(identity) { return chatVisible(chatList(), identity).slice(-CHAT.show); }
+
+    // Everything that shows the chat, repainted together.
+    function refreshChatList(scope) {
+      var list = scope && scope.querySelector('.vcChatList');
+      if (!list) return false;
+      clear(list);
+      var shown = chatShown().slice(-CHAT.show);
+      shown.forEach(function (m) { list.appendChild(chatLineNode(m)); });
+      list.scrollTop = list.scrollHeight;
+      return true;
+    }
+    function paintChatAll() {
+      if (S.role === 'teacher') {
+        if (S.tab === 'chat' && S.side) {
+          // Typing in the chat: only the lines are redrawn, the half-written message stays.
+          if (typingInSide()) { refreshChatList(S.sideBody); paintTabs(); } else paintSide(true);
+          chatSeenNow();
+        } else paintTabs();
+      }
+      else paintChatBox();
+      paintControls();
+    }
+    function chatLineNode(m) {
+      var mine = m.from === S.identity;
+      var row = el('div', 'vcChatLine' + (mine ? ' mine' : '') + (roleOfIdentity(m.from) === 'teacher' ? ' teacher' : '') + (m.to === 'teacher' ? ' private' : ''));
+      var head = el('div', 'vcChatWho');
+      head.appendChild(el('b', null, mine ? 'You' : m.name));
+      if (m.to === 'teacher') head.appendChild(el('span', 'vcChatTo', S.role === 'teacher' ? '→ you only' : '→ teacher only'));
+      head.appendChild(el('span', 'vcMuted', sgClock(m.at || now())));
+      if (S.chatFailed && S.chatFailed[m.id]) head.appendChild(el('span', 'vcChatFail', '⚠ not sent yet'));
+      row.appendChild(head);
+      row.appendChild(el('div', 'vcChatText', m.text));
+      return row;
+    }
+    // The chat itself: the lines, the box to type in, who it goes to.
+    function paintChatInto(box) {
+      var mode = chatModeNow();
+      if (S.role === 'teacher') {
+        var modes = el('div', 'vcChatModes');
+        modes.appendChild(el('span', 'vcMuted', 'Students can chat to:'));
+        CHAT.modes.forEach(function (k) {
+          modes.appendChild(btn('vcChip' + (mode === k ? ' on' : ''), CHAT_MODE_WORDS[k], k === 'all' ? 'Every child sees what is written to everyone; a child can still write to you alone'
+            : k === 'teacher' ? 'Children write to you only — the class sees only your lines' : 'Children cannot write in the chat', function () { setChatMode(k); }));
+        });
+        box.appendChild(modes);
+      }
+      var list = el('div', 'vcChatList');
+      list.setAttribute('role', 'log');
+      list.setAttribute('aria-live', 'polite');
+      var shown = chatShown().slice(-CHAT.show);
+      if (!shown.length) list.appendChild(el('p', 'vcMuted vcChatEmpty', S.role === 'teacher' ? 'No messages yet. What you write here goes to the whole class.' : mode === 'off' ? 'Your teacher has switched the chat off.' : 'No messages yet. Say hello, or ask a question.'));
+      shown.forEach(function (m) { list.appendChild(chatLineNode(m)); });
+      box.appendChild(list);
+      var form = el('form', 'vcChatForm');
+      var input = el('textarea', 'vcChatInput');
+      input.rows = 2;
+      input.maxLength = CHAT.text;
+      input.placeholder = S.role === 'teacher' ? 'Write to the whole class…' : mode === 'off' ? 'Chat is off' : 'Type a message…';
+      input.disabled = S.role !== 'teacher' && mode === 'off';
+      input.value = S.chatDraft || '';
+      input.setAttribute('aria-label', 'Chat message');
+      input.addEventListener('input', function () { S.chatDraft = input.value; });
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); }
+      });
+      var to = null;
+      if (S.role !== 'teacher' && mode === 'all') {
+        to = el('select', 'vcChatToSel');
+        to.setAttribute('aria-label', 'Send to');
+        [['all', 'To everyone'], ['teacher', 'To the teacher only']].forEach(function (o) {
+          var op = el('option', null, o[1]); op.value = o[0]; to.appendChild(op);
+        });
+        to.value = S.chatTo === 'teacher' ? 'teacher' : 'all';
+        to.addEventListener('change', function () { S.chatTo = to.value; });
+      }
+      function go() {
+        if (chatSend(input.value, to ? to.value : 'teacher')) { S.chatDraft = ''; input.value = ''; setTimeout(function () { var i = S.win && S.win.querySelector('.vcChatInput'); if (i) i.focus(); }, 0); }
+      }
+      form.addEventListener('submit', function (e) { e.preventDefault(); go(); });
+      form.appendChild(input);
+      var row = el('div', 'vcChatSendRow');
+      if (to) row.appendChild(to);
+      else if (S.role !== 'teacher' && mode === 'teacher') row.appendChild(el('span', 'vcMuted', 'Only your teacher sees what you write.'));
+      row.appendChild(el('span', 'vcBarGap'));
+      var sendB = el('button', 'vcPrimary', 'Send');
+      sendB.type = 'submit';
+      sendB.disabled = input.disabled;
+      row.appendChild(sendB);
+      form.appendChild(row);
+      box.appendChild(form);
+      setTimeout(function () { list.scrollTop = list.scrollHeight; }, 0);
+      return input;
+    }
+    // The child's chat panel, over the right of the stage (a sheet on a phone).
+    function paintChatBox() {
+      if (!S.chatBox) return;
+      S.chatBox.hidden = !S.chatOpen;
+      if (!S.chatOpen) return;
+      var a = document.activeElement;
+      var typing = a && a.classList && a.classList.contains('vcChatInput') && S.chatBox.contains(a);
+      var draftCaret = typing ? a.selectionStart : -1;
+      clear(S.chatBox);
+      var head = el('div', 'vcChatHead');
+      head.appendChild(el('b', null, '💬 Chat'));
+      head.appendChild(el('span', 'vcBarGap'));
+      head.appendChild(btn('vcIcon', '✕', 'Close the chat (Alt+H)', function () { toggleChat(false); }));
+      S.chatBox.appendChild(head);
+      var input = paintChatInto(S.chatBox);
+      chatSeenNow();
+      if (typing && input && !input.disabled) { input.focus(); try { input.setSelectionRange(draftCaret, draftCaret); } catch (e) {} }
+    }
+    function toggleChat(on) {
+      if (S.role === 'teacher') { S.tab = 'chat'; paintSide(); chatSeenNow(); paintControls(); return; }
+      S.chatOpen = on == null ? !S.chatOpen : !!on;
+      if (S.chatOpen) { S.reactOpen = false; paintReactBox(); }
+      paintChatBox();
+      paintControls();
+      if (S.chatOpen) setTimeout(function () { var i = S.chatBox && S.chatBox.querySelector('.vcChatInput'); if (i && !i.disabled) i.focus(); }, 0);
+    }
+
+    /* ---------- 😀 reactions and ✅ ❌ 🐢 🐇 ☕ feedback ---------- */
+    function floatReaction(e, who) {
+      e = cleanReaction(e);
+      if (!e || !S.fx) return;
+      var reduce = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var f = el('div', 'vcFloat' + (reduce ? ' still' : ''));
+      f.appendChild(el('span', 'vcFloatE', e));
+      if (who) f.appendChild(el('span', 'vcFloatWho', who));
+      f.style.left = (8 + Math.floor(Math.random() * 30)) + '%';
+      S.fx.appendChild(f);
+      while (S.fx.childNodes.length > 14) S.fx.removeChild(S.fx.firstChild);
+      setTimeout(function () { try { f.remove(); } catch (err) {} }, REACTION_MS);
+    }
+    function tileReaction(identity, e) {
+      var t = S.tiles[identity];
+      if (!t || !t.react) return;
+      t.react.textContent = e;
+      clearTimeout(t.reactTimer);
+      t.reactTimer = setTimeout(function () { if (t.react) t.react.textContent = ''; }, REACTION_MS);
+    }
+    function react(e) {
+      e = cleanReaction(e);
+      if (!e || !S.room) return;
+      if (now() - (S.reactAt || 0) < 900) return;
+      S.reactAt = now();
+      floatReaction(e, S.role === 'teacher' ? 'You' : 'You');
+      if (S.role === 'teacher') broadcast({ t: 'react', from: S.identity, name: 'Teacher', e: e });
+      else sendTeacher({ t: 'react', e: e });
+      S.reactOpen = false; paintReactBox(); paintControls();
+    }
+    function onReact(from, msg) {
+      var e = cleanReaction(msg && msg.e);
+      if (!e) return;
+      S.reactFrom = S.reactFrom || {};
+      if (now() - (S.reactFrom[from] || 0) < 800) return;
+      S.reactFrom[from] = now();
+      var p = S.session && S.session.people[from];
+      var name = p ? p.name : 'A student';
+      floatReaction(e, name);
+      tileReaction(from, e);
+      broadcast({ t: 'react', from: from, name: name, e: e });
+    }
+    function setStatus(s) {
+      s = cleanStatus(s);
+      S.myStatus = S.myStatus === s ? '' : s;
+      sendTeacher({ t: 'status', s: S.myStatus });
+      if (S.myStatus) say('Your teacher sees: ' + statusWord(S.myStatus) + '. Tap it again to clear it.');
+      S.reactOpen = false; paintReactBox(); paintControls();
+    }
+    function onStatus(from, msg) {
+      S.statuses = S.statuses || {};
+      var s = cleanStatus(msg && msg.s);
+      var had = S.statuses[from] && S.statuses[from].s;
+      if (s) S.statuses[from] = { s: s, at: now() }; else delete S.statuses[from];
+      if (s && s !== had && (s === 'slow' || s === 'no')) {
+        var p = S.session && S.session.people[from];
+        say(STATUS_ICON[s] + ' ' + ((p && p.name) || 'A student') + ': ' + STATUS_WORDS[s] + '.');
+      }
+      layout(); paintSide(true); paintControls();
+    }
+    function clearStatuses() {
+      if (!isTeacher()) return;
+      S.statuses = {};
+      broadcast({ t: 'status', clear: true });
+      layout(); paintSide(true); paintControls();
+    }
+    function paintReactBox() {
+      if (!S.reactBox) return;
+      S.reactBox.hidden = !S.reactOpen;
+      if (!S.reactOpen) return;
+      clear(S.reactBox);
+      var row = el('div', 'vcReactRow');
+      REACTIONS.forEach(function (e) { row.appendChild(btn('vcReactBtn', e, 'Send ' + e + ' to the class', function () { react(e); })); });
+      S.reactBox.appendChild(row);
+      if (S.role === 'student') {
+        var st = el('div', 'vcReactRow vcStatusRow');
+        STATUSES.forEach(function (s) {
+          var b = btn('vcStatusBtn' + (S.myStatus === s ? ' on' : ''), STATUS_ICON[s] + ' ' + STATUS_WORDS[s], S.myStatus === s ? 'Clear it' : 'Tell your teacher: ' + STATUS_WORDS[s], function () { setStatus(s); });
+          b.setAttribute('aria-pressed', S.myStatus === s ? 'true' : 'false');
+          st.appendChild(b);
+        });
+        S.reactBox.appendChild(st);
+        S.reactBox.appendChild(el('p', 'vcMuted vcReactNote', 'Reactions float up for everyone. ✅ ❌ 🐢 🐇 ☕ stay beside your name for your teacher until you tap them again.'));
+      }
+    }
+
+    /* ---------- 🎤 📷 ✋ — one door each, for the bar and the keys ---------- */
+    function micOnNow() { var lp = S.room && S.room.localParticipant; return !!(lp && lp.isMicrophoneEnabled); }
+    function setMic(on) {
+      var lp = S.room && S.room.localParticipant;
+      if (!lp || answerOnlyHere()) return Promise.resolve();
+      if (!on) S.selfMuting = now();
+      return Promise.resolve(lp.setMicrophoneEnabled(!!on)).catch(function (e) { say('Microphone: ' + ((e && e.message) || e)); }).then(function () {
+        if (!on) S.selfMuting = now();
+        paintControls(); layout();
+        if (on && S.prefs.micId) switchDevice('audioinput', S.prefs.micId, true);
+      });
+    }
+    function toggleMic() { return setMic(!micOnNow()); }
+    function toggleCam() {
+      var lp = S.room && S.room.localParticipant;
+      if (!lp || answerOnlyHere()) return;
+      var camOn = !!lp.isCameraEnabled;
+      S.prefs.cameraOff = camOn; savePrefs();
+      Promise.resolve(lp.setCameraEnabled(!camOn)).catch(function (e) { say('Camera: ' + ((e && e.message) || e)); }).then(function () {
+        paintControls(); layout();
+        if (!camOn && S.prefs.camId) switchDevice('videoinput', S.prefs.camId, true);
+      });
+    }
+    function toggleHand() {
+      if (S.role !== 'student') return;
+      S.handUp = !S.handUp;
+      sendTeacher({ t: 'hand', up: S.handUp });
+      paintControls();
+    }
+    // ⌨ Zoom's keys, inside the class window only.
+    function onKey(e) {
+      if (S.mode !== 'live' || !S.room) return;
+      var a = e.target || document.activeElement;
+      var typing = !!(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.tagName === 'BUTTON' || a.isContentEditable));
+      var act = keyAction({ key: e.key, code: e.code, alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey, typing: typing });
+      if (!act) return;
+      if (act === 'ptt') {
+        e.preventDefault();
+        if (e.repeat || !S.prefs.ptt || answerOnlyHere()) return;
+        if (!micOnNow() && !S.pttOn) { S.pttOn = true; setMic(true); setNet('🎤 Talking — let go of Space to mute', 'ok'); }
+        return;
+      }
+      e.preventDefault();
+      if (act === 'mute') toggleMic();
+      else if (act === 'video') toggleCam();
+      else if (act === 'hand') toggleHand();
+      else if (act === 'chat') toggleChat();
+    }
+    function onKeyUp(e) {
+      if (!S.pttOn) return;
+      if (e.code === 'Space' || e.key === ' ') pttRelease();
+    }
+    function pttRelease() {
+      if (!S.pttOn) return;
+      S.pttOn = false;
+      setNet('', '');
+      setMic(false);
+    }
+
+    /* ---------- ⚙ the devices ---------- */
+    function listDevices(kind) {
+      var md = root.navigator && navigator.mediaDevices;
+      if (!md || !md.enumerateDevices) return Promise.resolve([]);
+      return Promise.resolve(md.enumerateDevices()).then(function (all) { return deviceRows(all, kind); }, function () { return []; });
+    }
+    function switchDevice(kind, id, quiet) {
+      id = cleanDeviceId(id);
+      if (!S.room || !id || typeof S.room.switchActiveDevice !== 'function') return Promise.resolve(false);
+      return Promise.resolve(S.room.switchActiveDevice(kind, id)).then(function (ok) {
+        if (ok === false && !quiet) say('That device could not be used. Choose another.');
+        return ok !== false;
+      }, function (e) {
+        if (!quiet) say('That device could not be used: ' + ((e && e.message) || e));
+        return false;
+      });
+    }
+    // The devices this child chose last time, once the call is up.
+    function applySavedDevices() {
+      if (S.prefs.spkId) switchDevice('audiooutput', S.prefs.spkId, true);
+      if (S.prefs.camId) switchDevice('videoinput', S.prefs.camId, true);
+      if (S.prefs.micId) switchDevice('audioinput', S.prefs.micId, true);
+    }
+    function speakerChoice() {
+      var a = document.createElement('audio');
+      return typeof a.setSinkId === 'function';
+    }
+    function openSettings() {
+      S.setOpen = !S.setOpen;
+      paintSettings();
+    }
+    function stopMeter() {
+      if (S.meter) { cancelAnimationFrame(S.meter.raf); try { S.meter.src.disconnect(); } catch (e) {} try { S.meter.ctx.close(); } catch (e) {} S.meter = null; }
+    }
+    function startMeter(bar) {
+      stopMeter();
+      var lp = S.room && S.room.localParticipant;
+      var Ctx = root.AudioContext || root.webkitAudioContext;
+      var pub = null;
+      try { pub = lp && S.LK ? lp.getTrackPublication(S.LK.Track.Source.Microphone) : null; } catch (e) {}
+      var mst = pub && pub.track && pub.track.mediaStreamTrack;
+      if (!Ctx || !mst || !micOnNow()) { bar.parentNode.classList.add('idle'); return; }
+      try {
+        var ctx = new Ctx(), src = ctx.createMediaStreamSource(new MediaStream([mst])), an = ctx.createAnalyser();
+        an.fftSize = 512; src.connect(an);
+        var buf = new Float32Array(an.fftSize);
+        var m = { ctx: ctx, src: src, raf: 0 };
+        (function tick() {
+          an.getFloatTimeDomainData(buf);
+          var lv = Math.min(1, rmsLevel(buf) * 4);
+          bar.style.width = Math.round(lv * 100) + '%';
+          m.raf = requestAnimationFrame(tick);
+        })();
+        S.meter = m;
+      } catch (e) { bar.parentNode.classList.add('idle'); }
+    }
+    function paintSettings() {
+      if (!S.setBox) return;
+      S.setBox.hidden = !S.setOpen;
+      stopMeter();
+      if (!S.setOpen) return;
+      clear(S.setBox);
+      var head = el('div', 'vcChatHead');
+      head.appendChild(el('b', null, '⚙ Settings'));
+      head.appendChild(el('span', 'vcBarGap'));
+      head.appendChild(btn('vcIcon', '✕', 'Close settings', function () { S.setOpen = false; paintSettings(); }));
+      S.setBox.appendChild(head);
+      var body = el('div', 'vcSetBody');
+      S.setBox.appendChild(body);
+      function devRow(kind, label, pref) {
+        var lab = el('label', 'vcField');
+        lab.appendChild(el('span', null, label));
+        var sel = el('select', 'vcDevSel');
+        sel.dataset.kind = kind;
+        var op = el('option', null, 'Looking for devices…'); op.value = ''; sel.appendChild(op);
+        lab.appendChild(sel);
+        body.appendChild(lab);
+        listDevices(kind).then(function (rows) {
+          clear(sel);
+          if (!rows.length) { var none = el('option', null, kind === 'audiooutput' ? 'This device’s speaker' : 'None found'); none.value = ''; sel.appendChild(none); sel.disabled = true; return; }
+          var cur = S.prefs[pref] || (S.room && S.room.getActiveDevice ? S.room.getActiveDevice(kind) : '') || '';
+          rows.forEach(function (r) { var o = el('option', null, r.label); o.value = r.id; sel.appendChild(o); });
+          if (cur && rows.some(function (r) { return r.id === cur; })) sel.value = cur;
+        });
+        sel.addEventListener('change', function () {
+          var id = sel.value;
+          switchDevice(kind, id, false).then(function (ok) {
+            if (!ok) return;
+            S.prefs[pref] = cleanDeviceId(id); savePrefs();
+            say((kind === 'videoinput' ? 'Camera' : kind === 'audioinput' ? 'Microphone' : 'Speaker') + ' changed.');
+            if (kind === 'audioinput') setTimeout(function () { var b = S.setBox && S.setBox.querySelector('.vcMeterBar'); if (b) startMeter(b); }, 400);
+          });
+        });
+        return sel;
+      }
+      if (!answerOnlyHere()) {
+        devRow('videoinput', '📷 Camera', 'camId');
+        devRow('audioinput', '🎤 Microphone', 'micId');
+        var meter = el('div', 'vcMeter');
+        var mbar = el('div', 'vcMeterBar');
+        meter.appendChild(mbar);
+        body.appendChild(meter);
+        body.appendChild(el('p', 'vcMuted vcMeterNote', micOnNow() ? 'Speak: the bar moves when your microphone hears you.' : 'Your microphone is muted. Unmute it (🎤) to see the bar move.'));
+        setTimeout(function () { startMeter(mbar); }, 0);
+        if (speakerChoice()) devRow('audiooutput', '🔊 Speaker', 'spkId');
+      }
+      function check(label, on, title, change) {
+        var lab = el('label', 'vcCheck');
+        var box = el('input'); box.type = 'checkbox'; box.checked = !!on;
+        box.addEventListener('change', function () { change(box.checked); });
+        lab.appendChild(box);
+        lab.appendChild(el('span', null, label));
+        if (title) lab.title = title;
+        body.appendChild(lab);
+      }
+      if (!answerOnlyHere()) {
+        check('Mirror my video (only on my screen)', S.prefs.mirror, 'Your own picture shows like a mirror. Everyone else always sees you the right way round.', function (v) {
+          S.prefs.mirror = v; savePrefs();
+          var m = S.mediaEls[mediaKey('self', 'camera')];
+          if (m && m.el) m.el.classList.toggle('mirror', v);
+        });
+        check('Hold Space to talk while muted', S.prefs.ptt, 'Like Zoom: hold the space bar to speak, let go to mute again.', function (v) { S.prefs.ptt = v; savePrefs(); });
+      }
+      if (S.role === 'student') {
+        check('Turn on low data by itself when the wifi is weak', S.prefs.autoLow, '', function (v) { S.prefs.autoLow = v; savePrefs(); });
+        check('Play a sound for a new chat message', S.prefs.chatSound, '', function (v) { S.prefs.chatSound = v; savePrefs(); });
+      }
+      var keys = el('div', 'vcKeys');
+      keys.appendChild(el('b', null, '⌨ Keys (like Zoom)'));
+      [['Alt + A', 'Mute / unmute'], ['Alt + V', 'Camera on / off'], ['Alt + Y', 'Raise / lower your hand'], ['Alt + H', 'Open / close the chat'], ['Hold Space', 'Talk while muted']].forEach(function (k) {
+        if (S.role === 'teacher' && k[0] === 'Alt + Y') return;
+        var r = el('div', 'vcKeyRow');
+        r.appendChild(el('kbd', null, k[0]));
+        r.appendChild(el('span', null, k[1]));
+        keys.appendChild(r);
+      });
+      body.appendChild(keys);
+    }
+
+    /* ---------- 🗣 who is talking ---------- */
+    function nameOf(identity) {
+      if (identity === S.identity) return 'You';
+      if (S.role === 'teacher' && S.session && S.session.people[identity]) return S.session.people[identity].name;
+      var p = null;
+      try { p = S.room && S.room.getParticipantByIdentity ? S.room.getParticipantByIdentity(identity) : null; } catch (e) {}
+      if (roleOfIdentity(identity) === 'teacher') return (p && p.name && p.name !== 'Teacher') ? p.name : 'Your teacher';
+      return (p && p.name) || 'A student';
+    }
+    function onSpeakers(ids) {
+      S.talking = ids;
+      Object.keys(S.tiles).forEach(function (id) { S.tiles[id].el.classList.toggle('speaking', !!ids[id]); });
+      if (S.role === 'student') {
+        var tid = teacherIdentity();
+        if (S.main) S.main.classList.toggle('speaking', !!(tid && ids[tid]));
+        if (S.pip) S.pip.classList.toggle('speaking', !!(tid && ids[tid]));
+      }
+      if (S.self) S.self.classList.toggle('speaking', !!(S.identity && ids[S.identity]));
+      if (S.talkLabel) {
+        var names = Object.keys(ids).map(nameOf);
+        S.talkLabel.textContent = talkingWords(names);
+        S.talkLabel.hidden = !names.length;
+      }
+    }
+
+    /* ================================================================
        THE TEACHER'S SIDE PANEL: Ask · Answers · People · Reports
        ================================================================ */
     var TABS = [
@@ -5795,6 +6985,7 @@
       { id: 'talk', icon: '🎙', label: 'Speech' },
       { id: 'answers', icon: '📝', label: 'Answers' },
       { id: 'people', icon: '👥', label: 'People' },
+      { id: 'chat', icon: '💬', label: 'Chat' },
       { id: 'reports', icon: '🧾', label: 'Reports' },
       { id: 'zoom', icon: '📞', label: 'Zoom' }
     ];
@@ -5815,11 +7006,12 @@
       S.sideBody = el('div', 'vcSideBody');
       S.side.appendChild(S.sideBody);
       paintTabs();
-      var tab = S.mode === 'ended' && (S.tab === 'ask' || S.tab === 'people' || S.tab === 'zoom') ? 'reports' : S.tab;
+      var tab = S.mode === 'ended' && (S.tab === 'ask' || S.tab === 'people' || S.tab === 'zoom' || S.tab === 'chat') ? 'reports' : S.tab;
       if (tab === 'ask') paintAsk(S.sideBody);
       else if (tab === 'talk') paintTalk(S.sideBody);
       else if (tab === 'answers') paintAnswers(S.sideBody);
       else if (tab === 'people') paintPeople(S.sideBody);
+      else if (tab === 'chat') { paintChatInto(S.sideBody); chatSeenNow(); }
       else if (tab === 'zoom') paintZoom(S.sideBody);
       else paintReports(S.sideBody);
       if (soft) S.sideBody.scrollTop = keepScroll;
@@ -5836,11 +7028,12 @@
       var here = presentStudents().length;
       var hands = Object.keys(S.hands).length;
       TABS.forEach(function (t) {
-        if (S.mode === 'ended' && (t.id === 'ask' || t.id === 'people' || t.id === 'zoom')) return;
+        if (S.mode === 'ended' && (t.id === 'ask' || t.id === 'people' || t.id === 'zoom' || t.id === 'chat')) return;
         var badge = '';
         if (t.id === 'answers' && (waitingNow || unmarked)) badge = waitingNow ? '⏳' + waitingNow : '•' + unmarked;
         if (t.id === 'people') badge = (hands ? '✋' + hands + ' ' : '') + here;
         if (t.id === 'zoom' && S.zoom) badge = '●';
+        if (t.id === 'chat') { var un = chatUnreadNow(); if (un) badge = String(un); }
         if (t.id === 'talk' && S.talk && S.talk.on) badge = S.talk.status === 'paused' ? '⏸' : '●';
         var b = btn('vcTab' + (S.tab === t.id ? ' on' : ''), t.icon + ' ' + t.label, null, function () { S.tab = t.id; paintSide(); });
         b.setAttribute('role', 'tab');
@@ -6722,6 +7915,7 @@
         });
         box.appendChild(past);
       }
+      paintRevisit(box);
     }
 
     /* ---------- 🔤 Fill in the keywords: tap the words to blank out ---------- */
@@ -6923,6 +8117,7 @@
       var answers = Object.assign({}, S.session.answers); answers[qid] = byQ;
       S.session = Object.assign({}, S.session, { answers: answers });
       saveSoon();
+      learnSoon();
     }
     // The teacher's one-tap override: ✓ ◐ ✗ gives that mark; the same tap
     // again takes it off, and the provisional mark shows again.
@@ -7579,6 +8774,24 @@
       var s = S.session;
       var people = roster(s);
       paintAttendance(box);
+      // ✅ ❌ 🐢 🐇 ☕ v1.228.0: what the children are saying, and who.
+      var tally = statusTally(S.statuses);
+      if (tally.length) {
+        var sb = el('div', 'vcStatusBox');
+        var sh = el('div', 'vcRow');
+        sh.appendChild(el('h4', null, 'What the class is saying'));
+        sh.appendChild(el('span', 'vcBarGap'));
+        sh.appendChild(btn('', 'Clear all', 'Clear every child’s ✅ ❌ 🐢 🐇 ☕ (ask a new yes/no question)', clearStatuses));
+        sb.appendChild(sh);
+        tally.forEach(function (x) {
+          var who = Object.keys(S.statuses).filter(function (id) { return S.statuses[id].s === x.s; }).map(function (id) { return (s.people[id] || {}).name || 'Student'; });
+          var r = el('div', 'vcStatusLine');
+          r.appendChild(el('b', null, x.icon + ' ' + x.word + ' · ' + x.n));
+          r.appendChild(el('span', 'vcMuted', who.join(', ')));
+          sb.appendChild(r);
+        });
+        box.appendChild(sb);
+      }
       var handIds = Object.keys(S.hands).sort(function (a, b) { return S.hands[a] - S.hands[b]; });
       if (handIds.length) {
         var hb = el('div', 'vcHandsBox');
@@ -7763,6 +8976,7 @@
       loadProgress();
       updateProgress(false);
       paintAbsentNote(box);
+      if (people.length) paintLearnNote(box);
       if (!people.length) {
         box.appendChild(el('p', 'vcMuted vcEmptySide', 'Each student who joins gets a summary here: time in class, every answer, marks and hands raised — ready to send to their parent.'));
         return;
@@ -7929,6 +9143,10 @@
       stopTimers();
       closeBigPhoto();
       hideWindow();
+      // 💬 v1.228.0: the chat, the feedback and the open panels belong to this class only.
+      S.pttOn = false; stopMeter();
+      S.chat = []; S.chatOpen = false; S.chatDraft = ''; S.chatFailed = {}; S.chatSeen = 0; S.chatMode = 'all';
+      S.statuses = {}; S.myStatus = ''; S.reactOpen = false; S.setOpen = false; S.talking = null;
       if (S.role === 'student') { S.questions = {}; S.order = []; S.mine = {}; S.popup = null; S.pick = null; S.pinDraft = ''; S.pinMsg = ''; S.passNote = ''; }
       S.pv = null;
       S.hands = {};

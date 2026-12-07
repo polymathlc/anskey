@@ -1089,3 +1089,189 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 .vcGuestCodeNote { flex: 1 1 220px; }
 .vcGuestCodeLine { display: inline-flex; gap: 8px; align-items: center; }
 .vcGuestCodeIn { width: 9.5em; padding: 8px 10px; font-size: 16px; letter-spacing: 0.2em; border: 1.5px solid var(--line, #ececea); border-radius: 10px; background: var(--bg, #fff); color: inherit; }
+
+/* =====================================================================
+   💬 v1.228.0: Zoom's basics in the live class
+   Chat, reactions, "how I'm doing", the gallery, who is talking, the
+   ⚙ settings and the teacher's view of each child's live record.
+   Everything over the stage is a floating card with room to breathe; on
+   a phone the chat is a sheet from the bottom.
+   ===================================================================== */
+
+/* ---------- reactions floating up the stage ---------- */
+.vcFx { position: absolute; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
+.vcFloat {
+  position: absolute; bottom: 14px; left: var(--vc-fx-x, 50%);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  animation: vcFloatUp 3.2s ease-out forwards;
+  will-change: transform, opacity;
+}
+.vcFloat.still { animation: vcFloatFade 3.2s ease-out forwards; bottom: 40%; }
+.vcFloatE { font-size: 34px; line-height: 1; filter: drop-shadow(0 2px 6px rgba(0,0,0,.35)); }
+.vcFloatWho {
+  max-width: 140px; padding: 2px 8px; border-radius: 999px;
+  background: rgba(0,0,0,.55); color: #fff; font-size: 11px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+@keyframes vcFloatUp {
+  0% { transform: translateY(0) scale(.6); opacity: 0; }
+  12% { transform: translateY(-20px) scale(1.05); opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translateY(-260px) scale(1); opacity: 0; }
+}
+@keyframes vcFloatFade { 0% { opacity: 0; } 15% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ---------- who is talking ---------- */
+.vcTalking {
+  position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 5;
+  max-width: min(70%, 420px); padding: 5px 12px; border-radius: 999px;
+  background: rgba(0,0,0,.6); color: #fff; font-size: 12px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+}
+.vcTalking[hidden] { display: none; }
+.vcTalking::before { content: '🎙 '; }
+.vcMain.speaking, .vcPip.speaking, .vcSelf.speaking { box-shadow: inset 0 0 0 3px #5ad08f, 0 4px 14px rgba(0,0,0,.4); }
+
+/* ---------- on a tile: a reaction, how they are doing, a muted mic ---------- */
+.vcTileReact {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  font-size: 40px; line-height: 1; pointer-events: none; z-index: 2;
+  filter: drop-shadow(0 2px 6px rgba(0,0,0,.4));
+  animation: vcPopIn .25s ease-out;
+}
+.vcTileStatus {
+  position: absolute; left: 8px; top: 7px; min-width: 26px; height: 26px; padding: 0 6px;
+  border-radius: 999px; display: flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,.92); font-size: 15px; box-shadow: 0 1px 4px rgba(0,0,0,.3); z-index: 2;
+}
+.vcTile.hand .vcTileStatus { left: 36px; }
+.vcTileMic {
+  position: absolute; right: 7px; bottom: 30px; width: 24px; height: 24px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(229,57,53,.88); color: #fff; font-size: 12px; z-index: 2;
+}
+.vcTileReact:empty, .vcTileStatus:empty, .vcTileMic:empty { display: none; }
+@keyframes vcPopIn { from { transform: translate(-50%, -50%) scale(.4); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+
+/* ---------- 🔳 gallery view (a child's screen) ---------- */
+.vcGrid[hidden] { display: none; }
+.vcStage.vcGallery .vcMain { display: none; }
+.vcStage.vcGallery .vcGrid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.vcStage.vcGallery .vcTile.vcTeacherTile { grid-column: 1 / -1; max-height: 58vh; aspect-ratio: 16 / 9; justify-self: center; width: min(100%, 860px); }
+.vcStage.vcGallery .vcTile.vcSelfTile .vcVideo.mirror { transform: scaleX(-1); }
+.vcStage.vcGallery .vcSelf { display: none; }
+
+/* ---------- bar buttons ---------- */
+.vcCtl.vcUnread { position: relative; color: #fff !important; background: #2f6fd6; border-color: #2f6fd6; }
+.vcCtl.vcHasStatus { background: #fff6e6; border-color: var(--accent-deep, #e8a54b); }
+
+/* ---------- floating cards over the stage (😀 and ⚙) ---------- */
+.vcPop {
+  position: absolute; right: 12px; bottom: 12px; z-index: 8;
+  width: min(340px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto;
+  padding: 16px 18px; border-radius: 14px;
+  background: var(--bg, #fff); color: var(--ink, #1a1a1a);
+  border: 1px solid var(--line, #ececea); box-shadow: 0 10px 30px rgba(0,0,0,.3);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.vcPop[hidden] { display: none; }
+.vcReactRow { display: flex; flex-wrap: wrap; gap: 8px; }
+.vcReactBtn {
+  width: 46px; height: 46px; border-radius: 12px; border: 1px solid var(--line, #ececea);
+  background: var(--bg-soft, #f7f7f4); font-size: 24px; line-height: 1; cursor: pointer;
+  transition: transform .12s;
+}
+.vcReactBtn:hover, .vcReactBtn:focus-visible { transform: scale(1.12); }
+.vcStatusRow { gap: 6px; }
+.vcStatusBtn {
+  min-height: 36px; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--line, #ececea); background: var(--bg, #fff);
+  font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.vcStatusBtn.on { background: #fff6e6; border-color: var(--accent-deep, #e8a54b); }
+.vcReactNote { font-size: 12px; line-height: 1.5; }
+
+/* ---------- ⚙ settings ---------- */
+.vcSetBody { display: flex; flex-direction: column; gap: 14px; }
+.vcDevSel { width: 100%; min-height: 38px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line, #ececea); background: var(--bg, #fff); color: inherit; font: inherit; }
+.vcMeter { height: 10px; border-radius: 999px; background: var(--bg-soft, #efefea); overflow: hidden; }
+.vcMeterBar { height: 100%; width: 0; border-radius: 999px; background: #43a047; transition: width .08s linear; }
+.vcMeterNote { font-size: 12px; }
+.vcCheck { display: flex; align-items: center; gap: 9px; font-size: 13px; line-height: 1.4; cursor: pointer; }
+.vcCheck input { width: 18px; height: 18px; flex: 0 0 auto; }
+.vcKeys { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px solid var(--line, #ececea); }
+.vcKeyRow { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
+.vcKeyRow kbd, .vcKeyRow .vcKbd {
+  padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line, #dcdcd6);
+  background: var(--bg-soft, #f7f7f4); font-family: inherit; font-size: 11px; font-weight: 700;
+}
+
+/* ---------- 💬 chat ---------- */
+.vcChatBox {
+  position: absolute; right: 12px; top: 12px; bottom: 12px; z-index: 7;
+  width: min(320px, calc(100% - 24px));
+  display: flex; flex-direction: column;
+  border-radius: 14px; overflow: hidden;
+  background: var(--bg, #fff); color: var(--ink, #1a1a1a);
+  border: 1px solid var(--line, #ececea); box-shadow: 0 10px 30px rgba(0,0,0,.3);
+}
+.vcChatBox[hidden] { display: none; }
+.vcChatHead { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line, #ececea); font-weight: 700; }
+.vcChatHead > :first-child { flex: 1 1 auto; }
+.vcChatModes { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line, #ececea); }
+.vcChatList { flex: 1 1 auto; min-height: 120px; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.vcSideBody .vcChatList { max-height: 52vh; }
+.vcChatEmpty { margin: auto; text-align: center; font-size: 13px; line-height: 1.5; padding: 16px; }
+.vcChatLine { display: flex; flex-direction: column; gap: 2px; max-width: 92%; align-self: flex-start; }
+.vcChatLine.mine { align-self: flex-end; align-items: flex-end; }
+.vcChatWho { font-size: 11px; font-weight: 700; color: var(--ink-soft, #55554f); display: flex; gap: 6px; align-items: baseline; }
+.vcChatTo { font-weight: 600; color: #7a4fd0; }
+.vcChatText {
+  padding: 7px 11px; border-radius: 12px; background: var(--bg-soft, #f2f2ee);
+  font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
+  -webkit-user-select: text; user-select: text;
+}
+.vcChatLine.mine .vcChatText { background: #e3edff; }
+.vcChatLine.teacher .vcChatText { background: #fff1d9; }
+.vcChatLine.private .vcChatText { outline: 1px dashed #7a4fd0; }
+.vcChatFail { font-size: 11px; color: var(--danger, #e53935); font-weight: 600; }
+.vcChatForm { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line, #ececea); }
+.vcChatInput {
+  width: 100%; min-height: 44px; max-height: 120px; resize: vertical; box-sizing: border-box;
+  padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line, #dcdcd6);
+  background: var(--bg, #fff); color: inherit; font: inherit; font-size: 14px; line-height: 1.4;
+}
+.vcChatSendRow { display: flex; align-items: center; gap: 8px; }
+.vcChatToSel { flex: 1 1 auto; min-width: 0; min-height: 36px; padding: 4px 8px; border-radius: 10px; border: 1px solid var(--line, #dcdcd6); background: var(--bg, #fff); color: inherit; font: inherit; font-size: 13px; }
+
+/* ---------- the teacher's People tab: what the class is saying ---------- */
+.vcStatusBox { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; margin-bottom: 14px; border-radius: 12px; background: var(--bg-soft, #f7f7f4); }
+.vcStatusLine { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1.45; }
+
+/* ---------- 📒 the live record ---------- */
+.vcLearnNote { margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: #eef6ee; font-size: 13px; line-height: 1.5; }
+.vcRevisit { margin-top: 18px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line, #ececea); }
+.vcRevisit > summary { cursor: pointer; font-weight: 700; font-size: 13px; }
+.vcRevisitRow { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line, #ececea); }
+.vcRevisitRow:first-of-type { border-top: 0; }
+.vcRevisitText { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+
+.vcNet.ok { color: #2e7d32; }
+
+@media (max-width: 560px) {
+  /* On a phone the chat is a sheet from the bottom, and the cards are full width. */
+  .vcChatBox { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: min(62%, 440px); border-radius: 16px 16px 0 0; }
+  .vcPop { left: 8px; right: 8px; bottom: 8px; width: auto; }
+  .vcChatInput { font-size: 16px; }
+  .vcStage.vcGallery .vcGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vcFloat { animation: vcFloatFade 3.2s ease-out forwards; }
+  .vcTileReact { animation: none; }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .vcChatLine.mine .vcChatText { background: #22345a; }
+  :root:not([data-theme="light"]) .vcChatLine.teacher .vcChatText { background: #4a3a1c; }
+  :root:not([data-theme="light"]) .vcLearnNote { background: #1f3322; }
+  :root:not([data-theme="light"]) .vcCtl.vcHasStatus, :root:not([data-theme="light"]) .vcStatusBtn.on { background: #4a3a1c; }
+}

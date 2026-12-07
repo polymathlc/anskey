@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.227.0');
+  assert.equal(P.VERSION, '1.228.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.227\.0/);
+  assert.match(html, /live-class\.js\?v=1\.228\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -311,7 +311,7 @@ test('identities: teacher, roster child, trial guest — nothing else', () => {
   assert.equal(P.validIdentity('r:../../x'), false);
   assert.match(P.randomId('q'), /^q[A-Za-z0-9_-]+$/);
   assert.notEqual(P.randomId('q'), P.randomId('q'));
-  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34 });
+  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34, view: 'speaker', camId: '', micId: '', spkId: '', ptt: true, chatMode: 'all', chatSound: true });
   assert.equal(P.cleanPrefs({ record: false }).record, false, 'recording can be switched off');
 });
 
@@ -1825,4 +1825,183 @@ test('the sizing controls are the student’s and are written safely', () => {
   assert.match(sect, /savePrefs\(\)/, 'a drag is remembered when it ends');
   assert.match(css, /\.vcPipGrip \{/);
   assert.match(css, /right: calc\(var\(--vc-pip-w/, 'classmates never slide under a bigger teacher');
+});
+
+/* ================= 💬 v1.228.0: Zoom's basics ================= */
+test('💬 chat: one door, never twice, in time order, private lines stay private', () => {
+  assert.equal(P.cleanChat({ id: 'c1', from: 'x:bad', text: 'hi' }), null, 'no identity, no line');
+  assert.equal(P.cleanChat({ id: 'c1', from: 'r:f_s', text: '   ' }), null, 'no words, no line');
+  const a = P.cleanChat({ id: 'c1', at: 5, from: 'r:f_s', name: 'Amy', text: 'hello\u0007 <b>there</b>', to: 'teacher' });
+  assert.equal(a.text, 'hello <b>there</b>', 'control characters go; markup stays words (drawn with textContent)');
+  assert.equal(a.to, 'teacher');
+  assert.equal(P.cleanChatText('x'.repeat(900)).length, 500);
+  let list = P.chatAdd([], { id: 'c2', at: 9, from: 't:t1', text: 'Welcome' });
+  list = P.chatAdd(list, { id: 'c1', at: 5, from: 'r:f_s', name: 'Amy', text: 'hi' });
+  list = P.chatAdd(list, { id: 'c1', at: 5, from: 'r:f_s', name: 'Amy', text: 'hi' });
+  assert.deepEqual(plain(list.map(m => m.id)), ['c1', 'c2']);
+  assert.equal(list[1].name, 'Teacher');
+  list = P.chatAdd(list, { id: 'c3', at: 11, from: 'r:f_b', name: 'Ben', text: 'secret', to: 'teacher' });
+  assert.deepEqual(plain(P.chatVisible(list, 'r:f_s').map(m => m.id)), ['c1', 'c2'], 'Amy never sees Ben’s private line');
+  assert.deepEqual(plain(P.chatVisible(list, 'r:f_b').map(m => m.id)), ['c1', 'c2', 'c3']);
+  assert.equal(P.chatUnread(list, 6, 'r:f_s'), 2, 'my own lines are never unread');
+});
+
+test('💬 the teacher decides who children may chat with', () => {
+  assert.equal(P.chatRoute('all', 'all'), 'all');
+  assert.equal(P.chatRoute('all', 'teacher'), 'teacher');
+  assert.equal(P.chatRoute('teacher', 'all'), 'teacher');
+  assert.equal(P.chatRoute('off', 'teacher'), 'refuse');
+  assert.equal(P.cleanChatMode('evil'), 'all');
+  assert.match(src, /chatRoute\(/, 'the teacher’s device routes every child’s line');
+});
+
+test('😀 reactions and how-I-am-doing are from a fixed list', () => {
+  assert.equal(P.cleanReaction('👍'), '👍');
+  assert.equal(P.cleanReaction('<img>'), '');
+  assert.equal(P.cleanStatus('slow'), 'slow');
+  assert.equal(P.cleanStatus('bored'), '');
+  assert.equal(P.statusWord('fast'), '🐇 Go faster');
+  const t = P.statusTally({ a: { s: 'yes' }, b: { s: 'yes' }, c: { s: 'no' }, d: { s: 'nope' } });
+  assert.deepEqual(plain(t.map(x => [x.s, x.n])), [['yes', 2], ['no', 1]]);
+});
+
+test('⌨ Zoom’s shortcuts, never while typing an answer', () => {
+  assert.equal(P.keyAction({ alt: true, code: 'KeyA' }), 'mute');
+  assert.equal(P.keyAction({ alt: true, code: 'KeyV' }), 'video');
+  assert.equal(P.keyAction({ alt: true, code: 'KeyY' }), 'hand');
+  assert.equal(P.keyAction({ alt: true, code: 'KeyH' }), 'chat');
+  assert.equal(P.keyAction({ alt: true, ctrl: true, code: 'KeyA' }), '');
+  assert.equal(P.keyAction({ code: 'Space', key: ' ' }), 'ptt');
+  assert.equal(P.keyAction({ code: 'Space', key: ' ', typing: true }), '', 'a space in the answer box is a space');
+  assert.equal(P.keyAction({ code: 'KeyA', key: 'a' }), '');
+});
+
+test('🔳 gallery: teacher first, everyone by name, me last; who is talking in words', () => {
+  const order = P.galleryOrder([
+    { identity: 'r:f_c', name: 'Cara' }, { identity: 'g:me1', name: 'Zed' }, { identity: 't:tt', name: 'Ms Tan' }, { identity: 'r:f_a', name: 'Amy' }, { identity: 'bad', name: 'X' }
+  ], 't:tt', 'g:me1');
+  assert.deepEqual(plain(order), ['t:tt', 'r:f_a', 'r:f_c', 'g:me1']);
+  assert.equal(P.cleanView('gallery'), 'gallery');
+  assert.equal(P.cleanView('x'), 'speaker');
+  assert.equal(P.talkingWords([]), '');
+  assert.equal(P.talkingWords(['Ms Tan']), '🗣 Ms Tan is talking');
+  assert.equal(P.talkingWords(['Amy', 'Ben']), '🗣 Amy and Ben are talking');
+  assert.equal(P.talkingWords(['Amy', 'Ben', 'Cara', 'Dan']), '🗣 Amy, Ben and 2 more are talking');
+});
+
+test('⚙ device lists: one row a device, the default named, nothing unsafe kept', () => {
+  const rows = P.deviceRows([
+    { kind: 'audioinput', deviceId: 'default', label: 'Default - MacBook Mic' },
+    { kind: 'audioinput', deviceId: 'abc', label: 'USB Mic' },
+    { kind: 'audioinput', deviceId: 'abc', label: 'USB Mic' },
+    { kind: 'videoinput', deviceId: 'cam1', label: 'FaceTime' },
+    { kind: 'audioinput', deviceId: 'zz', label: '' }
+  ], 'audioinput');
+  assert.deepEqual(plain(rows), [{ id: 'default', label: 'MacBook Mic (default)' }, { id: 'abc', label: 'USB Mic' }, { id: 'zz', label: 'Microphone 5' }]);
+  assert.equal(P.cleanDeviceId('abc+/=_.:-1'), 'abc+/=_.:-1');
+  assert.equal(P.cleanDeviceId('a b'), '');
+});
+
+test('💬 the window wires chat, reactions, status, gallery, keys and settings', () => {
+  assert.match(src, /\{ id: 'chat', icon: '💬', label: 'Chat' \}/);
+  assert.match(src, /function onChat\(/);
+  assert.match(src, /function onReact\(/);
+  assert.match(src, /function onStatus\(/);
+  assert.match(src, /ActiveSpeakersChanged[\s\S]{0,200}onSpeakers\(/);
+  assert.match(src, /switchActiveDevice/, 'a device is changed in the call, never by leaving it');
+  assert.match(src, /keyAction\(/);
+  assert.match(src, /pttRelease/);
+  assert.match(css, /\.vcChatBox/);
+  assert.match(css, /\.vcStage\.vcGallery/);
+  assert.match(css, /\.vcFloat/);
+});
+
+/* ================= 📒 v1.228.0: every child's live record ================= */
+function learnLesson() {
+  let s = P.emptySession(1700000000000, 'WED-2', 1000);
+  s = P.personJoined(s, { identity: 'r:famA_s1', name: 'Ethan Lim', kind: 'roster', rosterId: 'famA_s1', uid: 'uidEthan123' }, 1000);
+  s = P.personJoined(s, { identity: 'g:anon12345', name: 'Bella Koh', kind: 'trial' }, 1000);
+  s = P.personJoined(s, { identity: 'g:demo-1', name: 'Demo', kind: 'demo' }, 1000);
+  const open = q => Object.assign(P.cleanQuestion(q), { open: true });
+  s.questions = [
+    open({ id: 'q1', kind: 'mcq', text: 'Which conducts heat best?', options: ['Wood', 'Iron'], answer: 1, at: 2000, n: 1 }),
+    open({ id: 'q2', kind: 'blank', text: 'Water boils at ___ °C', accepted: ['100'], at: 3000, n: 2 }),
+    open({ id: 'q3', kind: 'open', text: 'Explain why', model: 'Because heat flows', at: 4000, n: 3, to: ['r:famA_s1'] }),
+    open({ id: 'q4', kind: 'mcq', text: 'Guess first', options: ['A', 'B'], answer: 0, at: 4500, n: 4, predict: true })
+  ];
+  s = P.recordAnswer(s, 'r:famA_s1', { qid: 'q1', aid: 'a1', v: 0, at: 2600 }, 2700).session;
+  s = P.recordAnswer(s, 'r:famA_s1', { qid: 'q2', aid: 'a2', v: '100', at: 3100 }, 3200).session;
+  s = P.recordAnswer(s, 'r:famA_s1', { qid: 'q3', aid: 'a3', v: 'it is hot', at: 4100 }, 4200).session;
+  s = P.recordAnswer(s, 'r:famA_s1', { qid: 'q4', aid: 'a4', v: 1, at: 4600 }, 4700).session;
+  s = P.recordAnswer(s, 'g:anon12345', { qid: 'q1', aid: 'b1', v: 1, at: 2500 }, 2600).session;
+  return s;
+}
+
+test('📒 learnRows: every question meant for the child, the mark and who gave it', () => {
+  const s = learnLesson();
+  s.answers.q3['r:famA_s1'].ok = 'partial';
+  const rows = P.learnRows(s, 'r:famA_s1', 9000);
+  assert.deepEqual(plain(rows.map(r => r.id)), ['1700000000000-q1', '1700000000000-q2', '1700000000000-q3', '1700000000000-q4']);
+  const [r1, r2, r3, r4] = rows;
+  assert.equal(r1.m, 'wrong'); assert.equal(r1.by, 'key'); assert.equal(r1.ans, 'B. Iron'); assert.equal(r1.mine, 'A. Wood');
+  assert.equal(r1.secs, 1);
+  assert.equal(r2.m, 'correct');
+  assert.equal(r3.m, 'partial'); assert.equal(r3.by, 'teacher', 'the teacher’s mark wins and says so');
+  assert.equal(r3.ans, 'Because heat flows');
+  assert.equal(r4.pred, 1);
+  assert.equal(P.isMistake(r1), true);
+  assert.equal(P.isMistake(r3), true);
+  assert.equal(P.isMistake(r4), false, 'a prediction is never a mistake');
+  assert.equal(P.isMistake(r2), false);
+  assert.equal(r1.kq.answer, 1, 'the key is kept so the question can be asked again');
+  assert.equal(r1.kq.to, undefined, 'never who it went to');
+  const bella = P.learnRows(s, 'g:anon12345', 9000);
+  assert.deepEqual(plain(bella.map(r => [r.qid, r.m])), [['q1', 'correct'], ['q2', 'none'], ['q4', 'none']], 'q3 was not hers; unanswered is kept as none');
+});
+
+test('📒 learnPlan: roster children by their /office id, demo seats and the teacher never', () => {
+  const s = learnLesson();
+  const plan = P.learnPlan(s, 9000);
+  assert.deepEqual(plain(plan.map(p => [p.identity, p.target, p.rosterId, p.uid])), [
+    ['r:famA_s1', 'roster', 'famA_s1', 'uidEthan123'],
+    ['g:anon12345', 'account', '', '']
+  ]);
+  assert.deepEqual(plain(P.learnPlan(Object.assign({}, s, { demo: true }), 9000)), [], 'a demo lesson files nothing');
+  assert.notEqual(P.learnPrint(plan), P.learnPrint([plan[0]]));
+  assert.equal(P.learnPrint(plan), P.learnPrint(P.learnPlan(s, 9000)), 'the same lesson, the same fingerprint');
+  assert.equal(P.learnBatches([1, 2, 3, 4, 5, 6, 7], 3).length, 3);
+});
+
+test('📒 a filed row read back: the one door; books merged; earlier mistakes to ask again', () => {
+  assert.equal(P.cleanLearnRow({ id: '../x' }), null);
+  const row = P.cleanLearnRow({ id: '1700000000000-q1', ep: 1700000000000, qid: 'q1', at: 5, k: 'mcq', q: 'Which?', m: 'wrong', by: 'evil', sub: 'math',
+    kq: { kind: 'mcq', text: 'Which?', options: ['A', 'B'], answer: 1 } });
+  assert.equal(row.by, '');
+  assert.equal(row.kq.kind, 'mcq');
+  assert.equal(P.officeUidOf('famA_s1'), 'office-famA-s1');
+  assert.equal(P.officeUidOf('bad'), '');
+  assert.deepEqual(plain(P.bookDocIds({ rosterId: 'famA_s1', uid: 'uidEthan123' })), ['office-famA-s1', 'uidEthan123']);
+  assert.deepEqual(plain(P.bookDocIds({ uid: 'a b' })), []);
+  const book = P.booksMerge('Ethan', [{ liveBook: { rows: [row] } }, { liveBook: { rows: [Object.assign({}, row, { at: 9 })] } }]);
+  assert.equal(book.rows.length, 1, 'the same row on two records is one row');
+  assert.equal(book.rows[0].at, 9);
+  const list = P.revisitList({ 'r:famA_s1': book, 'r:famA_s2': { name: 'Amy', rows: [row] } }, 1700000099999, 5);
+  assert.equal(list.length, 1);
+  assert.deepEqual(plain(list[0].names), ['Ethan', 'Amy'], 'one question missed by two is one thing to ask again');
+  assert.deepEqual(plain(P.revisitList({ x: book }, 1700000000000, 5)), [], 'this lesson’s own mistakes are on the board already');
+  const again = P.revisitCompose(list[0], 'qz9', ['r:famA_s1']);
+  assert.equal(again.from, 'book');
+  assert.equal(again.answer, 1);
+  const m = P.mirrorOf(row, { doc: 'Live lesson' });
+  assert.equal(m.id, 'live-1700000000000-q1');
+  assert.equal(m.v, 'wrong');
+  assert.equal(P.bookSummary([row]).mistakes, 1);
+});
+
+test('📒 the window files the record at the end and never in a demo', () => {
+  assert.match(src, /call\('learn', \{/);
+  assert.match(src, /learnSync\(true\)/, 'the end of the lesson files everything');
+  assert.match(src, /'learn'/, 'learn is refused in a demo (DEMO_OFF)');
+  assert.match(src, /env\.loadBooks = function \(\) \{ return Promise\.resolve\(\{\}\); \}/);
+  assert.match(html, /loadBooks: liveClassLoadBooks/);
 });

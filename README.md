@@ -5,6 +5,42 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🎥 v1.228.0 — The live class feels like Zoom, and every child's mistakes are kept on their own record
+
+**For the children (and the teacher):**
+- **💬 Chat.** A chat panel on every screen (the teacher's is the 💬 Chat tab). Children write to everyone or privately
+  to the teacher. The teacher chooses who children may chat with: **Everyone**, **Only the teacher**, or **Off**.
+  Every line goes through the teacher's device, so children never message each other directly, and a child who
+  joins late sees the chat so far. A line sent while the wifi drops is sent again when it comes back.
+- **😀 Reactions** (👍 👏 ❤️ 😂 😮 🎉) float up the screen and show on the child's tile. **How I'm doing**:
+  ✅ Yes, ❌ No, 🐢 Go slower, 🐇 Go faster, ☕ Away, shown on their tile and counted in People ("3 ✅ · 1 ❌"),
+  with **Clear all**.
+- **🔲 Gallery view** for a child: the teacher big at the top and everyone else in a grid, or the usual speaker
+  view. Remembered on the device.
+- **Who is talking**: a green ring round whoever speaks and "🗣 Ms Tan is talking" over the stage. A muted child's
+  tile shows 🔇.
+- **Zoom's keys**: Alt+A mute, Alt+V camera, Alt+Y hand, Alt+H chat, and **hold Space to talk** while muted (never
+  while typing an answer). A child whose microphone the teacher mutes is told so.
+- **⚙ Settings**: choose the camera, microphone and speaker in the call (no rejoin), a level meter to check the
+  microphone, mirror, push-to-talk, data saver and chat sound. The choices are remembered on the device.
+
+**Each child's questions and mistakes, remembered:**
+- At the end of a lesson (and every two minutes during it) the teacher's device files every question each child
+  was asked, their answer and its mark on **their own record**: the /office record Study Buddy and guest sign-in
+  use (`studentProfiles/office-<family>-<child>`, made from /office if they have never signed in), and the Google
+  account they joined with when it has a record. Walk-ins are filed on their day record. A trial child with no
+  account keeps their answers in the lesson record only. Demo lessons file nothing.
+- Each answer says **who marked it**: the teacher, Chung GPT, or the answer key. A mark changed later replaces the
+  old one. Predictions are kept but never counted as mistakes.
+- The wrong and part-right answers are also kept in **Study Buddy's mistake format** (`liveMistakes`), so the
+  practice window reads them as they are.
+- **🎥 Live (n)** on each student in the Students list opens their live lessons: every question, their answer, the
+  answer and the mark, lesson by lesson, and **✏️ Practise these mistakes** writes each one again as a fresh
+  practice question with the answer and working (the same window 📐 Objectives and 🧩 Gaps use), to print or save.
+- **🔁 Earlier mistakes of the children here** under Ask: questions the children in the room got wrong in earlier
+  live lessons, with **📤 Ask them** or **Ask everyone** to push one again.
+- Needs the `ansKeyLiveClass` deploy (the functions workflow does it on merge).
+
 ## 🔑 v1.227.0 — Guest sign-in: your password lets them in, and nothing waits for approval
 
 - **Every guest sign-in asks for the teacher's password**, typed by you on the child's device. It is **3131** until you
