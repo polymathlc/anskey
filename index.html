@@ -6082,7 +6082,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.230.0';
+var APP_VERSION = 'v1.231.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -34762,6 +34762,7 @@ async function akoPublishDoc(docId, day) {
   if (manual[day]) return 'skip:manual';
   var anns = JSON.parse(await readAnnotationJson(d) || '[]');
   if (!Array.isArray(anns)) return 'skip:bad-annotations';
+  if (!anns.length) return 'skip:blank';       // nothing written: no key to give yet
   var buf = await onlinePdfBytes(d.storagePath, d.pdfVersion);
   var src = await lcfPagesOf(buf);
   try {
@@ -34913,7 +34914,12 @@ function liveClassFileSweepSoon() {
   if (!lcfTeacher() || lcfSweptFor === currentUser.uid) return;
   lcfSweptFor = currentUser.uid;
   clearTimeout(lcfSweepTimer);
-  lcfSweepTimer = setTimeout(liveClassFileSweep, 15000);
+  lcfSweepTimer = setTimeout(function () {
+    // The live classes first (their videos), then every other lesson's key.
+    Promise.resolve(liveClassFileSweep()).catch(function () {}).then(function () { return lessonKeysSweep(); })
+      .catch(function (e) { console.warn('Lesson answer keys', e); });
+  }, 15000);
+  lessonKeysSoon();
 }
 async function liveClassFileSweep() {
   if (!lcfReady() || !lcfTeacher()) return 0;
@@ -34932,6 +34938,72 @@ async function liveClassFileSweep() {
     try { var r = await liveClassFile(due[i], { why: 'sweep' }); if (r && r.done) n++; }
     catch (e) { console.warn('A past live class could not be filed', e); }
   }
+  return n;
+}
+
+/* 📄 EVERY LESSON LEAVES AN ANSWER KEY (v1.231.0). A live class files its
+   own key above; a lesson taught in the room (no live class, no lesson
+   recorded in the app) left none, so Polymath Online kept showing an older
+   key or nothing. The class lists and the lesson clock know every lesson:
+   once one is over, the worksheet that class was on gets a key on that
+   day, built from everything written on it so far, so each lesson's PDF is
+   more complete than the last, until the worksheet is done and the class
+   moves on. Runs on a teacher's visit and every ten minutes after it while
+   Ans Key stays open. A key filed by hand for a day is never replaced, and
+   a worksheet with nothing written on it gets none. */
+var lcfKeysTimer = null, lcfKeysFor = '', lcfKeysDone = {};
+function lcfClassToday(docId) {
+  try {
+    if (!lcfReady() || !onlineCoursesRaw || !docId || !LessonClock) return '';
+    return window.LiveClassFiling.pure.taughtToday(onlineCoursesRaw, docId, LessonClock, Date.now());
+  } catch (e) { return ''; }
+}
+function lessonKeysSoon() {
+  if (!lcfTeacher()) return;
+  if (lcfKeysFor !== currentUser.uid) { lcfKeysFor = currentUser.uid; lcfKeysDone = {}; }
+  clearInterval(lcfKeysTimer);
+  lcfKeysTimer = setInterval(function () { lessonKeysSweep().catch(function (e) { console.warn('Lesson answer keys', e); }); }, 10 * 60 * 1000);
+}
+function lessonKeysSweep() {
+  var run = lcfChain.then(lessonKeysNow);
+  lcfChain = run.catch(function () {});
+  return run;
+}
+async function lessonKeysNow() {
+  if (!lcfReady() || !lcfTeacher() || !LessonClock) return 0;
+  if (typeof lessonBusy === 'function' && lessonBusy()) return 0;     // the next round will do it
+  await onlineCoursesReady(8000);
+  if (!onlineCoursesRaw) return 0;
+  var L = window.LiveClassFiling.pure;
+  var now = Date.now(), uid = currentUser.uid;
+  var all = L.lessonKeyPlan(onlineCoursesRaw, LessonClock, now, null).filter(function (x) { return !lcfKeysDone[x.docId + '|' + x.day]; });
+  if (!all.length) return 0;
+  // What each of those worksheets already has: its key days, and whether
+  // anything is written on it at all.
+  var keyDays = {}, blank = {}, ids = [];
+  all.forEach(function (x) { if (ids.indexOf(x.docId) < 0) ids.push(x.docId); });
+  for (var i = 0; i < ids.length; i++) {
+    try {
+      var snap = await db.collection(COLLECTION).doc(ids[i]).get();
+      var d = snap.exists ? snap.data() || {} : null;
+      if (!d || (d.ownerUid && d.ownerUid !== uid)) { blank[ids[i]] = true; continue; }
+      keyDays[ids[i]] = Object.keys(d.answerKeys && typeof d.answerKeys === 'object' ? d.answerKeys : {});
+      if (!d.annotationsPath && !(typeof d.annotations === 'string' ? d.annotations.length > 2 : Array.isArray(d.annotations) && d.annotations.length)) blank[ids[i]] = true;
+    } catch (e) { blank[ids[i]] = true; }
+  }
+  var todo = L.lessonKeyPlan(onlineCoursesRaw, LessonClock, now, keyDays);
+  all.forEach(function (x) { if (blank[x.docId] || todo.every(function (t) { return t.docId !== x.docId || t.day !== x.day; })) lcfKeysDone[x.docId + '|' + x.day] = true; });
+  var n = 0;
+  for (var j = 0; j < todo.length; j++) {
+    var t = todo[j];
+    if (blank[t.docId] || !lcfTeacher() || currentUser.uid !== uid) continue;
+    try {
+      var r = await lcfKeyFor(t.docId, t.day);
+      if (r && typeof r === 'object') n++;
+      if (r && (typeof r === 'object' || /^skip:(manual|unchanged$|owner|missing|no-pdf|blank)/.test(String(r)))) lcfKeysDone[t.docId + '|' + t.day] = true;
+    } catch (e) { console.warn('A lesson answer key could not be built', t, e); }
+  }
+  if (n && typeof toast === 'function') toast('📄 ' + n + (n === 1 ? ' lesson answer key' : ' lesson answer keys') + ' put on Polymath Online.');
   return n;
 }
 /* ================= End live class filing glue ================= */
@@ -36244,7 +36316,9 @@ function akoContext(trigger, fp, opts) {
     hasPdf: !!(pdfDoc && pdfBytes), entries: akoEntries, online: akoOnline,
     lessonDay: P.lastLessonDay(annotations), now: Date.now(), fp: fp || '',
     // 📮 v1.230.0: trigger 'class' files under the live class's own day.
-    classDay: opts && opts.classDay || ''
+    classDay: opts && opts.classDay || '',
+    // 📄 v1.231.0: today, when a class has a lesson on this worksheet today.
+    classToday: typeof lcfClassToday === 'function' ? lcfClassToday(currentDocId) : ''
   };
 }
 
@@ -47138,8 +47212,8 @@ loadAiNotePrefs();
 <script src="living-question.js"></script>
 <script src="living-apps.js"></script>
 <script src="video-playlist.js?v=1.230.0"></script>
-<script src="answer-key-online.js?v=1.230.0"></script>
-<script src="live-class-filing.js?v=1.230.0"></script>
+<script src="answer-key-online.js?v=1.231.0"></script>
+<script src="live-class-filing.js?v=1.231.0"></script>
 <script src="worksheet-done.js?v=1.230.0"></script>
 <script src="class-summary.js?v=1.204.0"></script>
 <script src="receipts.js?v=1.205.0"></script>

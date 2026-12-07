@@ -96,6 +96,13 @@ test('plan: who, when and under which day', () => {
   assert.equal(AKO.plan('save', { ...base, entries: [today] }).day, '2026-11-13');
   assert.equal(AKO.plan('save', { ...base, entries: [today], fp: 'abc' }).why, 'unchanged');
   assert.equal(AKO.plan('save', { ...base, lessonDay: '2026-11-13', online: false }).why, 'not-online');
+  // 📄 v1.231.0: a class's lesson today on this worksheet makes today a class day, with no
+  // recording in the app and no live class (a lesson taught in the room).
+  assert.equal(AKO.plan('save', { ...base, classToday: '2026-11-13' }).day, '2026-11-13');
+  const lastWeek = AKO.cleanEntry('2026-11-06', { url: urlFor('w1', '2026-11-06'), fp: 'old' });
+  assert.equal(AKO.plan('save', { ...base, entries: [lastWeek], classToday: '2026-11-13' }).day, '2026-11-13', 'a NEW key for today, not last week\'s overwritten');
+  assert.equal(AKO.plan('save', { ...base, entries: [lastWeek] }).day, '2026-11-06', 'no lesson today: last week\'s key is brought up to date');
+  assert.equal(AKO.plan('save', { ...base, classToday: '2026-11-12' }).why, 'no-class-day', 'only today counts');
   // Opening an older worksheet files its last lesson's day, once.
   assert.equal(AKO.plan('open', { ...base, lessonDay: '2026-11-06' }).day, '2026-11-06');
   assert.equal(AKO.plan('open', { ...base, lessonDay: '2026-11-06', entries: [today] }).why, 'no-class-day');

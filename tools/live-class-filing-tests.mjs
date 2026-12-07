@@ -187,3 +187,87 @@ test('the clock in this page is the one that waits for a finished worksheet', ()
   const m = html.match(/var APP_VERSION = 'v1\.(\d+)\.\d+'/);
   assert.ok(m && +m[1] >= 228, 'APP_VERSION is v1.230.0 or later');
 });
+
+// 📄 v1.231.0 — Zhi Kai, 7 Dec 2026: "Why the answer key is not exported as pdf and uploaded at the
+// correct place on /online. Every lesson should export a new, more complete pdf until the whole
+// paper is completed. Then move on to the next worksheet."
+const realClock = (() => {
+  const from = html.indexOf('var LessonClock = (function () {');
+  const end = '  return self.PolymathLessonClock;\n})();';
+  const to = html.indexOf(end, from);
+  assert.ok(from >= 0 && to > from, 'the inline lesson clock');
+  // eslint-disable-next-line no-new-func
+  return new Function(html.slice(from, to + end.length) + '\nreturn LessonClock;')();
+})();
+// Today's two classes: Maths at 5pm on its Fractions worksheet, Science at 7pm on Energy.
+const TODAY = {
+  m5: { id: 'm5', level: 'P6', subject: 'math', day: 'Monday', slot: 1, worksheetIds: ['fractions', 'ratio'],
+    currentIndex: 0, clockAt: sg('2026-12-07T09:00:00') },
+  s7: { id: 's7', level: 'P6', subject: 'science', day: 'Monday', slot: 2, worksheetIds: ['energyWs1', 'energyWs2', 'light'],
+    currentIndex: 1, clockAt: sg('2026-12-07T09:00:00') },
+  sat: { id: 'sat', level: 'P5', subject: 'science', day: 'Saturday', slot: 0, worksheetIds: ['heat'],
+    currentIndex: 0, clockAt: sg('2026-11-01T09:00:00') },
+  gone: { id: 'gone', day: 'Monday', slot: 1, archived: true, worksheetIds: ['old'], currentIndex: 0 }
+};
+
+test('📄 every lesson that is over gets its worksheet\'s answer key on its own day, newest first', () => {
+  const now = sg('2026-12-07T22:30:00');
+  const all = L.lessonKeyPlan(TODAY, realClock, now, null);
+  const tonight = all.filter((x) => x.day === '2026-12-07');
+  assert.deepEqual(tonight.map((x) => x.docId), ['energyWs2', 'fractions'], 'both of tonight\'s lessons, 7pm first');
+  assert.ok(all.some((x) => x.docId === 'heat' && x.day === '2026-12-05'), 'Saturday\'s lesson too');
+  assert.ok(!all.some((x) => x.docId === 'old'), 'never an archived class');
+  // A lesson still running gets nothing yet.
+  const during = L.lessonKeyPlan(TODAY, realClock, sg('2026-12-07T20:00:00'), null).filter((x) => x.day === '2026-12-07');
+  assert.deepEqual(during.map((x) => x.docId), ['fractions'], 'the 7pm lesson is not over at 8pm');
+});
+
+test('📄 a worksheet that already has tonight\'s key (or a later one) is left alone; an older key is not enough', () => {
+  const now = sg('2026-12-07T22:30:00');
+  const plan = L.lessonKeyPlan(TODAY, realClock, now, {
+    fractions: ['2026-11-30'],                   // last week's key: tonight needs a newer one
+    energyWs2: ['2026-12-07'],                   // the live class filed it already
+    heat: ['2026-12-05']
+  }).filter((x) => x.day === '2026-12-07');
+  assert.deepEqual(plan.map((x) => x.docId), ['fractions']);
+  // A key filed on a later day is already more complete: an older lesson never gets one after it.
+  const later = L.lessonKeyPlan(TODAY, realClock, now, { fractions: ['2026-12-08'], energyWs2: [], heat: [] });
+  assert.ok(!later.some((x) => x.docId === 'fractions'));
+  assert.ok(L.lessonKeyPlan(TODAY, realClock, now, { fractions: [], energyWs2: [], heat: [] }).length <= L.LESSON_KEYS_MAX);
+  assert.deepEqual(L.lessonKeyPlan(TODAY, null, now, null), [], 'no clock: nothing');
+});
+
+test('📄 the worksheet the class was on at the start of each lesson: a finished one moves the class on', () => {
+  // Fractions finished during tonight's lesson: tonight's key is still Fractions; next week's is Ratio.
+  const done = { ...TODAY, m5: { ...TODAY.m5, doneDocs: { fractions: sg('2026-12-07T18:00:00') } } };
+  const tonight = L.lessonKeyPlan(done, realClock, sg('2026-12-07T22:30:00'), null).filter((x) => x.courseId === 'm5');
+  assert.equal(tonight[0].docId, 'fractions');
+  const nextWeek = L.lessonKeyPlan(done, realClock, sg('2026-12-14T19:00:00'), null).filter((x) => x.courseId === 'm5');
+  assert.equal(nextWeek[0].docId, 'ratio');
+  assert.equal(nextWeek[0].day, '2026-12-14');
+  // Not finished: next week's lesson is Fractions again, on its own day, so the key gets more complete.
+  const again = L.lessonKeyPlan(TODAY, realClock, sg('2026-12-14T19:00:00'), { fractions: ['2026-12-07'] }).filter((x) => x.courseId === 'm5');
+  assert.deepEqual(again.map((x) => [x.docId, x.day]), [['fractions', '2026-12-14']]);
+});
+
+test('📄 writing on a class\'s worksheet on its lesson day files today\'s key, live class or not', () => {
+  assert.equal(L.taughtToday(TODAY, 'fractions', realClock, sg('2026-12-07T17:30:00')), '2026-12-07');
+  assert.equal(L.taughtToday(TODAY, 'fractions', realClock, sg('2026-12-07T16:10:00')), '2026-12-07', 'an hour before counts');
+  assert.equal(L.taughtToday(TODAY, 'fractions', realClock, sg('2026-12-07T15:30:00')), '', 'not that early');
+  assert.equal(L.taughtToday(TODAY, 'ratio', realClock, sg('2026-12-07T17:30:00')), '', 'not the worksheet the class is on');
+  assert.equal(L.taughtToday(TODAY, 'heat', realClock, sg('2026-12-07T17:30:00')), '', 'not that class\'s day');
+  assert.equal(L.taughtToday(TODAY, 'bad id!', realClock, sg('2026-12-07T17:30:00')), '');
+});
+
+test('📄 the glue: every lesson\'s key on a visit and every ten minutes, never a blank worksheet, today\'s save files today', () => {
+  const g = section('📄 EVERY LESSON LEAVES AN ANSWER KEY', 'End live class filing glue');
+  assert.match(g, /lessonKeyPlan\(onlineCoursesRaw, LessonClock, now, null\)/);
+  assert.match(g, /lessonKeyPlan\(onlineCoursesRaw, LessonClock, now, keyDays\)/);
+  assert.match(g, /lcfKeyFor\(t\.docId, t\.day\)/, 'the same builder as a live class (the open worksheet, or headless)');
+  assert.match(g, /lcfChain\.then\(lessonKeysNow\)/, 'one at a time with the live class filing');
+  assert.match(g, /setInterval\([\s\S]*10 \* 60 \* 1000\)/);
+  assert.match(g, /lessonBusy\(\)/);
+  assert.match(html, /return lessonKeysSweep\(\);/, 'after the live classes are filed');
+  assert.match(html, /if \(!anns\.length\) return 'skip:blank';/);
+  assert.match(html, /classToday: typeof lcfClassToday === 'function' \? lcfClassToday\(currentDocId\) : ''/);
+});
