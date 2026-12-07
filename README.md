@@ -5,6 +5,27 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 👋 v1.226.0 — Guest sign-in: a child in class taps their name, no parent login
+
+- **👋 Guest** sits beside Sign in with Google, and the start screen has a big **👋 In class? Sign in as a guest**.
+  It shows the class list of **the lesson on right now**, synced from /office: the children enrolled in that
+  lesson this month (names only). A child taps their name and presses **I am … — sign me in**.
+- They are signed in as **themselves**: the same account their personal Study Buddy link uses, with the level
+  and subjects of their own lessons, so their worksheets, practice, marking, videos and the live class all work
+  as usual. Signing in marks them **here** in that day's attendance (a mark you or the office made by hand is
+  never overwritten).
+- **➕ My name isn't here**: the child types their name and level. If it is exactly one enrolled child's name
+  (a make-up from another class), it signs in as that child. Any other name is **added for today's lesson** as
+  a guest student at that lesson's level and subject, shows under **Added today** for the rest of the day, and
+  is noted on the day's attendance as a walk-in.
+- **Only during a lesson**: from your usual early-join minutes before a lesson until half an hour after it (or
+  while your live class is open and letting students in). Outside that there is no list, just when the next
+  lesson opens.
+- **Shared devices**: a guest is signed in for that browser tab only, the top bar says **Guest**, and
+  **Sign out (next student)** gets the iPad ready for the next child.
+- **Your switch**: live class window → **👋 Guest sign-in** (on by default). Each device may add four names a
+  day, and at most forty names are added in a day.
+
 ## 🖥 v1.225.0 — Live class: your video is bigger on a student's screen, and they can size it
 
 - **A student's live class window opens bigger**: about two thirds of the screen (up to 980 × 740), where it was

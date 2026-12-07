@@ -2571,6 +2571,20 @@
       recLab.appendChild(recBox);
       recLab.appendChild(el('span', null, '⏺ Record the class (saved to Ans Key and put on the worksheet you teach from)'));
       opts.appendChild(recLab);
+      // 👋 v1.226.0: guest sign-in on Ans Key's start screen (the server's switch).
+      var guestLab = el('label', 'vcOpt');
+      var guestBox = el('input'); guestBox.type = 'checkbox'; guestBox.className = 'vcGuestPref';
+      guestBox.checked = !(st.settings && st.settings.guestOn === false);
+      guestBox.addEventListener('change', function () {
+        var want = guestBox.checked;
+        call('settings', { guestOn: want }).then(function (r) {
+          S.status = Object.assign({}, S.status || {}, { settings: r.settings });
+          say(r.settings.guestOn ? 'Children in a lesson can now sign in as a guest from Ans Key\'s start screen.' : 'Guest sign-in is off.');
+        }, function (e) { guestBox.checked = !want; say((e && e.message) || 'That setting could not be saved.'); });
+      });
+      guestLab.appendChild(guestBox);
+      guestLab.appendChild(el('span', null, '👋 Guest sign-in: during a lesson, children can tap their name on Ans Key\'s start screen (no parent login) or add a name for the day'));
+      opts.appendChild(guestLab);
       paintAttSettings(opts, st);
       card.appendChild(opts);
       S.body.appendChild(card);
@@ -3113,6 +3127,8 @@
           else if (other) { S.pick = { kind: 'makeup', id: other.id, name: other.name, label: other.label }; S.pickTab = 'makeup'; }
         }
         if (!S.pick && last && last.kind === 'trial' && last.name) S.trialName = last.name;
+        // 👋 v1.226.0: a child added by guest sign-in joins under the name they typed.
+        if (!S.pick && res.suggestTrial) { S.trialName = oneLine(res.suggestTrial, 60); S.pickTab = 'trial'; }
         paintPick();
       }, function (e) {
         if (seq !== S.seq) return;

@@ -450,7 +450,7 @@ test('🚪 the lesson-time gate: Singapore time, early minutes, other days', () 
   assert.equal(lc.cleanEarly(-5), 0);
   assert.equal(lc.cleanEarly(999), lc.EARLY_MAX);
   assert.equal(lc.cleanEarly('x'), lc.EARLY_DEFAULT);
-  assert.deepEqual(lc.cleanSettings(null), { earlyMin: 10, absentMode: 'auto', absentAfter: 10, catchUp: true });
+  assert.deepEqual(lc.cleanSettings(null), { earlyMin: 10, absentMode: 'auto', absentAfter: 10, catchUp: true, guestOn: true });
   const later = lc.laterLessonToday({ slots: ['WED-3', 'SAT-1'] }, 'WED-2', WED_1655, 10, {});
   assert.equal(later.slot, 'WED-3');
   assert.match(later.message, /starts at 7:00pm/);
@@ -838,7 +838,7 @@ test('🙋 the lesson window: the slot\'s own times, or from when a moved lesson
   assert.equal(lc.absentDueAt(w, WED_1700 + 20 * 60000, 10), WED_1700 + 30 * 60000, 'a class opened late counts from when it opened');
   assert.equal(lc.cleanAbsentAfter(1), 3);
   assert.equal(lc.cleanAbsentAfter(99), 45);
-  assert.deepEqual(lc.cleanSettings(null), { earlyMin: 10, absentMode: 'auto', absentAfter: 10, catchUp: true });
+  assert.deepEqual(lc.cleanSettings(null), { earlyMin: 10, absentMode: 'auto', absentAfter: 10, catchUp: true, guestOn: true });
   assert.equal(lc.cleanSettings({ absentMode: 'loud' }).absentMode, 'auto');
 });
 
@@ -1203,4 +1203,155 @@ test('🧪 a demo and a real class run side by side without touching each other'
   assert.equal(db.store.get('ansKeyLiveClassState/main').open, true, 'the real class is still running');
   assert.equal((await h.call({ action: 'demo', op: 'join', n: 1 })).body.error.code, 'demo_closed');
   assert.equal((await h.call({ action: 'demo', op: 'token' })).body.error.code, 'demo_closed');
+});
+
+/* ---------- 👋 guest sign-in (v1.226.0) ---------- */
+const anon2 = { uid: 'anon2', firebase: { sign_in_provider: 'anonymous' } };
+// Wednesday 13 January 2027, 5:20pm in Singapore: WED-2 is on.
+const WED_1720 = Date.UTC(2027, 0, 13, 9, 20);
+
+test('👋 the lesson a guest signs in to: the clock\'s slot, the later lesson where two meet, children only', () => {
+  // 4:55pm: WED-1's last half hour and WED-2's early door meet; WED-2 wins.
+  assert.equal(lc.guestSlotNow(WED_1655, 10), 'WED-2');
+  // 4:40pm, early 10: only WED-1 (3:00–4:45) is open.
+  assert.equal(lc.guestSlotNow(Date.UTC(2027, 0, 13, 8, 40), 10), 'WED-1');
+  // …but nobody is taught in WED-1, so with the taught set there is nothing.
+  assert.equal(lc.guestSlotNow(Date.UTC(2027, 0, 13, 8, 40), 10, new Set(['WED-2'])), '');
+  // 7:20pm: WED-2 ended at 6:45 (+30 = 7:15) — WED-3 is the lesson.
+  assert.equal(lc.guestSlotNow(Date.UTC(2027, 0, 13, 11, 20), 10), 'WED-3');
+  // 10pm and Sunday: nothing.
+  assert.equal(lc.guestSlotNow(Date.UTC(2027, 0, 13, 14, 0), 10), '');
+  assert.equal(lc.guestSlotNow(Date.UTC(2027, 0, 17, 3, 0), 10), '');
+  // The open class wins while its door is open, even on another day.
+  assert.equal(lc.guestLesson({ open: true, slot: 'FRI-2', letIn: true }, WED_1720, 10, new Set(['WED-2'])), 'FRI-2');
+  assert.equal(lc.guestLesson({ open: true, slot: 'FRI-2', letIn: false }, WED_1720, 10, new Set(['WED-2'])), 'WED-2');
+  // Names: letters, two at least, nothing else.
+  assert.equal(lc.cleanGuestName('  bella   KOH '), 'bella KOH');
+  assert.equal(lc.cleanGuestName('<b>x</b>'), 'bxb', 'markup characters are dropped, never kept');
+  assert.equal(lc.cleanGuestName('1'), '');
+  assert.equal(lc.cleanGuestName("Chloé O'Neil-Tan"), "Chloé O'Neil-Tan");
+  assert.equal(lc.nameKey('  Amy   TAN '), 'amy tan');
+  const st = [{ id: 'a_1', name: 'Amy Tan' }, { id: 'b_1', name: 'Ethan Lim' }, { id: 'c_1', name: 'Ethan Lim' }];
+  assert.equal(lc.matchRosterName(st, 'amy tan').student.id, 'a_1');
+  assert.deepEqual(lc.matchRosterName(st, 'Ethan Lim'), { student: null, many: true });
+  assert.deepEqual(lc.matchRosterName(st, 'Amy'), { student: null, many: false });
+  // The day's added names start empty on a new day.
+  assert.deepEqual(lc.cleanGuestDoc({ day: '2027-01-12', list: { 'tmp-aaaaaaaaaaaa': { name: 'X Y', slot: 'WED-2', uid: 'guest-1' } } }, '2027-01-13'), { day: '2027-01-13', list: {}, adds: {} });
+  const kept = lc.cleanGuestDoc({ day: '2027-01-13', list: { 'tmp-aaaaaaaaaaaa': { name: 'Xi Yu', slot: 'WED-2', uid: 'guest-1', level: 'p5' }, bad: { name: 'No', slot: 'WED-2', uid: 'guest-2' } }, adds: { u: 2 } }, '2027-01-13');
+  assert.deepEqual(Object.keys(kept.list), ['tmp-aaaaaaaaaaaa']);
+  assert.equal(kept.list['tmp-aaaaaaaaaaaa'].level, 'P5');
+  assert.deepEqual(lc.slotLevelSubject('WED-2', ROSTER['schedule_config/main']), { level: 'P5', subject: 'science' });
+});
+
+test('👋 the list: this lesson\'s children only, names only, nothing outside a lesson', async () => {
+  const h = harness({ clock: { t: WED_1720 } });
+  const res = await h.call({ action: 'guest', op: 'list' }, { as: anonUser });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.open, true);
+  assert.equal(res.body.slot, 'WED-2');
+  assert.match(res.body.slotLabel, /Wed 5:00pm · P5 Science/);
+  assert.deepEqual(res.body.students.map(s => s.label), ['Amy Tan', 'Ethan Lim (P5)']);
+  assert.ok(res.body.students.every(s => Object.keys(s).sort().join() === 'id,label,level'), 'names only');
+  assert.ok(!JSON.stringify(res.body).includes('tan@example.com'));
+  assert.deepEqual(res.body.temps, []);
+  // 10pm: no lesson, no names, and when the next one is (none today).
+  h.clock.t = Date.UTC(2027, 0, 13, 14, 0);
+  const late = await h.call({ action: 'guest', op: 'list' }, { as: anonUser });
+  assert.equal(late.body.open, false);
+  assert.deepEqual(late.body.students, []);
+  // 2pm: the next lesson today is said.
+  h.clock.t = Date.UTC(2027, 0, 13, 6, 0);
+  const early = await h.call({ action: 'guest', op: 'list' }, { as: anonUser });
+  assert.equal(early.body.open, false);
+  assert.equal(early.body.next.slot, 'WED-2');
+  assert.match(early.body.message, /starts at 5:00pm/);
+  assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1' }, { as: anonUser })).body.error.code, 'no_lesson');
+});
+
+test('👋 picking a name signs in as that child, marks them here, and never overrides a hand mark', async () => {
+  const h = harness({ clock: { t: WED_1720 } });
+  const res = await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1' }, { as: anonUser });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.uid, 'office-famA-sA1');
+  assert.deepEqual(h.minted, [{ uid: 'office-famA-sA1', claims: { officePass: true, officeId: 'famA_sA1', guest: true } }]);
+  assert.equal(res.body.me.name, 'Amy Tan');
+  assert.equal(res.body.me.kind, 'roster');
+  assert.equal(res.body.marked, true);
+  const row = h.db.store.get('studentProfiles/office-famA-sA1');
+  assert.equal(row.level, 'P5');
+  assert.equal(row.subject, 'science');
+  const att = h.db.store.get('officeSettings/attend-2027-01-13');
+  assert.equal(att.marks['WED-2__famA_sA1'].s, 'here');
+  assert.equal(att.marks['WED-2__famA_sA1'].by, 'guest');
+  // An absent mark the office made by hand stands.
+  h.db.store.set('officeSettings/attend-2027-01-13', { ...att, marks: { 'WED-2__famB_sB1': { s: 'absent', by: 'office', at: 1 } } });
+  const ethan = await h.call({ action: 'guest', op: 'enter', id: 'famB_sB1' }, { as: anon2 });
+  assert.equal(ethan.body.marked, false);
+  assert.equal(h.db.store.get('officeSettings/attend-2027-01-13').marks['WED-2__famB_sB1'].s, 'absent');
+  // A child of another lesson, a child who left, nonsense, the teacher.
+  assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famC_sC2' }, { as: anonUser })).body.error.code, 'wrong_list');
+  assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famA_sA2' }, { as: anonUser })).body.error.code, 'not_on_roster');
+  assert.equal((await h.call({ action: 'guest', op: 'enter', id: '../x' }, { as: anonUser })).body.error.code, 'pick_required');
+  assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1' }, { as: teacherUser })).body.error.code, 'teacher_pass');
+});
+
+test('👋 a typed name: a make-up child is themselves, anyone else is added for today and listed again', async () => {
+  const h = harness({ clock: { t: WED_1720 } });
+  // Zoe is in FRI-2: typing her name exactly signs her in as herself (a make-up).
+  const zoe = await h.call({ action: 'guest', op: 'add', name: '  zoe   ng ' }, { as: anonUser });
+  assert.equal(zoe.body.uid, 'office-famC-sC2');
+  assert.equal(zoe.body.me.kind, 'makeup');
+  // Two Ethan Lims: never guessed.
+  assert.equal((await h.call({ action: 'guest', op: 'add', name: 'Ethan Lim' }, { as: anonUser })).body.error.code, 'name_ambiguous');
+  // A walk-in.
+  const bella = await h.call({ action: 'guest', op: 'add', name: 'Bella Koh' }, { as: anonUser });
+  assert.equal(bella.statusCode, 200);
+  assert.match(bella.body.uid, /^guest-20270113-[a-f0-9]{12}$/);
+  assert.equal(bella.body.me.kind, 'added');
+  assert.equal(bella.body.me.level, 'P5');
+  assert.equal(bella.body.me.subject, 'science');
+  const claims = h.minted.pop();
+  assert.deepEqual(claims.claims, { guestPass: true, guestName: 'Bella Koh', guestDay: '2027-01-13' });
+  const prof = h.db.store.get('studentProfiles/' + bella.body.uid);
+  assert.equal(prof.guest, true);
+  assert.equal(prof.guestSlot, 'WED-2');
+  assert.equal(h.db.store.get('officeSettings/attend-2027-01-13').guests['WED-2'][bella.body.me.id].name, 'Bella Koh');
+  // Listed for this lesson now; picking it is the same account.
+  const list = await h.call({ action: 'guest', op: 'list' }, { as: anon2 });
+  assert.deepEqual(list.body.temps.map(t => t.label), ['Bella Koh']);
+  const again = await h.call({ action: 'guest', op: 'enter', id: list.body.temps[0].id }, { as: anon2 });
+  assert.equal(again.body.uid, bella.body.uid);
+  // Typing the same name again is the same child, not a second one.
+  const typed = await h.call({ action: 'guest', op: 'add', name: 'bella koh' }, { as: anon2 });
+  assert.equal(typed.body.uid, bella.body.uid);
+  // A chosen level is kept (P3 is Science only).
+  const kid = await h.call({ action: 'guest', op: 'add', name: 'Chen Wei', level: 'P3' }, { as: anon2 });
+  assert.equal(kid.body.me.level, 'P3');
+  assert.equal(kid.body.me.subject, 'science');
+  // A device may add only a few names a day.
+  for (let i = 0; i < lc.GUEST_ADDS_PER_UID - 1; i++) assert.equal((await h.call({ action: 'guest', op: 'add', name: 'Walk In ' + 'abcdef'[i] }, { as: anonUser })).statusCode, 200);
+  assert.equal((await h.call({ action: 'guest', op: 'add', name: 'One More' }, { as: anonUser })).body.error.code, 'guest_wait');
+  assert.equal((await h.call({ action: 'guest', op: 'add', name: '1' }, { as: anon2 })).body.error.code, 'name_required');
+  // Tomorrow the added names are gone.
+  h.clock.t += 86400000;
+  const fri = await h.call({ action: 'guest', op: 'list' }, { as: anon2 });
+  assert.deepEqual(fri.body.temps || [], []);
+});
+
+test('👋 the teacher can switch guest sign-in off; the live class preselects a guest\'s name', async () => {
+  const h = harness({ clock: { t: WED_1720 } });
+  const off = await h.call({ action: 'settings', guestOn: false }, { as: teacherUser });
+  assert.equal(off.body.settings.guestOn, false);
+  assert.equal((await h.call({ action: 'guest', op: 'list' }, { as: anonUser })).body.error.code, 'guest_off');
+  await h.call({ action: 'settings', guestOn: true }, { as: teacherUser });
+  assert.equal((await h.call({ action: 'guest', op: 'list' }, { as: anonUser })).statusCode, 200);
+  // The live class roster names a guest-signed-in child.
+  await h.call(KEYS, { as: teacherUser });
+  await h.call({ action: 'open', slot: SLOT }, { as: teacherUser });
+  const amy = { uid: 'office-famA-sA1', officePass: true, officeId: 'famA_sA1', guest: true, firebase: { sign_in_provider: 'custom' } };
+  assert.equal((await h.call({ action: 'roster' }, { as: amy })).body.suggest, 'famA_sA1');
+  const walkIn = { uid: 'guest-20270113-abcdefabcdef', guestPass: true, guestName: 'Bella Koh', firebase: { sign_in_provider: 'custom' } };
+  const r = await h.call({ action: 'roster' }, { as: walkIn });
+  assert.equal(r.body.suggest, undefined);
+  assert.equal(r.body.suggestTrial, 'Bella Koh');
 });

@@ -255,7 +255,7 @@ function alertMailId(kind, day, slotId, rosterId) {
   return (kind === 'catchup' ? CATCHUP_MAIL_PREFIX : ABSENT_MAIL_PREFIX) + day + '-' + String(slotId).replace(/[^A-Za-z0-9-]/g, '') + '-' + String(rosterId).replace(/[^A-Za-z0-9_-]/g, '');
 }
 
-const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'report', 'attendance', 'trial', 'demo']);
+const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'report', 'attendance', 'trial', 'demo']);
 const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo']);
 
 /* ---------- 🧪 Demo mode (v1.223.0) ----------
@@ -495,7 +495,10 @@ function cleanSettings(d) {
     earlyMin: o.earlyMin === undefined ? EARLY_DEFAULT : cleanEarly(o.earlyMin),
     absentMode: ABSENT_MODES.includes(o.absentMode) ? o.absentMode : 'auto',
     absentAfter: o.absentAfter === undefined ? ABSENT_AFTER_DEFAULT : cleanAbsentAfter(o.absentAfter),
-    catchUp: o.catchUp !== false
+    catchUp: o.catchUp !== false,
+    // 👋 v1.226.0: guest sign-in on Ans Key's start screen (on unless the
+    // teacher switches it off; it only ever opens during a lesson's own time).
+    guestOn: o.guestOn !== false
   };
 }
 // Where `ms` falls in Singapore: the day's code, minutes since midnight and
@@ -855,6 +858,143 @@ function studyProfileDoc(student, schedule, rosterId, t, existing) {
   return doc;
 }
 
+/* ---------- 👋 Guest sign-in for a lesson (v1.226.0) ----------
+   Zhi Kai, 7 Dec 2026: "allow login as guest which can click from a list
+   synced with /office database so students can attend a lesson without the
+   parent's log in especially in physical class" and "the list can also just
+   add a name to the list temporarily, all features work on guest students".
+
+   Ans Key's start screen offers 👋 Guest. The device signs in anonymously
+   only to ask; the SERVER decides everything:
+   - WHICH lesson: the class the teacher has open (when its door is open), or
+     else the timetable slot whose time it is now in Singapore, from
+     `earlyMin` before its start to GUEST_AFTER_MIN after its end. Outside a
+     lesson there is no list at all, so the names are only ever shown to the
+     room the lesson is in, exactly like the live class's own "Who are you?".
+   - WHO is listed: the children /office has enrolled in THAT slot this month
+     (names only, never a parent, a phone or a fee), plus the names added for
+     that lesson today.
+   - A picked child gets a custom token for their own `office-<family>-<child>`
+     account (the same one Study Buddy's link signs into), their roster row
+     refreshed from /office, and a `here` mark in the day's attendance unless
+     the office or the teacher has already marked them.
+   - A typed name that is exactly one enrolled child is that child (a make-up
+     who is not on this lesson's list). Any other name is ADDED for today:
+     a `guest-<day>-<hex>` account with a profile at the lesson's level and
+     subject, listed for this lesson until midnight, so the same child can pick
+     it again after the tab closes. Adds are counted per device and per day.
+   - The teacher can switch it off (settings.guestOn); it is on by default. */
+const GUEST_UID_PREFIX = 'guest-';
+const GUEST_TEMP_PREFIX = 'tmp-';
+const GUEST_AFTER_MIN = 30;
+const GUEST_TEMPS_MAX = 40;                // added names per day, every lesson together
+const GUEST_ADDS_PER_UID = 4;              // added names per signing-in device per day
+const GUEST_LEVELS = Object.freeze(['P3', 'P4', 'P5', 'P6']);
+const GUEST_TEMP_RE = /^tmp-[a-f0-9]{12}$/;
+// The slot whose lesson time it is now (Singapore), or ''. The lessons run
+// back to back, so one lesson's last half hour can meet the next one's early
+// door: the LATER lesson wins (the children arriving are the next class).
+// `taught` (a Set of slot ids with children in them) skips empty slots.
+function guestSlotNow(nowMs, earlyMin, taught) {
+  const c = sgClock(nowMs);
+  const day = DAYS.find(d => d.code === c.code);
+  if (!day) return '';
+  const early = cleanEarly(earlyMin);
+  let found = '';
+  for (const time of day.times) {
+    const id = day.code + '-' + time.n;
+    if (taught && !taught.has(id)) continue;
+    const t = slotTimes(id);
+    if (t && c.minutes >= t.start - early && c.minutes < t.end + GUEST_AFTER_MIN) found = id;
+  }
+  return found;
+}
+function taughtSlots(students, temps) {
+  const set = new Set();
+  for (const s of students || []) for (const id of s.slots || []) set.add(id);
+  for (const k of Object.keys(temps || {})) if (temps[k] && temps[k].slot) set.add(temps[k].slot);
+  return set;
+}
+// The next lesson today with children in it, for "no lesson right now".
+function guestNextToday(nowMs, earlyMin, students, schedule) {
+  const c = sgClock(nowMs);
+  const day = DAYS.find(d => d.code === c.code);
+  if (!day) return null;
+  const early = cleanEarly(earlyMin);
+  const taught = new Set();
+  for (const s of students || []) for (const id of s.slots || []) taught.add(id);
+  for (const time of day.times) {
+    const id = day.code + '-' + time.n;
+    const t = slotTimes(id);
+    if (!t || !taught.has(id) || c.minutes >= t.start - early) continue;
+    return { slot: id, label: slotLabel(id, schedule), opensAt: c.midnight + (t.start - early) * 60000, startsAt: c.midnight + t.start * 60000,
+      message: 'The next lesson today (' + slotLabel(id, schedule) + ') starts at ' + t.startLabel + '.' + (early ? ' Guest sign-in opens at ' + clockLabel(t.start - early) + '.' : '') };
+  }
+  return null;
+}
+// The lesson a guest signs in to: the open class (door open) first, else the clock's.
+function guestLesson(state, nowMs, earlyMin, taught) {
+  if (state && state.open && state.slot && isSlotId(state.slot) && joinGate(state.slot, nowMs, earlyMin, state.letIn).open) return state.slot;
+  return guestSlotNow(nowMs, earlyMin, taught);
+}
+// The level and subject of a lesson, in the profile's own words.
+function slotLevelSubject(slotId, schedule) {
+  const row = ((schedule && schedule.slots) || {})[slotId] || {};
+  const level = GUEST_LEVELS.includes(studyLevel(row.level)) ? studyLevel(row.level) : '';
+  const subjects = subjectWords(row.subject);
+  return { level, subject: level ? studySubject(level, subjects) : (subjects.length === 1 ? subjects[0] : 'both') };
+}
+function guestLevel(v) { const l = studyLevel(v); return GUEST_LEVELS.includes(l) ? l : ''; }
+// A typed name, as a name: two letters at least, nothing but name characters.
+function cleanGuestName(v) {
+  const name = cleanName(v, '').replace(/[^\p{L}\p{M}\s'.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return (name.match(/\p{L}/gu) || []).length >= 2 ? name : '';
+}
+function nameKey(v) { return String(v || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z\s]/g, '').replace(/\s+/g, ' ').trim(); }
+// The ONE enrolled child with exactly this name (any slot), or null — two
+// children with one name are never guessed between.
+function matchRosterName(students, name) {
+  const k = nameKey(name);
+  if (!k) return { student: null, many: false };
+  const hits = (students || []).filter(s => nameKey(s.name) === k);
+  return { student: hits.length === 1 ? hits[0] : null, many: hits.length > 1 };
+}
+// The day's added names, cleaned; a new day starts empty.
+function cleanGuestDoc(raw, day) {
+  const d = raw && typeof raw === 'object' ? raw : {};
+  if (d.day !== day) return { day, list: {}, adds: {} };
+  const list = {};
+  const src = d.list && typeof d.list === 'object' ? d.list : {};
+  for (const id of Object.keys(src).slice(0, GUEST_TEMPS_MAX)) {
+    const e = src[id] || {};
+    if (!GUEST_TEMP_RE.test(id) || !isSlotId(e.slot) || typeof e.uid !== 'string' || e.uid.indexOf(GUEST_UID_PREFIX) !== 0) continue;
+    const name = cleanGuestName(e.name);
+    if (!name) continue;
+    list[id] = { name, slot: e.slot, uid: e.uid.slice(0, 80), level: guestLevel(e.level), subject: ['math', 'science', 'both'].includes(e.subject) ? e.subject : 'both', at: Number(e.at) || 0 };
+  }
+  const adds = {};
+  const a = d.adds && typeof d.adds === 'object' ? d.adds : {};
+  for (const uid of Object.keys(a).slice(0, 500)) { const n = Math.floor(Number(a[uid])); if (n > 0) adds[uid] = Math.min(n, 99); }
+  return { day, list, adds };
+}
+// The names a guest may pick for one lesson: the slot's own children, then today's added names.
+function guestListRows(students, slot, schedule, temps) {
+  const mine = rosterLists(students, slot, schedule).students.map(s => ({ id: s.id, label: s.label, level: s.level }));
+  const added = Object.keys(temps || {}).filter(id => temps[id].slot === slot)
+    .map(id => ({ id, label: temps[id].name, level: temps[id].level, added: true }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }));
+  return { students: mine, temps: added };
+}
+// The profile an added name signs in to: this lesson's level and subject.
+function guestProfileDoc(temp, day, t, existing) {
+  const level = guestLevel(temp.level);
+  const subject = level === 'P3' ? 'science' : (['math', 'science', 'both'].includes(temp.subject) ? temp.subject : 'both');
+  const doc = { name: temp.name, level, subject, guest: true, guestDay: day, guestSlot: temp.slot, levelSource: 'guest', updatedAt: Number(t) || Date.now() };
+  if (!existing) doc.createdAt = Number(t) || Date.now();
+  return doc;
+}
+function guestUid(day, hex) { return GUEST_UID_PREFIX + String(day).replace(/-/g, '') + '-' + hex; }
+
 /* ---------- requests ---------- */
 
 function validateBody(body) {
@@ -1088,7 +1228,11 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     const teacher = teacherResult.value;
     if (!teacher?.uid || !teacher.emailVerified) fail(503, 'teacher_unavailable', 'The class is unavailable right now. Try again shortly.');
     const isTeacher = user.uid === teacher.uid && user.email_verified === true && String(user.email || '').toLowerCase() === TEACHER_EMAIL;
-    return { uid: user.uid, name: cleanName(user.name, ''), email: String(user.email || '').slice(0, 254), teacherId: teacher.uid, isTeacher: isTeacher && !anonymous, anonymous };
+    // 👋 A device signed in through guest sign-in (or a Study Buddy link)
+    // carries who it is in its token: the live class preselects that name.
+    const officeId = user.officePass === true && splitRosterKey(user.officeId) ? String(user.officeId) : '';
+    const guestName = user.guestPass === true ? cleanGuestName(user.guestName) : '';
+    return { uid: user.uid, name: cleanName(user.name, ''), email: String(user.email || '').slice(0, 254), teacherId: teacher.uid, isTeacher: isTeacher && !anonymous, anonymous, officeId, guestName };
   }
 
   async function readConfig(reveal) {
@@ -1338,6 +1482,111 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     };
   }
 
+  /* ---- 👋 guest sign-in (v1.226.0) ---- */
+  const guestsRef = db.collection(STATE_COLLECTION).doc('guests');
+  async function readGuests(day) {
+    try { const snap = await guestsRef.get(); return cleanGuestDoc(snap.exists ? snap.data() : null, day); }
+    catch (error) { report('live_class_guest_read', error); return cleanGuestDoc(null, day); }
+  }
+  // A child who signed in for the lesson is HERE, on their own record — unless
+  // the office or the teacher already marked them (a hand mark always wins).
+  async function guestMarkHere(day, slot, rosterId, t) {
+    try {
+      const ref = attendRef(day);
+      const snap = await ref.get();
+      const doc = snap.exists ? snap.data() || {} : {};
+      const k = attendKey(slot, rosterId);
+      if (doc.marks && doc.marks[k] && (doc.marks[k].s === 'here' || doc.marks[k].s === 'absent')) return false;
+      await ref.set({ kind: ATTEND_KIND, day, v: 1, at: t, marks: { [k]: { s: 'here', by: 'guest', at: t, note: 'Signed in as a guest in class' } } }, { merge: true });
+      return true;
+    } catch (error) { report('live_class_guest_attend', error); return false; }
+  }
+  // An added name is noted on the day's attendance too, so the office sees the walk-in.
+  async function guestNoteWalkIn(day, slot, id, temp, t) {
+    try {
+      await attendRef(day).set({ kind: ATTEND_KIND, day, v: 1, at: t, guests: { [slot]: { [id]: { name: temp.name, level: temp.level, at: t } } } }, { merge: true });
+    } catch (error) { report('live_class_guest_walkin', error); }
+  }
+  async function guestEnterRoster(student, slot, schedule, day, t, kind) {
+    const uid = studyUid(student.id);
+    if (!uid) fail(404, 'not_on_roster', 'That name is not on the class list this month. Ask your teacher.');
+    const profileRef = db.collection(PROFILES_COLLECTION).doc(uid);
+    let existing = null;
+    try { const snap = await profileRef.get(); existing = snap.exists ? snap.data() || {} : null; } catch (error) { report('live_class_guest_profile_read', error); }
+    const doc = studyProfileDoc(student, schedule, student.id, t, existing);
+    await profileRef.set(doc, { merge: true });
+    const marked = await guestMarkHere(day, slot, student.id, t);
+    const token = await auth.createCustomToken(uid, { officePass: true, officeId: student.id, guest: true });
+    return { token, uid, slot, slotLabel: slotLabel(slot, schedule), marked,
+      me: { id: student.id, name: doc.name, level: doc.level, subject: doc.subject, kind } };
+  }
+  async function guestEnterTemp(id, temp, schedule, day, t) {
+    const profileRef = db.collection(PROFILES_COLLECTION).doc(temp.uid);
+    let existing = null;
+    try { const snap = await profileRef.get(); existing = snap.exists ? snap.data() || {} : null; } catch (error) { report('live_class_guest_profile_read', error); }
+    const doc = guestProfileDoc(temp, day, t, existing);
+    await profileRef.set(doc, { merge: true });
+    await guestNoteWalkIn(day, temp.slot, id, temp, t);
+    const token = await auth.createCustomToken(temp.uid, { guestPass: true, guestName: temp.name, guestDay: day });
+    return { token, uid: temp.uid, slot: temp.slot, slotLabel: slotLabel(temp.slot, schedule), marked: false,
+      me: { id, name: doc.name, level: doc.level, subject: doc.subject, kind: 'added' } };
+  }
+  async function guestAction(actor, body, t) {
+    const op = ['list', 'enter', 'add'].includes(body.op) ? body.op : 'list';
+    if (op !== 'list' && actor.isTeacher) fail(400, 'teacher_pass', 'Guest sign-in is for a student\'s device. Sign out first, or use "Practise as".');
+    if (op !== 'list' && typeof auth.createCustomToken !== 'function') fail(503, 'guest_unavailable', 'Guest sign-in is unavailable right now. Sign in with Google, or try again shortly.');
+    const settings = await readSettings();
+    if (!settings.guestOn) fail(403, 'guest_off', 'Guest sign-in is switched off. Sign in with Google, or ask your teacher.');
+    const clock = doorNow();
+    const [state, { students, schedule }] = await Promise.all([readState(), enrolment(t)]);
+    const day = sgDayKey(clock);
+    const guests = await readGuests(day);
+    const slot = guestLesson(state, clock, settings.earlyMin, taughtSlots(students, guests.list));
+    if (!slot) {
+      const next = guestNextToday(clock, settings.earlyMin, students, schedule);
+      if (op === 'list') return { open: false, now: clock, next, students: [], temps: [],
+        message: next ? next.message : 'There is no lesson on right now. Guest sign-in opens when a lesson is about to start.' };
+      fail(403, 'no_lesson', next ? next.message : 'There is no lesson on right now. Guest sign-in opens when a lesson is about to start.');
+    }
+    const lesson = slotLevelSubject(slot, schedule);
+    if (op === 'list') {
+      return { open: true, now: clock, slot, slotLabel: slotLabel(slot, schedule), level: lesson.level, subject: lesson.subject,
+        ...guestListRows(students, slot, schedule, guests.list) };
+    }
+    if (op === 'enter') {
+      const id = String(body.id || '');
+      if (GUEST_TEMP_RE.test(id)) {
+        const temp = guests.list[id];
+        if (!temp || temp.slot !== slot) fail(404, 'guest_gone', 'That name is not on today\'s list any more. Type it again.');
+        return guestEnterTemp(id, temp, schedule, day, t);
+      }
+      if (!splitRosterKey(id)) fail(400, 'pick_required', 'Tap your name on the list, then press the button.');
+      const student = students.find(s => s.id === id);
+      if (!student) fail(404, 'not_on_roster', 'That name is no longer on the class list. Choose again, or ask your teacher.');
+      if (!student.slots.includes(slot)) fail(400, 'wrong_list', 'That name is in another class. Type your full name instead.');
+      return guestEnterRoster(student, slot, schedule, day, t, 'roster');
+    }
+    // op === 'add': a name typed in.
+    const name = cleanGuestName(body.name);
+    if (!name) fail(400, 'name_required', 'Type your full name (first name and surname).');
+    const match = matchRosterName(students, name);
+    if (match.student) return guestEnterRoster(match.student, slot, schedule, day, t, match.student.slots.includes(slot) ? 'roster' : 'makeup');
+    if (match.many) fail(409, 'name_ambiguous', 'More than one child is called ' + name + '. Tap your name on the list, or ask your teacher.');
+    // The same name already added for this lesson today is that child again.
+    const again = Object.keys(guests.list).find(k => guests.list[k].slot === slot && nameKey(guests.list[k].name) === nameKey(name));
+    if (again) return guestEnterTemp(again, guests.list[again], schedule, day, t);
+    if (Object.keys(guests.list).length >= GUEST_TEMPS_MAX) fail(429, 'guest_full', 'Too many names have been added today. Ask your teacher.');
+    if ((guests.adds[actor.uid] || 0) >= GUEST_ADDS_PER_UID) fail(429, 'guest_wait', 'This device has added enough names today. Tap a name on the list, or ask your teacher.');
+    const level = guestLevel(body.level) || lesson.level || 'P5';
+    const subject = level === 'P3' ? 'science' : lesson.subject || 'both';
+    const hex = randomBytes(6).toString('hex');
+    const id = GUEST_TEMP_PREFIX + hex;
+    const temp = { name, slot, uid: guestUid(day, hex), level, subject, at: t };
+    const next = { day, v: 1, at: t, list: { ...guests.list, [id]: temp }, adds: { ...guests.adds, [actor.uid]: (guests.adds[actor.uid] || 0) + 1 } };
+    await guestsRef.set(next);
+    return guestEnterTemp(id, temp, schedule, day, t);
+  }
+
   async function action(actor, body) {
     if (TEACHER_ACTIONS.has(body.action) && !actor.isTeacher) fail(403, 'teacher_only', 'Only the teacher can do that.');
     const t = now();
@@ -1417,6 +1666,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       }
       if (body.absentAfter !== undefined) change.absentAfter = body.absentAfter;
       if (body.catchUp !== undefined) change.catchUp = body.catchUp === true;
+      if (body.guestOn !== undefined) change.guestOn = body.guestOn === true;
       const next = cleanSettings({ ...prev, ...change });
       if (Object.keys(change).length) await settingsRef.set({ ...next, at: t, by: actor.uid });
       const state = await readState();
@@ -1495,7 +1745,11 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       // names: the list is for the people in the lesson.
       if (!gate.open) return { slot: state.slot, slotLabel: label, epoch: state.epoch, gate, students: [], others: [] };
       const lists = rosterLists(students, state.slot, schedule);
-      return { slot: state.slot, slotLabel: label, epoch: state.epoch, gate, ...lists };
+      const out = { slot: state.slot, slotLabel: label, epoch: state.epoch, gate, ...lists };
+      // 👋 A guest-signed-in device: its own name is chosen for it (still Confirm).
+      if (actor.officeId && students.some(s => s.id === actor.officeId)) out.suggest = actor.officeId;
+      else if (actor.guestName) out.suggestTrial = actor.guestName;
+      return out;
     }
 
     // 🔗 The teacher's list of every child's link code and PIN. Missing
@@ -1572,6 +1826,9 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       const schedule = await readSchedule();
       return { ...publicState(state), slotLabel: state.slot ? slotLabel(state.slot, schedule) : '', gate, me, wrongClass: trialWrongClass(booking, state) };
     }
+
+    // 👋 Guest sign-in for the lesson on now (see the section above guestSlotNow).
+    if (body.action === 'guest') return guestAction(actor, body, t);
 
     // 📖 The same link or PIN signs the child into Study Buddy as THEMSELVES:
     // their roster row is brought up to date from /office (name, level, the
@@ -1813,6 +2070,7 @@ module.exports = {
   PASS_LIMITS_PIN: PIN_LIMITS, STUDY_PIN_LIMITS, STUDY_UID_PREFIX, PROFILES_COLLECTION, LIVE_CLASS_ORIGINS,
   TRIAL_BOOKINGS, TRIAL_LINKS, parseTrialLive, trialLiveMac, trialLiveCode, trialLiveRefusal, trialWrongClass,
   liveClassOrigin, studyUid, subjectWords, slotSubjects, studySubject, studyLevel, studyProfileDoc, passCode, parsePass, checkPass, cleanPin, pinFor, cleanPasses, ensurePasses, pinOwner, pinTriesAllowed, pinTriesAfterMiss, passRows,
+  GUEST_UID_PREFIX, GUEST_TEMP_PREFIX, GUEST_AFTER_MIN, GUEST_TEMPS_MAX, GUEST_ADDS_PER_UID, guestSlotNow, taughtSlots, guestNextToday, guestLesson, slotLevelSubject, cleanGuestName, nameKey, matchRosterName, cleanGuestDoc, guestListRows, guestProfileDoc, guestUid,
   DEMO_ROOM_PREFIX, DEMO_OPS, DEMO_STUDENTS_MAX, DEMO_TTL_SECONDS, demoRoomFor, demoSeat, demoIdentity, isDemoIdentity,
   cleanName, cleanIdentity, cleanSlot, rosterLists, enrolledStudents, slotChoices, slotLabel, familyState, rosterKey, splitRosterKey, sgMonth, roomFor, nextEpoch, grantsFor, sealSecret, openSecret, roomService
 };

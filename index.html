@@ -4084,6 +4084,8 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="record-nudge.css">
 <!-- 🔳 Read QR: drag over a QR code, open it in a window here (qr-reader.js). -->
 <link rel="stylesheet" href="qr-reader.css">
+<!-- 👋 Guest sign-in for a lesson: a child picks their name from /office's class list (guest-signin.js). -->
+<link rel="stylesheet" href="guest-signin.css?v=1.226.0">
 <link rel="stylesheet" href="hero-skill-tree.css">
 <link rel="stylesheet" href="battle-adventure.css">
 <link rel="stylesheet" href="quest-panel.css">
@@ -4690,6 +4692,10 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
         <li><b>✏️ Practise it</b> — the answers hide, you write yours, and they get marked.</li>
         <li><b>▶ Watch the lesson video</b> to hear your teacher explain each question.</li>
       </ol>
+    </div>
+    <div class="emptyGuest" id="emptyGuest" hidden>
+      <button class="btn btnPrimary" id="emptyGuestBtn" type="button" style="font-size:0.95rem; padding: 12px 26px;">👋 In class? Sign in as a guest</button>
+      <p>Tap your name on this lesson's class list. No parent login needed.</p>
     </div>
     <div id="dropHint">…or drag &amp; drop a PDF anywhere on this page. A picture dropped or pasted with <b>Ctrl+V</b> lands on the page you are looking at.</div>
   </div>
@@ -6074,7 +6080,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.225.0';
+var APP_VERSION = 'v1.226.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -32353,6 +32359,8 @@ function applyRoleUI() {
   // `studentView` class) and the first-visit tour all follow the role.
   studentBarSync();
   studentGuideMaybeAuto();
+  // 👋 The start screen's guest door is for anyone not signed in.
+  if (typeof guestSignInSync === 'function') guestSignInSync();
 }
 
 async function signIn() {
@@ -32437,6 +32445,15 @@ function renderAuthArea() {
     btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg> Sign in with Google';
     btn.addEventListener('click', signIn);
     area.appendChild(btn);
+    // 👋 v1.226.0: a child in class signs in from the lesson's list instead.
+    if (typeof guestSignInAvailable === 'function' && guestSignInAvailable()) {
+      var gBtn = document.createElement('button');
+      gBtn.className = 'btn authGuestBtn';
+      gBtn.textContent = '👋 Guest';
+      gBtn.title = 'In class? Tap your name on this lesson\'s list — no parent login needed';
+      gBtn.addEventListener('click', guestSignInOpen);
+      area.appendChild(gBtn);
+    }
     return;
   }
   var info = document.createElement('div');
@@ -32454,6 +32471,11 @@ function renderAuthArea() {
     role.textContent = '● Admin — cloud saving on';
   } else if (studentProfile) {
     role.textContent = levelLabel(studentProfile.level) + ' · ' + subjectLabel(studentProfile.subject);
+    // 👋 A guest sign-in says so, so the next child knows to sign out.
+    if (typeof guestSignInHere === 'function' && guestSignInHere()) {
+      role.textContent = 'Guest · ' + role.textContent;
+      role.classList.add('isGuest');
+    }
     info.classList.add('clickable');
     info.title = 'Tap to edit your profile';
     info.addEventListener('click', function () { openProfileModal(false); });
@@ -32503,8 +32525,12 @@ function renderAuthArea() {
   area.appendChild(sylBtn);
   var out = document.createElement('button');
   out.className = 'btn';
-  out.textContent = 'Sign out';
-  out.addEventListener('click', function () { auth.signOut(); });
+  var guestOut = typeof guestSignInHere === 'function' && guestSignInHere();
+  out.textContent = guestOut ? 'Sign out (next student)' : 'Sign out';
+  out.addEventListener('click', function () {
+    if (guestOut && typeof guestSignOut === 'function') guestSignOut();
+    else auth.signOut();
+  });
   area.appendChild(out);
 }
 
@@ -32513,6 +32539,8 @@ auth.onAuthStateChanged(function (user) {
   currentUser = user;
   studentProfile = null;
   actingStudent = null; // a real sign-in/out always ends the handover
+  // 👋 Whether this account came in through guest sign-in (read off its token).
+  if (typeof guestSignInRoleChanged === 'function') guestSignInRoleChanged(user);
   renderAuthArea();
   applyRoleUI();
   renderVideoCard(); // admin controls appear/disappear with the auth state
@@ -37592,6 +37620,82 @@ function recNudgeRecord() {
   }).catch(function () {});
 }
 /* ================= End writing without recording glue ================= */
+
+/* ================= 👋 Guest sign-in — glue (the feature itself is guest-signin.js) =================
+   v1.226.0. A child in a physical class has no parent's Google account to
+   hand: 👋 Guest (the top bar and the start screen) lists THIS lesson's
+   children from /office and signs the device in as the one tapped. The
+   server (`ansKeyLiveClass`, action `guest`) decides the lesson, the names,
+   the attendance mark and the account; this glue only:
+   - asks it through `liveClassCall` (which signs in anonymously to ask),
+   - deletes that throwaway anonymous account, then signs in with the token
+     it was given for THIS TAB ONLY (session persistence), so a shared iPad
+     never opens on the last child's account,
+   - reads the token's claims to say "Guest" in the top bar, with
+     "Sign out (next student)", which puts the ordinary remembered sign-in back.
+   A guest account is an ordinary student account in every other way: its
+   profile (level, subject) was written by the server, so the worksheets,
+   practice, marking, videos and the live class all work as for anyone. */
+var guestSignIn = null;
+var guestHereInfo = null;   // { kind: 'roster' | 'added' } for a guest-signed-in account
+function guestSignInAvailable() {
+  if (sharedLink || SHARE_OPEN_ID || shareOpenInProgress) return false;
+  return !currentUser || !!currentUser.isAnonymous;
+}
+function guestSignInHere() { return !!guestHereInfo && !!currentUser && !currentUser.isAnonymous; }
+function guestSignInSync() {
+  var box = $('emptyGuest');
+  if (box) box.hidden = !guestSignInAvailable();
+}
+function guestSignInRoleChanged(user) {
+  guestHereInfo = null;
+  if (guestSignIn && user && !user.isAnonymous && guestSignIn.isOpen()) guestSignIn.close();
+  if (!user || user.isAnonymous || isAdmin(user) || typeof user.getIdTokenResult !== 'function') return;
+  user.getIdTokenResult().then(function (r) {
+    if (currentUser !== user) return;
+    var c = (r && r.claims) || {};
+    if (c.guestPass === true) guestHereInfo = { kind: 'added' };
+    else if (c.guest === true && c.officePass === true) guestHereInfo = { kind: 'roster' };
+    else return;
+    renderAuthArea();
+  }, function () {});
+}
+// The token the server gave: the throwaway anonymous account goes first.
+async function guestSignInToken(res) {
+  if (!res || typeof res.token !== 'string' || !res.token) throw new Error('No sign-in came back. Try again.');
+  var anon = auth.currentUser && auth.currentUser.isAnonymous ? auth.currentUser : null;
+  if (anon) { try { await anon.delete(); } catch (e) { try { await auth.signOut(); } catch (e2) {} } }
+  try { await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION); } catch (e) { /* storage blocked: the default stands */ }
+  await auth.signInWithCustomToken(res.token);
+}
+function guestSignOut() {
+  auth.signOut().then(function () {
+    // The next sign-in on this device (Google) is remembered again.
+    try { return auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
+  }).catch(function () {}).then(function () {
+    toast('Signed out. The next student can sign in.', 4000);
+  });
+}
+function guestSignInOpen() {
+  if (!guestSignIn) { toast('Guest sign-in is still loading. Try again in a moment.'); return; }
+  if (!guestSignInAvailable()) { toast('Sign out first, then the next student can sign in as a guest.'); return; }
+  guestSignIn.open();
+}
+function guestSignInInit() {
+  if (!window.GuestSignIn) return;
+  guestSignIn = GuestSignIn.create({
+    call: function (op, body) { return liveClassCall('guest', Object.assign({}, body || {}, { op: op })); },
+    signIn: guestSignInToken,
+    google: signIn,
+    toast: function (text, ms) { toast(text, ms); }
+  });
+  var b = $('emptyGuestBtn');
+  if (b) b.addEventListener('click', guestSignInOpen);
+  guestSignInSync();
+  // No renderAuthArea here: the top bar is drawn once the sign-in state is
+  // known, and asks guestSignInAvailable itself then.
+}
+/* ================= End guest sign-in glue ================= */
 
 /* ================= 🔳 Read QR — glue (the feature itself is qr-reader.js) =================
    🔳 Read QR (Shift+Q) puts a drag layer over the screen; a box dragged round
@@ -46558,6 +46662,8 @@ loadAiNotePrefs();
 <script>recNudgeInit();</script>
 <script src="qr-reader.js"></script>
 <script>qrReadInit();</script>
+<script src="guest-signin.js?v=1.226.0"></script>
+<script>guestSignInInit();</script>
 <!-- 📲 The Polymath install kit: registers sw.js (top window only) and drives the header's Install app button. -->
 <script defer src="pwa-install.js?v=2.0.0" data-app-name="Polymath Answer Keys" data-app-key="anskey" data-app-icon="assets/app-icons/icon-192.png" data-accent="#E65100" data-sw="sw.js" data-floating="auto"></script>
 <script type="module">
