@@ -255,8 +255,8 @@ function alertMailId(kind, day, slotId, rosterId) {
   return (kind === 'catchup' ? CATCHUP_MAIL_PREFIX : ABSENT_MAIL_PREFIX) + day + '-' + String(slotId).replace(/[^A-Za-z0-9-]/g, '') + '-' + String(rosterId).replace(/[^A-Za-z0-9_-]/g, '');
 }
 
-const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'report', 'attendance', 'trial', 'demo']);
-const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo']);
+const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'report', 'attendance', 'trial', 'demo', 'allow']);
+const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'allow', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo']);
 
 /* ---------- 🧪 Demo mode (v1.223.0) ----------
    A practice room only the teacher can see or enter. The teacher opens it,
@@ -643,14 +643,100 @@ function nextEpoch(prev, now) {
 // The permissions each role gets. A student may publish a camera and a
 // microphone and send data (their answers) but never share a screen, never
 // administer the room and never change their own name or metadata.
-function grantsFor(role, room) {
+function grantsFor(role, room, sources) {
   if (role === 'teacher') {
     return { room, roomJoin: true, roomAdmin: true, canPublish: true, canSubscribe: true, canPublishData: true, canUpdateOwnMetadata: true };
   }
+  // 🎛 v1.228.0: what this student may switch on is the teacher's to decide
+  // (sourcesFor). An EMPTY canPublishSources means "every source" to LiveKit,
+  // so a student allowed nothing gets canPublish: false instead.
+  const list = Array.isArray(sources) ? PERM_SOURCES.filter(s => sources.includes(s)) : PERM_SOURCES.slice();
+  if (!list.length) {
+    return { room, roomJoin: true, canPublish: false, canSubscribe: true, canPublishData: true, canUpdateOwnMetadata: false };
+  }
   return {
     room, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true,
-    canPublishSources: ['camera', 'microphone'], canUpdateOwnMetadata: false
+    canPublishSources: list, canUpdateOwnMetadata: false
   };
+}
+
+/* ---------- 🎛 Who may unmute and who may turn a camera on (v1.228.0) ----------
+   Zoom's "allow participants to unmute themselves", per class AND per
+   student, enforced by LiveKit itself rather than by a button the child's
+   page could ignore:
+     • classPerms = {mic: true, cam: true} — LOCKED for the whole class
+       (nobody may switch it on unless allowed one by one);
+     • perms[identity] = {mic: 'allow'|'block', cam: 'allow'|'block'} — one
+       student's own exception, which beats the class rule.
+   A change is written to the class's state (so a rejoin's token carries it)
+   AND pushed to everyone in the room now with UpdateParticipant, after
+   muting the track that is no longer allowed. A student's device is never
+   asked: the permission is the server's. */
+const PERM_KINDS = ['mic', 'cam'];
+const PERM_SOURCES = ['camera', 'microphone'];
+const PERM_SOURCE_OF = { mic: 'microphone', cam: 'camera' };
+const PERM_TRACK_SOURCE = { microphone: 'MICROPHONE', camera: 'CAMERA' };
+function cleanPermEntry(v) {
+  const out = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const k of PERM_KINDS) if (v[k] === 'allow' || v[k] === 'block') out[k] = v[k];
+  return out;
+}
+function cleanPerms(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  let n = 0;
+  for (const id of Object.keys(raw)) {
+    const identity = cleanIdentity(id);
+    if (!identity || identity.startsWith('t:')) continue;
+    const e = cleanPermEntry(raw[id]);
+    if (!Object.keys(e).length) continue;
+    out[identity] = e;
+    if (++n >= LIVE_CLASS_LIMITS.removedMax) break;
+  }
+  return out;
+}
+function cleanClassPerms(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  return { mic: r.mic === true, cam: r.cam === true };
+}
+// May this student switch it on? Their own exception first, then the class.
+function permAllowed(state, identity, kind) {
+  const own = ((state && state.perms) || {})[identity] || {};
+  if (own[kind] === 'allow') return true;
+  if (own[kind] === 'block') return false;
+  return !cleanClassPerms(state && state.classPerms)[kind];
+}
+function sourcesFor(state, identity) {
+  return PERM_KINDS.filter(k => permAllowed(state, identity, k)).map(k => PERM_SOURCE_OF[k]).sort();
+}
+function permOut(state) {
+  return { perms: cleanPerms(state && state.perms), classPerms: cleanClassPerms(state && state.classPerms) };
+}
+// The change one press makes. `allow` true / false, or null to go back to
+// the class rule. `all` sets the class rule and drops every exception for it.
+function applyPermChange(state, change) {
+  const kind = PERM_KINDS.includes(change && change.kind) ? change.kind : '';
+  if (!kind) return null;
+  const perms = cleanPerms(state.perms);
+  const classPerms = cleanClassPerms(state.classPerms);
+  if (change.all === true) {
+    if (typeof change.allow !== 'boolean') return null;
+    classPerms[kind] = !change.allow;
+    for (const id of Object.keys(perms)) {
+      delete perms[id][kind];
+      if (!Object.keys(perms[id]).length) delete perms[id];
+    }
+    return { perms, classPerms, kind, all: true };
+  }
+  const identity = cleanIdentity(change.identity);
+  if (!identity || identity.startsWith('t:')) return null;
+  const entry = { ...(perms[identity] || {}) };
+  if (change.allow === null) delete entry[kind];
+  else if (typeof change.allow === 'boolean') entry[kind] = change.allow ? 'allow' : 'block';
+  else return null;
+  if (Object.keys(entry).length) perms[identity] = entry; else delete perms[identity];
+  return { perms, classPerms, kind, identity };
 }
 
 /* ---------- the secret at rest ---------- */
@@ -1333,7 +1419,10 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       teacherUid: typeof d.teacherUid === 'string' ? d.teacherUid : '',
       slot: typeof d.slot === 'string' ? d.slot : '',
       letIn: d.letIn === true,
-      removed: d.removed && typeof d.removed === 'object' ? d.removed : {}
+      removed: d.removed && typeof d.removed === 'object' ? d.removed : {},
+      // 🎛 v1.228.0: who may unmute / turn a camera on (permOut).
+      perms: cleanPerms(d.perms),
+      classPerms: cleanClassPerms(d.classPerms)
     };
   }
   function publicState(state) {
@@ -1747,7 +1836,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
         await writeMirror(state);
       }
       const settings = await readSettings();
-      return { ...publicState(state), gate: joinGate(state.slot, doorNow(), settings.earlyMin, state.letIn), settings, url: cfg.url, token: teacherToken(cfg, actor, state, t), identity: 't:' + actor.uid };
+      return { ...publicState(state), gate: joinGate(state.slot, doorNow(), settings.earlyMin, state.letIn), settings, url: cfg.url, token: teacherToken(cfg, actor, state, t), identity: 't:' + actor.uid, ...permOut(state) };
     }
 
     if (body.action === 'settings') {
@@ -1981,7 +2070,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       const state = await readState();
       if (!state.open || !state.room) fail(409, 'class_closed', actor.isTeacher ? 'Start the class first.' : 'The live class has not started yet. It will open here when your teacher starts it.');
       const cfg = await requireConfig();
-      if (actor.isTeacher) return { ...publicState(state), url: cfg.url, token: teacherToken(cfg, actor, state, t), identity: 't:' + actor.uid };
+      if (actor.isTeacher) return { ...publicState(state), url: cfg.url, token: teacherToken(cfg, actor, state, t), identity: 't:' + actor.uid, ...permOut(state) };
       const settings = await readSettings();
       const gate = joinGate(state.slot, doorNow(), settings.earlyMin, state.letIn);
       if (!gate.open) fail(403, 'not_yet', gate.message);
@@ -2004,7 +2093,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       if (who.trialCode) attributes.trial = who.trialCode;
       const token = signAccessToken({
         apiKey: cfg.apiKey, apiSecret: cfg.apiSecret, identity: who.identity, name: who.name, now: t,
-        ttlSeconds: LIVE_CLASS_LIMITS.studentTtlSeconds, video: grantsFor('student', state.room),
+        ttlSeconds: LIVE_CLASS_LIMITS.studentTtlSeconds, video: grantsFor('student', state.room, sourcesFor(state, who.identity)),
         attributes, metadata: { role: 'student', kind: who.kind, rosterId: who.rosterId || '' }
       });
       const out = { ...publicState(state), url: cfg.url, token, identity: who.identity, name: who.name, kind: who.kind, rosterId: who.rosterId || '' };
@@ -2014,6 +2103,48 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
         out.code = passCode(who.rosterId, entry.gen, master());
       }
       return out;
+    }
+
+    if (body.action === 'allow') {
+      // 🎛 Allow or stop unmuting / a camera: one student, or the whole class.
+      const ref = body.demo === true ? demoRef : stateRef;
+      const state = await readState(ref);
+      if (!state.open || !state.room) fail(409, 'class_closed', 'The class is not running.');
+      const allow = body.allow === true ? true : body.allow === false ? false : body.allow === null && body.all !== true ? null : undefined;
+      const change = allow === undefined ? null : applyPermChange(state, { kind: body.kind, all: body.all === true, identity: body.identity, allow });
+      if (!change) fail(400, 'invalid_request', 'Choose a student (or the whole class), microphone or camera, and allow or stop.');
+      const next = { ...state, perms: change.perms, classPerms: change.classPerms };
+      await ref.set(next);
+      const cfg = await requireConfig();
+      const source = PERM_SOURCE_OF[change.kind];
+      let applied = 0, muted = 0;
+      let listed = { participants: [] };
+      try { listed = await roomService(fetchImpl, cfg, 'ListParticipants', { room: state.room }, t); }
+      catch (error) { report('live_class_perm_list', error); }
+      for (const p of Array.isArray(listed.participants) ? listed.participants : []) {
+        const identity = String(p.identity || '');
+        if (!identity || identity.startsWith('t:')) continue;          // never the teacher
+        if (!change.all && identity !== change.identity) continue;
+        const sources = sourcesFor(next, identity);
+        if (!sources.includes(source)) {
+          // Not allowed any more: whatever they have on goes off first.
+          for (const track of Array.isArray(p.tracks) ? p.tracks : []) {
+            const src = String(track.source == null ? '' : track.source).toUpperCase();
+            const isMic = src === 'MICROPHONE' || src === '2' || (src === '' && String(track.type).toUpperCase() === 'AUDIO');
+            const isCam = src === 'CAMERA' || src === '1';
+            if ((source === 'microphone' && isMic) || (source === 'camera' && isCam)) {
+              if (track.muted) continue;
+              try { await roomService(fetchImpl, cfg, 'MutePublishedTrack', { room: state.room, identity, track_sid: track.sid, muted: true }, t); muted += 1; }
+              catch (error) { if (error.upstream !== 404) report('live_class_perm_mute', error); }
+            }
+          }
+        }
+        const permission = { can_subscribe: true, can_publish: sources.length > 0, can_publish_data: true, can_update_metadata: false,
+          can_publish_sources: sources.map(x => PERM_TRACK_SOURCE[x]) };
+        try { await roomService(fetchImpl, cfg, 'UpdateParticipant', { room: state.room, identity, permission }, t); applied += 1; }
+        catch (error) { if (error.upstream !== 404) report('live_class_perm_update', error); }
+      }
+      return { ...permOut(next), applied, muted };
     }
 
     if (body.action === 'mute' || body.action === 'remove' || body.action === 'readmit') {
@@ -2081,7 +2212,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
   }
   function demoOut(state, cfg, actor, t) {
     return { demo: true, open: true, epoch: state.epoch, room: state.room, slot: '', slotLabel: '🧪 Demo', startedAt: state.startedAt,
-      closedAt: 0, letIn: true, gate: { open: true, reason: 'demo' }, url: cfg.url, token: teacherToken(cfg, actor, state, t, true), identity: 't:' + actor.uid };
+      closedAt: 0, letIn: true, gate: { open: true, reason: 'demo' }, url: cfg.url, token: teacherToken(cfg, actor, state, t, true), identity: 't:' + actor.uid, ...permOut(state) };
   }
   async function demoAction(actor, body, t) {
     const op = DEMO_OPS.includes(body.op) ? body.op : '';
@@ -2127,7 +2258,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     const name = cleanName(body.name, 'Demo student ' + n);
     const token = signAccessToken({
       apiKey: cfg.apiKey, apiSecret: cfg.apiSecret, identity, name, now: t,
-      ttlSeconds: DEMO_TTL_SECONDS, video: grantsFor('student', state.room),
+      ttlSeconds: DEMO_TTL_SECONDS, video: grantsFor('student', state.room, sourcesFor(state, identity)),
       attributes: { role: 'student', kind: 'demo', uid: actor.uid, demo: '1', home: '🧪 Demo' },
       metadata: { role: 'student', kind: 'demo', rosterId: '' }
     });
@@ -2176,5 +2307,5 @@ module.exports = {
   GUEST_UID_PREFIX, GUEST_TEMP_PREFIX, GUEST_AFTER_MIN, GUEST_TEMPS_MAX, GUEST_ADDS_PER_UID, guestSlotNow, taughtSlots, guestNextToday, guestLesson, slotLevelSubject, cleanGuestName, nameKey, matchRosterName, cleanGuestDoc, guestListRows, guestProfileDoc, guestUid,
   GUEST_CODE_DEFAULT, GUEST_CODE_LIMITS, cleanGuestCode, guestCodeMac, guestCodeMacOf, guestTicket, guestCodeCheck, guestCodePublic,
   DEMO_ROOM_PREFIX, DEMO_OPS, DEMO_STUDENTS_MAX, DEMO_TTL_SECONDS, demoRoomFor, demoSeat, demoIdentity, isDemoIdentity,
-  cleanName, cleanIdentity, cleanSlot, rosterLists, enrolledStudents, slotChoices, slotLabel, familyState, rosterKey, splitRosterKey, sgMonth, roomFor, nextEpoch, grantsFor, sealSecret, openSecret, roomService
+  cleanName, cleanIdentity, cleanSlot, rosterLists, enrolledStudents, slotChoices, slotLabel, familyState, rosterKey, splitRosterKey, sgMonth, roomFor, nextEpoch, grantsFor, PERM_KINDS, PERM_SOURCES, cleanPerms, cleanClassPerms, permAllowed, sourcesFor, permOut, applyPermChange, sealSecret, openSecret, roomService
 };
