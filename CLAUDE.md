@@ -18,6 +18,26 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🎯 ✨ AI send by type, with an instruction (v1.232.0)
+
+- **Pure** (`live-class.js`): `AI_SEND_TYPES` (`auto` / `mcq` / `open` / `cloze` / `tf`), `aiSendTypeClean`,
+  `aiSendNoteClean` (≤ `AI_SEND_NOTE_MAX` 400), `aiSendAsk(img, type, note)` (what `env.readQuestion` gets),
+  `tfIndex`, **`designedQuestion(raw, type)`** (the one door from a reply: `auto` = `questionFromAi` unchanged; the
+  chosen type WINS — an MCQ with no options or a reply with no statement/answer is null, refused in words, never sent
+  as something else), `aiSendWaits(type, review)` (a `cloze` ALWAYS waits in the composer for the teacher's taps;
+  `gapPick` from `pickKeywords(model, keywords)`). Prefs `aiSendType` / `aiSendNote`.
+- **True or false is `kind:'mcq'` with options `['True','False']`**, never a new kind: the server, the student card,
+  the lock, automatic marks and the record already know MCQ. `q.design` (cleanQuestion, only with `ai`) tells the
+  board "Designed by …"; `questionForStudent` never sends it.
+- **The cropped picture goes with every type** (`img: img, … photo: true` in `aiSendStart`).
+- Window: `.vcAiTypes` / `.vcAiType[data-ai-type]` (NOT `.vcSeg`/`.vcSegBtn`: the browser check's composer selectors
+  would meet them), `.vcAiNoteInput` (a textarea inside `.vcAsk`: select the composer's own with
+  `textarea:not(.vcAiNoteInput)`).
+- Glue `liveClassReadQuestion(ask)`: `auto` → `LIVE_READ_SYS` as before; otherwise `LIVE_DESIGN_COMMON` +
+  `LIVE_DESIGN_TYPE[type]` (+ the option-table rule for mcq), `aiGrounding('answer')`, the page's key, and the
+  instruction as DATA (`liveClassDesignNote`).
+- Run `node --test tools/live-class-tests.mjs` and `node tools/live-class-check.mjs` (section 3b2).
+
 ## 📄 Every lesson leaves an answer key (v1.231.0)
 
 - **Pure** (`live-class-filing.js`): `lessonKeyPlan(courses, clock, now, keyDays|null, {days,max})` = every lesson of a

@@ -577,6 +577,19 @@ body.vcShareArea #viewerArea { isolation: isolate; transform-style: flat; }
 .vcAiSendBtn:disabled { opacity: .85; cursor: progress; }
 .vcAiSendShot { max-height: 120px; align-self: flex-start; }
 .vcAiOpts { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+/* 🎯 v1.232.0: what the screenshot becomes, and the teacher's instruction */
+.vcAiTypes { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 12px; background: var(--bg-viewer, #f3f2f0); }
+.vcAiType { flex: 1 1 auto; white-space: nowrap; min-height: 34px; border: 0; border-radius: 9px; background: transparent; cursor: pointer;
+  font-weight: 600; font-size: 12.5px; color: var(--ink-soft, #55554f); padding: 6px 10px; }
+.vcAiType.on { background: var(--bg, #fff); color: var(--ink, #1a1a1a); box-shadow: var(--shadow-btn, 0 2px 8px rgba(0,0,0,.08)); }
+.vcAiType:focus-visible { outline: 2px solid rgba(124, 77, 255, .55); outline-offset: 1px; }
+.vcAiType:disabled { opacity: .6; cursor: progress; }
+.vcAiTypeHint { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-soft, #55554f); }
+.vcAiNote { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-soft, #55554f); }
+.vcAiNoteInput { width: 100%; box-sizing: border-box; min-height: 52px; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(0,0,0,.14);
+  font: inherit; font-weight: 400; font-size: 14px; color: var(--ink, #1a1a1a); background: var(--bg, #fff); resize: vertical; line-height: 1.4; }
+.vcAiNoteInput:focus { outline: 2px solid rgba(124, 77, 255, .45); outline-offset: 1px; }
+.vcAiNoteClear { align-self: flex-start; }
 .vcTally { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 10px; }
 .vcTallyChip { min-height: 34px; padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: 14px; }
 .vcTallyChip.ok { color: #1b5e20; background: #e8f5e9; border-color: #a5d6a7; }

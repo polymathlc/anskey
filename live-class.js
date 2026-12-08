@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.229.0';
+  var VERSION = '1.232.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -162,6 +162,8 @@
     }
     out.open = q.open !== false;
     if (q.ai === true) out.ai = true;
+    // 🎯 v1.232.0: a question Chung GPT DESIGNED from a screenshot (not read as printed). Teacher's side only.
+    if (q.ai === true && ['mcq', 'open', 'cloze', 'tf'].indexOf(q.design) !== -1) out.design = q.design;
     if (q.hidden === true) out.hidden = true;   // 🔒 from the hidden answers: the board covers its answer too
     // 🔮 A prediction (v1.222.0): the class guesses and says how sure they
     // are BEFORE it is taught; `again` is the second round of one, asked
@@ -988,6 +990,98 @@
     }
     return out;
   }
+  /* ---------- 🎯 AI send, by type: the teacher chooses what the question becomes (v1.232.0) ----------
+     Zhi Kai, 8 Dec 2026: "allow me to choose mcq, open-ended, fill in the
+     blanks, true or false or auto. auto means send the ss as question by
+     default while the rest ai intervene to design the question, it must crop
+     the image and send as well. fill in the blank previews the answer and i
+     click keywords to test." — and: "also add optional instructions which can
+     direct the question design."
+     'auto'  = the screenshot IS the question: Chung GPT only reads it as
+               printed (questionFromAi, exactly as before this release).
+     'mcq' / 'open' / 'cloze' / 'tf' = Chung GPT DESIGNS a new question of
+               that type from what the screenshot shows. The cropped picture
+               still goes out with it, every time.
+     'cloze' never goes straight out: the teacher sees the answer and taps the
+               keywords that become the blanks, then presses 📤 Push.
+     True or false is a two-option multiple choice ("True", "False"), so the
+     lock, the automatic marks, the tally and the children's records treat it
+     exactly as they treat any multiple choice — no new kind for the server,
+     the student's card or the record to learn. */
+  var AI_SEND_TYPES = ['auto', 'mcq', 'open', 'cloze', 'tf'];
+  var AI_SEND_LABEL = { auto: '⚡ Auto', mcq: '🔘 MCQ', open: '✍️ Open-ended', cloze: '🔤 Fill in the blanks', tf: '✅ True or false' };
+  var AI_SEND_WORDS = { auto: 'as printed', mcq: 'multiple choice', open: 'open-ended', cloze: 'fill in the blanks', tf: 'true or false' };
+  var AI_SEND_TIP = {
+    auto: 'Send the screenshot as the question — Chung GPT only reads it as printed (its options and answer) so it can be marked',
+    mcq: 'Chung GPT designs a new multiple-choice question from the screenshot; the screenshot goes out with it',
+    open: 'Chung GPT designs an open-ended question from the screenshot, with a model answer kept on your device for marking',
+    cloze: 'Chung GPT writes the answer; you tap the keywords that become blanks, then push. The screenshot goes out with it',
+    tf: 'Chung GPT writes one statement about the screenshot for the class to judge true or false'
+  };
+  var TF_OPTIONS = ['True', 'False'];
+  var AI_SEND_NOTE_MAX = 400;
+  function aiSendTypeClean(t) { return AI_SEND_TYPES.indexOf(t) !== -1 ? t : 'auto'; }
+  // The optional instruction: plain words, one paragraph, capped.
+  function aiSendNoteClean(s) { return clean(str(s).replace(/\s+/g, ' '), AI_SEND_NOTE_MAX); }
+  // What goes to the glue's env.readQuestion: plain data, capped.
+  function aiSendAsk(img, type, note) {
+    type = aiSendTypeClean(type);
+    var out = { img: img, type: type };
+    var n = aiSendNoteClean(note);
+    if (n) out.note = n;
+    return out;
+  }
+  // "True" / "false" / "T" / 0 / 1 / "(2)" → 0 (True) or 1 (False); else -1.
+  function tfIndex(a) {
+    if (a === true) return 0;
+    if (a === false) return 1;
+    if (typeof a === 'number' && isFinite(a)) return a === 0 || a === 1 ? a : -1;
+    var t = oneLine(a, 20).toLowerCase().replace(/[().\s]/g, '');
+    if (/^(true|t|yes|correct|right|a|1st)$/.test(t)) return 0;
+    if (/^(false|f|no|wrong|incorrect|b|2nd)$/.test(t)) return 1;
+    if (t === '1') return 0;
+    if (t === '2') return 1;
+    return -1;
+  }
+  // THE ONE DOOR from a DESIGNED question to the composer's shape. The type
+  // the teacher chose WINS: a reply that cannot be made into that type is
+  // null (refused in words), never quietly sent as something else.
+  function designedQuestion(raw, type) {
+    type = aiSendTypeClean(type);
+    if (type === 'auto') return questionFromAi(raw);
+    if (typeof raw === 'string') { try { raw = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch (e) { return null; } }
+    if (!raw || typeof raw !== 'object') return null;
+    if (raw.question && typeof raw.question === 'object') raw = raw.question;
+    var text = clean(raw.text != null ? raw.text : raw.question != null ? raw.question : raw.statement != null ? raw.statement : raw.stem, LIMITS.text);
+    var note = oneLine(raw.note != null ? raw.note : raw.why, 160);
+    var base = { text: text, options: ['', '', '', ''], answer: -1, accepted: '', model: '', photo: true, note: note, design: type, ai: true };
+    if (type === 'tf') {
+      if (!text) return null;
+      var ti = tfIndex(raw.answer != null ? raw.answer : raw.correct != null ? raw.correct : raw.truth);
+      // The card says what is being asked, once: "True or false? <statement>".
+      var said = /^\s*true\s*(or|\/)\s*false\b/i.test(text) ? text : clean('True or false? ' + text, LIMITS.text);
+      return Object.assign(base, { kind: 'mcq', text: said, options: TF_OPTIONS.slice(), answer: ti, tf: true });
+    }
+    if (type === 'mcq') {
+      var got = questionFromAi(Object.assign({}, raw, { kind: 'mcq' }));
+      if (!got || got.kind !== 'mcq' || got.options.length < 2 || !got.text) return null;
+      return Object.assign(got, { design: 'mcq', ai: true, note: note });
+    }
+    if (type === 'open') {
+      if (!text) return null;
+      var model = clean(raw.model != null ? raw.model : raw.answer, LIMITS.answer);
+      return Object.assign(base, { kind: 'open', model: model });
+    }
+    // 🔤 Fill in the blanks: the ANSWER the teacher will cut the blanks out of.
+    var full = clean(raw.model != null ? raw.model : raw.answer != null ? raw.answer : raw.sentence, LIMITS.answer);
+    if (!full) return null;
+    var kws = (Array.isArray(raw.keywords) ? raw.keywords : raw.keywords != null ? str(raw.keywords).split(/[|,\n]/) : [])
+      .map(function (k) { return oneLine(k, LIMITS.gapChars); }).filter(Boolean).slice(0, LIMITS.gaps);
+    return Object.assign(base, { kind: 'cloze', text: text || 'Fill in the blanks.', model: full, gapPick: pickKeywords(full, kws), keywords: kws });
+  }
+  // Whether a designed question goes out at once or waits in the composer.
+  // A fill-in-the-blanks always waits: the teacher chooses the blanks.
+  function aiSendWaits(type, review) { return aiSendTypeClean(type) === 'cloze' || review === true; }
   /* ---------- 🔒 Hidden answers: the whole worksheet worked out in the background (v1.215.0) ----------
      The glue asks the AI for every question on the worksheet before the
      teacher needs it, and keeps the result on the TEACHER's own account
@@ -1923,6 +2017,8 @@
     return { classmates: p.classmates === true, lowData: p.lowData === true, mirror: p.mirror !== false, autoLow: p.autoLow !== false,
       cameraOff: p.cameraOff === true, record: p.record !== false, hideSelf: p.hideSelf === true, lastKind: KINDS.indexOf(p.lastKind) !== -1 ? p.lastKind : 'mcq',
       aiMark: p.aiMark !== false, aiReview: p.aiReview === true,
+      // 🎯 v1.232.0: what ✨ AI send makes of a screenshot, and the teacher's standing instruction for it.
+      aiSendType: aiSendTypeClean(p.aiSendType), aiSendNote: aiSendNoteClean(p.aiSendNote),
       // 🔒 ✨ v1.228.0: the answer lock, and marks that count by themselves.
       lockSecs: p.lockSecs == null ? LOCK_DEFAULT : cleanLockSecs(p.lockSecs), autoCount: p.autoCount !== false, answerOnly: p.answerOnly === true, keyAuto: p.keyAuto !== false,
       zoomGain: isFinite(Number(p.zoomGain)) ? Math.max(0, Math.min(2, Number(p.zoomGain))) : 1, zoomDuck: p.zoomDuck !== false,
@@ -2677,6 +2773,7 @@
     entryFinal: entryFinal, entryFinalIn: entryFinalIn, autoCountPlan: autoCountPlan, aiStillComing: aiStillComing, markByWords: markByWords,
     CHAT: CHAT, CHAT_ALL: CHAT_ALL, cleanChatLine: cleanChatLine, cleanChat: cleanChat, chatAdd: chatAdd, chatFor: chatFor, chatUnread: chatUnread,
     permAllowedHere: permAllowedHere, choosersOf: choosersOf, questionFromAi: questionFromAi,
+    AI_SEND_TYPES: AI_SEND_TYPES, AI_SEND_LABEL: AI_SEND_LABEL, aiSendTypeClean: aiSendTypeClean, aiSendNoteClean: aiSendNoteClean, aiSendAsk: aiSendAsk, tfIndex: tfIndex, designedQuestion: designedQuestion, aiSendWaits: aiSendWaits,
     participation: participation, participationLine: participationLine, reportText: reportText, reportHtml: reportHtml,
     personFocus: personFocus, presentMs: presentMs, performance: performance, levelWord: levelWord, sgClock: sgClock, sgDay: sgDay, secondsWords: secondsWords,
     officeUidOf: officeUidOf, bookDocIds: bookDocIds, booksMerge: booksMerge,
@@ -7974,7 +8071,11 @@
       if (!isTeacher() || S.mode !== 'live' || S.aiSend || !aiSendReady()) return;
       var epoch = S.session && S.session.epoch;
       var to = S.compose ? S.compose.to : 'all', pick = S.compose ? Object.assign({}, S.compose.pick) : {};
+      // 🎯 v1.232.0: the type and the instruction are taken at the PRESS, so a
+      // change made while Chung GPT is still reading applies to the next send.
+      var type = aiSendTypeClean(S.prefs.aiSendType), note = aiSendNoteClean(S.prefs.aiSendNote);
       S.aiSend = 'crop';
+      S.aiSendType = type;
       paintSide(true);
       var still = function () { return isTeacher() && S.mode === 'live' && S.session && S.session.epoch === epoch; };
       Promise.resolve().then(function () { return env.cropQuestion(); }).then(function (img) {
@@ -7983,22 +8084,35 @@
         S.aiSend = 'read';
         S.aiSendImg = img;
         paintSide(true);
-        return Promise.resolve(env.readQuestion({ img: img })).then(function (raw) {
+        return Promise.resolve(env.readQuestion(aiSendAsk(img, type, note))).then(function (raw) {
           if (!still()) return null;
-          var got = questionFromAi(raw);
-          if (!got) throw new Error(aiName() + ' could not find a question in that box. Drag round the whole question, or type it.');
-          var c = Object.assign(blankCompose(got.kind), got, { img: img, to: to, pick: pick, ai: true });
+          var got = designedQuestion(raw, type);
+          if (!got) {
+            throw new Error(type === 'auto'
+              ? aiName() + ' could not find a question in that box. Drag round the whole question, or type it.'
+              : aiName() + ' could not design a ' + AI_SEND_WORDS[type] + ' question from that box. Drag round more of the question, change the instruction, or try another type.');
+          }
+          // The cropped screenshot ALWAYS goes out with the question, whatever its type.
+          var c = Object.assign(blankCompose(got.kind), got, { img: img, to: to, pick: pick, ai: true, photo: true });
           if (got.kind === 'mcq') while (c.options.length < 2) c.options.push('');
-          if (S.prefs.aiReview) {
+          if (got.kind === 'cloze') c.gapPick = Object.assign({}, got.gapPick || {});
+          var label = type === 'auto' ? KIND_LABEL[c.kind] : AI_SEND_LABEL[type].replace(/^\S+\s/, '');
+          if (aiSendWaits(type, S.prefs.aiReview)) {
             S.compose = c;
             S.tab = 'ask';
-            say('✨ Read as ' + KIND_LABEL[c.kind] + '. Check it, then press 📤 Push.');
+            if (c.kind === 'cloze') {
+              var lit = Object.keys(c.gapPick).length;
+              say('🔤 ' + aiName() + ' wrote the answer. Tap the keywords to blank out' + (lit ? ' (it lit ' + lit + ' word' + (lit === 1 ? '' : 's') + ' to start you off)' : '') + ', then press 📤 Push.');
+            } else {
+              say('✨ ' + (type === 'auto' ? 'Read as ' : 'Designed as ') + label + '. Check it, then press 📤 Push.');
+            }
             return null;
           }
           sendQuestion(c, false);
-          var key = c.kind === 'mcq' ? (c.answer >= 0 ? ' The key says ' + letter(c.answer) + '.' : ' No answer was found — mark by hand, or tap ✓ on the right option.')
+          var key = c.tf ? (c.answer >= 0 ? ' The key says ' + TF_OPTIONS[c.answer] + '.' : ' No answer was found — mark by hand.')
+            : c.kind === 'mcq' ? (c.answer >= 0 ? ' The key says ' + letter(c.answer) + '.' : ' No answer was found — mark by hand, or tap ✓ on the right option.')
             : c.kind === 'blank' ? (c.accepted ? ' Accepted: ' + c.accepted.split('\n').join(', ') + '.' : '') : '';
-          say('✨ Sent as ' + KIND_LABEL[c.kind] + '.' + key + (got.note ? ' (' + got.note + ')' : ''));
+          say('✨ Sent as ' + label + '.' + key + (got.note ? ' (' + got.note + ')' : ''));
           return null;
         });
       }).catch(function (e) {
@@ -8006,18 +8120,58 @@
       }).then(function () {
         S.aiSend = '';
         S.aiSendImg = '';
+        S.aiSendType = '';
         paintSide(true);
       });
     }
     function paintAiSend(card) {
       if (!aiSendReady()) return;
       var row = el('div', 'vcAiSend');
+      var type = aiSendTypeClean(S.prefs.aiSendType);
+      var busyType = S.aiSendType || type;
       var label = S.aiSend === 'crop' ? '⬚ Drag a box round the question on the worksheet…'
-        : S.aiSend === 'read' ? '✨ ' + aiName() + ' is reading the question…'
-        : '✨ AI send';
-      var go = btn('vcPrimary vcAiSendBtn', label, 'Drag a box round a question on the worksheet: ' + aiName() + ' reads it, works out whether it is multiple choice, fill in the blank or open-ended, and pushes it to the class', aiSendStart);
+        : S.aiSend === 'read' ? (busyType === 'auto' ? '✨ ' + aiName() + ' is reading the question…' : '✨ ' + aiName() + ' is designing a ' + AI_SEND_WORDS[busyType] + ' question…')
+        : type === 'auto' ? '✨ AI send' : '✨ AI send · ' + AI_SEND_WORDS[type];
+      var go = btn('vcPrimary vcAiSendBtn', label, type === 'auto'
+        ? 'Drag a box round a question on the worksheet: ' + aiName() + ' reads it, works out whether it is multiple choice, fill in the blank or open-ended, and pushes it to the class with the screenshot'
+        : 'Drag a box round part of the worksheet: ' + aiName() + ' designs a ' + AI_SEND_WORDS[type] + ' question from it and it goes out with the screenshot', aiSendStart);
       go.disabled = !!S.aiSend || S.mode !== 'live';
       row.appendChild(go);
+      // 🎯 v1.232.0: what the screenshot becomes.
+      var types = el('div', 'vcAiTypes');
+      types.setAttribute('role', 'radiogroup');
+      types.setAttribute('aria-label', 'What the screenshot becomes');
+      AI_SEND_TYPES.forEach(function (t) {
+        var b = btn('vcAiType' + (t === type ? ' on' : ''), AI_SEND_LABEL[t], AI_SEND_TIP[t].replace('Chung GPT', aiName()), function () {
+          if (S.aiSend) return;
+          S.prefs.aiSendType = t; savePrefs(); paintSide(true);
+        });
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', t === type ? 'true' : 'false');
+        b.setAttribute('data-ai-type', t);
+        b.disabled = !!S.aiSend;
+        types.appendChild(b);
+      });
+      row.appendChild(types);
+      row.appendChild(el('p', 'vcAiTypeHint', type === 'auto'
+        ? 'The screenshot is the question, as printed.'
+        : type === 'cloze' ? aiName() + ' writes the answer from the screenshot. You tap the keywords that become blanks, then push. The screenshot goes too.'
+        : aiName() + ' designs a ' + AI_SEND_WORDS[type] + ' question from the screenshot. The screenshot goes out with it.'));
+      // 📝 v1.232.0: an optional instruction that directs the design.
+      var noteBox = el('label', 'vcAiNote');
+      noteBox.appendChild(el('span', null, 'Instructions for ' + aiName() + ' (optional)'));
+      var ta = el('textarea', 'vcAiNoteInput');
+      ta.rows = 2;
+      ta.maxLength = AI_SEND_NOTE_MAX;
+      ta.placeholder = type === 'auto' ? 'e.g. accept answers without units' : 'e.g. focus on the variable kept the same · make it harder · use the words from the diagram';
+      ta.value = S.prefs.aiSendNote || '';
+      ta.disabled = !!S.aiSend;
+      ta.addEventListener('input', function () { S.prefs.aiSendNote = aiSendNoteClean(ta.value); savePrefs(); });
+      noteBox.appendChild(ta);
+      if (S.prefs.aiSendNote) {
+        noteBox.appendChild(btn('vcChip vcAiNoteClear', '✕ Clear', 'Clear the instruction', function () { S.prefs.aiSendNote = ''; savePrefs(); paintSide(true); }));
+      }
+      row.appendChild(noteBox);
       if (S.aiSend === 'read' && S.aiSendImg) {
         var th = el('img', 'vcThumb vcAiSendShot'); th.src = S.aiSendImg; th.alt = 'The question being read';
         row.appendChild(th);
@@ -8417,7 +8571,7 @@
         id: randomId('q'), kind: c.kind, text: c.text, options: c.options, answer: c.answer,
         accepted: c.accepted, model: c.model, photo: c.photo, img: img, to: to, at: now(), n: S.session.questions.length + 1, open: true,
         ai: c.ai === true, parts: cz ? cz.parts : null, keys: cz ? cz.keys : null, hidden: !!c.keyFrom,
-        predict: c.predict === true && c.kind !== 'cloze', again: c.again || '', from: c.from || '',
+        predict: c.predict === true && c.kind !== 'cloze', again: c.again || '', from: c.from || '', design: c.design || '',
         // 🔒 v1.228.0: how long a sent answer may still be changed.
         lock: cleanLockSecs(S.prefs.lockSecs)
       });
@@ -8761,7 +8915,7 @@
         (st.right ? ' · ✓ ' + st.right : '') + (st.partial ? ' · ◐ ' + st.partial : '') + (st.wrong ? ' · ✗ ' + st.wrong : '') +
         (st.unmarked ? ' · ' + st.unmarked + ' to mark' : '') + (st.toConfirm ? ' · ' + st.toConfirm + ' to confirm' : '');
       head.appendChild(stats);
-      if (q.ai && !q.from) head.appendChild(el('p', 'vcHint', '✨ Read off the worksheet by Chung GPT.'));
+      if (q.ai && !q.from) head.appendChild(el('p', 'vcHint', q.design ? '✨ Designed by ' + aiName() + ' from the worksheet' + (q.design === 'tf' ? ' (true or false)' : '') + '.' : '✨ Read off the worksheet by Chung GPT.'));
       else if (q.ai) head.appendChild(el('p', 'vcHint', '✨ Written by ' + aiName() + ' — check the answer before you show it.'));
       // 🔮 How sure the class was.
       if (q.predict || q.again) {
