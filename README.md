@@ -5,6 +5,25 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 💬 v1.232.0 — Live class: a Message button on every student, and students only ever message you
+
+- **Every student's tile has its own 💬 Message button** — blue, labelled, top right, always showing (it used to be one
+  small grey icon among the 🎤 🔓 📷 controls). When a student writes to you it turns orange and says **💬 2 new**.
+  On a small tile it keeps its colour and drops the word.
+- **It opens a message box right beside that tile**: the last few messages, a box to type in (ready to type), and
+  one-tap quick lines (*Great work!*, *Please unmute and answer*, *Have another look at your answer*, *Camera on
+  please*, *Are you there?*…). Enter sends; Escape closes; *Open the whole conversation* goes to 💬 Messages.
+  Their reply appears in the same box while it is open.
+- **The same box from an answer and a raised hand**: a 💬 on every answer in 📝 Answers, and 💬 Message on each hand.
+- **The bar has its own 💬 Message button** (💬 *n new* in orange, opening the student who has waited longest), so
+  🎛 Students is now only the mute / unmute / camera controls.
+- **Students can only message you — never each other.** A student's message goes to the teacher's identity and no
+  one else, and every device now drops any packet that is not from the right side *before reading it*: a student's
+  device takes nothing from a classmate (no message, no picture, no question). Identities are made by the server
+  and stamped on every packet by LiveKit, and a student cannot change their own name or details, so a child cannot
+  pose as the teacher. This also closed a gap where a picture was accepted from anyone. The student's box says
+  *Only your teacher sees what you write here*, and the student's bar button now reads **💬 Teacher**.
+
 ## 📄 v1.231.0 — Every lesson leaves a newer answer key PDF on Polymath Online
 
 - **Not only live classes.** Once any lesson is over (live class, a lesson recorded in Ans Key, or one taught in the

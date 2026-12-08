@@ -1275,11 +1275,57 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 .vcTileBtn.lock { background: rgba(224, 72, 62, .75); }
 .vcTileBtn.hot { background: var(--accent-deep, #e8a54b); color: #1a1a1a; }
 .vcTileBtn:disabled { opacity: .5; cursor: progress; }
-.vcTileUnread {
-  position: absolute; left: 8px; bottom: 32px; z-index: 4; padding: 2px 8px; border-radius: 999px;
-  background: var(--accent-deep, #e8a54b); color: #1a1a1a; font-size: 12px; font-weight: 800;
+
+/* 💬 v1.232.0: the message button is its OWN button on every student's tile —
+   blue, labelled, top right, always showing (never only on hover), and orange
+   with a count when the child has written. The mark badge moves to the top
+   middle so the two never sit on each other. */
+.vcTileMsg {
+  position: absolute; right: 7px; top: 7px; z-index: 5;
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 32px; padding: 0 12px 0 10px; border-radius: 999px; border: 2px solid rgba(255, 255, 255, .9);
+  background: #2f6fd6; color: #fff; font-size: 13px; font-weight: 800; line-height: 1; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+  transition: transform .12s, background .12s;
 }
-.vcTileUnread[hidden] { display: none; }
+.vcTileMsg:hover, .vcTileMsg:focus-visible { background: #1f57b5; transform: translateY(-1px); outline: none; box-shadow: 0 0 0 3px rgba(47, 111, 214, .45), 0 2px 8px rgba(0, 0, 0, .35); }
+.vcTileMsg.hot { background: var(--accent-deep, #e8a54b); color: #1a1a1a; animation: vcMsgPulse 1.6s ease-in-out infinite; }
+.vcTileMsg.open { background: #fff; color: #1f57b5; border-color: #2f6fd6; }
+.vcTileMsgIcon { font-size: 15px; }
+@keyframes vcMsgPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(232, 165, 75, .75), 0 2px 8px rgba(0, 0, 0, .35); } 50% { box-shadow: 0 0 0 7px rgba(232, 165, 75, 0), 0 2px 8px rgba(0, 0, 0, .35); } }
+@media (prefers-reduced-motion: reduce) { .vcTileMsg.hot { animation: none; } }
+.vcWin[data-role="teacher"] .vcTileBadge { right: auto; left: 50%; transform: translateX(-50%); }
+/* A small tile keeps the button and its colour, and drops the word. */
+.vcStrip .vcTile { container-type: inline-size; }
+@container (max-width: 190px) {
+  .vcTileMsg { padding: 0 8px; min-height: 28px; gap: 3px; }
+  .vcTileMsg:not(.hot) .vcTileMsgLabel { display: none; }
+  .vcTileMsg.hot .vcTileMsgLabel { font-size: 11.5px; }
+}
+
+/* 💬 The quick box: one child, right beside their tile. */
+.vcQmsg {
+  position: absolute; z-index: 30; width: min(340px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 8px; padding: 14px 16px 12px; border-radius: 14px;
+  background: var(--bg, #fff); color: var(--ink, #1a1a1a); border: 2px solid #2f6fd6;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .28);
+}
+.vcQmsg[hidden] { display: none; }
+.vcQmsgHead { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.vcQmsgPrivate { margin: 0; font-size: 12px; color: var(--ink-soft, #55554f); line-height: 1.4; }
+.vcQmsgLines { max-height: 170px; }
+.vcQmsgChips { margin-top: 2px; }
+.vcQmsgChips .vcChip { min-height: 28px; padding: 4px 10px; font-size: 12.5px; }
+.vcQmsgFoot { display: flex; justify-content: flex-end; }
+.vcQmsg .vcQmsgMore { border: 0; background: none; color: #1f57b5; font-size: 12.5px; font-weight: 700; padding: 4px 2px; cursor: pointer; }
+.vcQmsg .vcQmsgMore:hover, .vcQmsg .vcQmsgMore:focus-visible { text-decoration: underline; outline: none; }
+.vcQmsgInput:disabled { opacity: .6; }
+/* 💬 on an answer and on a raised hand. */
+.vcAnsMsg { color: #1f57b5; font-weight: 700; }
+.vcAnsMsg.hot { background: var(--accent-deep, #e8a54b); color: #1a1a1a; }
+/* The bar's own 💬 Message button. */
+.vcCtl.vcMsgCtl { font-weight: 700; color: #1f57b5; }
+.vcCtl.vcMsgCtl.vcHands { background: var(--accent-deep, #e8a54b); border-color: var(--accent-deep, #e8a54b); color: #1a1a1a; }
 .vcTile.vcMicLocked .vcTileName::after { content: ' 🔒'; }
 /* A small tile keeps its buttons usable: fewer pixels, same targets. */
 .vcGrid .vcTile { container-type: inline-size; }
@@ -1332,3 +1378,5 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 @media (min-width: 760px) {
   .vcPvOpen > .vcGrid { padding-left: calc(min(var(--pv-w, 340px), 100% - 24px) + 24px); }
 }
+/* "👀 Left the lesson" steps down below the 💬 button on the teacher's tiles. */
+.vcWin[data-role="teacher"] .vcTile.vcOutNow::before { top: 44px; }

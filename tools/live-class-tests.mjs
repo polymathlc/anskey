@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.229.0');
+  assert.equal(P.VERSION, '1.232.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.229\.0/);
+  assert.match(html, /live-class\.js\?v=1\.232\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -322,8 +322,8 @@ test('everything is written with textContent: no innerHTML, no insertAdjacentHTM
 });
 
 test('a student device obeys only the teacher identity', () => {
-  assert.match(src, /if \(fromRole !== 'teacher'\) return;/);
-  assert.match(src, /if \(fromRole !== 'student'\) return;/);
+  // 💬 v1.232.0: one gate for both sides, before anything is read (hearsFrom).
+  assert.match(src, /if \(!hearsFrom\(S\.role, from\)\) return;/);
 });
 
 test('every key pressed in the window stays in the window', () => {
@@ -361,9 +361,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.229.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.232.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.229\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.232\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -2133,4 +2133,105 @@ test('🎛 💬 🔒 the window: controls on every tile, a Messages tab, the loc
   // The confirm step is gone from the default board, kept for those who turn auto off.
   assert.match(src, /var autoOn = autoCountOn\(\) && !q\.predict;/);
   assert.match(src, /✓ Confirm all \(/);
+});
+
+/* ================= 💬 v1.232.0: the message button, and only ever the teacher ================= */
+test('💬 a child messages the teacher and NOBODY else; the teacher one child or everyone here', () => {
+  assert.deepEqual(plain(P.msgDestinations('student', 'r:bob', 't:teacher1', ['r:bob', 'r:amy'])), ['t:teacher1'], 'a child’s message goes to the teacher only, whoever it names');
+  assert.deepEqual(plain(P.msgDestinations('student', P.CHAT_ALL, 't:teacher1', ['r:bob', 'r:amy'])), ['t:teacher1'], 'a child cannot write to the class');
+  assert.deepEqual(plain(P.msgDestinations('student', null, 'r:bob', null)), [], 'a classmate is never the teacher');
+  assert.deepEqual(plain(P.msgDestinations('student', null, 'g:demo-2', null)), [], 'nor is a demo seat');
+  assert.deepEqual(plain(P.msgDestinations('student', null, '', null)), [], 'no teacher here: nobody');
+  assert.deepEqual(plain(P.msgDestinations('teacher', 'r:amy', null, [])), ['r:amy']);
+  assert.deepEqual(plain(P.msgDestinations('teacher', 't:other', null, [])), [], 'the teacher’s messages go to children');
+  assert.deepEqual(plain(P.msgDestinations('teacher', 'evil', null, [])), []);
+  assert.deepEqual(plain(P.msgDestinations('teacher', P.CHAT_ALL, null, ['r:amy', 'g:x1', 't:me', 'r:amy', 'junk'])), ['r:amy', 'g:x1']);
+  assert.deepEqual(plain(P.msgDestinations('', 'r:amy', 't:a', ['r:amy'])), [], 'no role, no message');
+});
+
+test('💬 hearsFrom: a child hears only the teacher, the teacher only children', () => {
+  assert.equal(P.hearsFrom('student', 't:abc'), true);
+  assert.equal(P.hearsFrom('student', 'r:fam_1'), false, 'a classmate is never heard');
+  assert.equal(P.hearsFrom('student', 'g:demo-3'), false);
+  assert.equal(P.hearsFrom('teacher', 'r:fam_1'), true);
+  assert.equal(P.hearsFrom('teacher', 'g:abc'), true);
+  assert.equal(P.hearsFrom('teacher', 't:another'), false);
+  assert.equal(P.hearsFrom('student', 't:'), false, 'not an identity');
+  assert.equal(P.hearsFrom('student', undefined), false);
+  assert.equal(P.hearsFrom('', 't:abc'), false);
+});
+
+test('💬 the one door is at the top of onData: no picture, message or question from a classmate', () => {
+  const at = src.indexOf('function onData(msg, p) {');
+  assert.ok(at > 0);
+  const body = src.slice(at, src.indexOf('function imageArrived(', at));
+  const gate = body.indexOf('if (!hearsFrom(S.role, from)) return;');
+  assert.ok(gate > 0, 'the gate is there');
+  assert.ok(gate < body.indexOf("msg.t === 'img'"), 'pictures pass the gate too (they used to be taken from anyone)');
+  assert.ok(gate < body.indexOf("msg.t === 'msg'"));
+  assert.doesNotMatch(body, /fromRole/, 'one gate, not two that can drift');
+  // A child's send goes through msgDestinations('student', …) and nothing else.
+  const mine = src.slice(src.indexOf('function sendMyChat('), src.indexOf('function myUnread('));
+  assert.match(mine, /msgDestinations\('student', null, teacherIdentity\(\), null\)/);
+  assert.doesNotMatch(mine, /broadcast\(|presentStudents\(/, 'never the class');
+  const theirs = src.slice(src.indexOf('function sendChat('), src.indexOf('function onChat('));
+  assert.match(theirs, /msgDestinations\('teacher', who, null, presentStudents\(\)\)/);
+  assert.match(theirs, /send\(msg, to\)/);
+  // The teacher never forwards a child's words to anyone.
+  const onChat = src.slice(src.indexOf('function onChat('), src.indexOf('function pushQuestion('));
+  assert.doesNotMatch(onChat, /\bsend\(|broadcast\(/);
+  // Still one chat only.
+  assert.doesNotMatch(src, /t: 'chatlog'|chatRoute\(|cleanChats\(/);
+});
+
+test('💬 the quick box sits beside its button, inside the window', () => {
+  const view = { width: 1000, height: 700 };
+  let p = P.quickMsgPlace({ left: 600, top: 40, width: 100, height: 32 }, view, 320, 300);
+  assert.equal(p.side, 'below');
+  assert.equal(p.top, 78);
+  assert.equal(p.left, 380, 'its right edge lines up with the button’s');
+  p = P.quickMsgPlace({ left: 600, top: 600, width: 100, height: 32 }, view, 320, 300);
+  assert.equal(p.side, 'above');
+  assert.equal(p.top, 294);
+  p = P.quickMsgPlace({ left: 0, top: 10, width: 40, height: 32 }, view, 320, 300);
+  assert.equal(p.left, 8, 'never off the left edge');
+  p = P.quickMsgPlace({ left: 900, top: 300, width: 90, height: 32 }, { width: 1000, height: 500 }, 320, 300);
+  assert.ok(p.top >= 8 && p.top + 300 <= 492, 'too tall for either side: kept inside');
+  p = P.quickMsgPlace(null, view, 320, 300);
+  assert.equal(p.side, 'middle');
+  assert.deepEqual([p.left, p.top], [340, 200]);
+  p = P.quickMsgPlace(null, { width: 200, height: 100 }, 320, 300);
+  assert.deepEqual([p.left, p.top], [8, 8], 'a window smaller than the box: top left');
+});
+
+test('💬 the tile button: labelled, and says what is waiting', () => {
+  assert.deepEqual(plain(P.msgPillWords('Amy Tan', 0)), { label: 'Message', title: 'Message Amy Tan — only they see it', hot: false });
+  const w = P.msgPillWords('Amy Tan', 2);
+  assert.equal(w.label, '2 new');
+  assert.equal(w.hot, true);
+  assert.match(w.title, /2 new messages from Amy Tan/);
+  assert.equal(P.msgPillWords('', 1).title, '1 new message from this student — press to read and reply');
+  assert.ok(P.QUICK_MSGS.length >= 5 && P.QUICK_MSGS.every(x => typeof x === 'string' && x.length < 60));
+});
+
+test('💬 the window: its own button on every tile, the bar, answers and hands; text only', () => {
+  assert.match(src, /t\.msg = btn\('vcTileMsg'/, 'every student tile has its own message button');
+  assert.match(src, /function paintTileMsg\(/);
+  assert.match(src, /paintTileCtl\(id, t\);\n\s*paintTileMsg\(id, t\);/);
+  const strip = src.slice(src.indexOf('function paintTileCtl('), src.indexOf('function paintTileMsg('));
+  assert.doesNotMatch(strip, /'💬'/, '💬 is no longer one grey icon among the controls');
+  assert.match(src, /ctl\('vcMsgCtl'/, 'the bar has its own 💬 Message button');
+  assert.match(src, /btn\('vcAnsMsg'/, 'a 💬 on each answer');
+  assert.match(src, /QUICK_MSGS\.forEach/);
+  const from = src.indexOf('THE QUICK BOX (v1.232.0)');
+  const to = src.indexOf('function placeQuickMsg(');
+  assert.ok(from > 0 && to > from);
+  assert.doesNotMatch(src.slice(from, to), /innerHTML/);
+  assert.match(src, /if \(S\.quick\) \{ closeQuickMsg\(\); return; \}/, 'Escape closes it first');
+  assert.match(src, /function disconnect\(\) \{\n\s*talkStop\(true, false\);\n\s*closeQuickMsg\(\);/);
+  assert.match(css, /\.vcTileMsg \{[^}]*background: #2f6fd6/);
+  assert.doesNotMatch(css.match(/\.vcTileMsg \{[^}]*\}/)[0], /opacity: *0/, 'never hidden until hover');
+  assert.match(css, /\.vcQmsg \{/);
+  assert.match(css, /\.vcStrip \.vcTile \{ container-type: inline-size; \}/);
+  assert.doesNotMatch(css, /\.vcTileUnread/);
 });
