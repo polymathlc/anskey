@@ -6082,7 +6082,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.233.0';
+var APP_VERSION = 'v1.234.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -32662,6 +32662,11 @@ async function loadStudentProfile(user) {
     console.error('Could not load student profile', e);
     studentProfile = null;
   }
+  // 🎟 v1.234.0: a guest's profile is the server's — never an empty one.
+  if (typeof guestUidLike === 'function' && guestUidLike(user.uid) && !profileComplete(studentProfile)) {
+    studentProfile = guestProfileMerge(studentProfile, guestProfileFallback(user.uid));
+    studentProfileLoadedFor = user.uid;
+  }
   // 🎓 The row just read may be older than the approval on /student (or the
   // write that fixed it failed last time): put the approved level back on it.
   if (currentUser === user) applyLevelSync({ quiet: true });
@@ -32760,6 +32765,13 @@ function refreshProfileChips() {
 }
 
 function openProfileModal(firstTime) {
+  // 🎟 v1.234.0: a guest is never asked to register (or to edit what the
+  // server keeps for them). Asked here, the ONE door, so every caller obeys.
+  if (currentUser && !isAdmin(currentUser) && typeof guestUidLike === 'function' && guestUidLike(currentUser.uid)) {
+    if (!profileComplete(studentProfile)) studentProfile = guestProfileMerge(studentProfile, guestProfileFallback(currentUser.uid));
+    if (!firstTime) toast('You are signed in as a guest for this lesson. Your teacher keeps your level and subject.', 4000);
+    return;
+  }
   var p = studentProfile || {};
   $('profileNameInput').value = p.name || (currentUser && currentUser.displayName) || '';
   profilePick = { level: p.level || '', subject: p.subject || '', days: (p.days || []).slice(),
@@ -38196,7 +38208,57 @@ async function guestSignInToken(res) {
   var anon = auth.currentUser && auth.currentUser.isAnonymous ? auth.currentUser : null;
   if (anon) { try { await anon.delete(); } catch (e) { try { await auth.signOut(); } catch (e2) {} } }
   try { await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION); } catch (e) { /* storage blocked: the default stands */ }
+  // 🎟 v1.234.0: the profile the server just wrote, kept for THIS tab, BEFORE
+  // the sign-in fires onAuthStateChanged — so the profile load has it to hand
+  // even when its own read of studentProfiles is slow, refused or empty.
+  guestProfileKeep(res);
   await auth.signInWithCustomToken(res.token);
+}
+/* 🎟 v1.234.0 — a guest is never asked to register.
+   Zhi Kai, 8 Dec 2026: "After guest sign in they are still asked to register
+   which prevents the usage." A guest account's profile is the SERVER's
+   (written from /office, or from the lesson for a typed name), so the
+   "set up your profile" window has nothing to ask a guest and a guest has no
+   right to answer it. guestUidLike is synchronous (the uid alone — the
+   token's claims arrive later), so the window is never opened, even for a
+   frame; guestProfileFallback fills in what the server sent if the read of
+   studentProfiles came back empty, refused or without a level. */
+var GUEST_PROFILE_KEY = 'polymath.guestProfile.v1';
+var guestProfileMemory = null;
+function guestUidLike(uid) {
+  return /^office-[A-Za-z0-9-]{1,121}$/.test(String(uid || '')) || /^guest-\d{8}-[a-f0-9]{12}$/.test(String(uid || ''));
+}
+function guestProfileKeep(res) {
+  var me = res && res.me;
+  if (!res || !guestUidLike(res.uid) || !me) return;
+  var v = { uid: String(res.uid), name: String(me.name || '').slice(0, 80), level: String(me.level || '').slice(0, 12),
+            subject: String(me.subject || '').slice(0, 12), slot: res.slot == null ? '' : String(res.slot).slice(0, 40) };
+  guestProfileMemory = v;
+  try { sessionStorage.setItem(GUEST_PROFILE_KEY, JSON.stringify(v)); } catch (e) { /* memory copy stands */ }
+}
+function guestProfileFallback(uid) {
+  var v = guestProfileMemory;
+  if (!v || v.uid !== uid) {
+    try { v = JSON.parse(sessionStorage.getItem(GUEST_PROFILE_KEY) || 'null'); } catch (e) { v = null; }
+  }
+  return v && v.uid === uid ? v : null;
+}
+/* The profile a guest works with: the row read from Firestore, with the
+   server's name / level / subject filled in wherever it is missing. Pure on
+   its inputs; never written back (the server owns the row). */
+function guestProfileMerge(row, fb) {
+  var out = {};
+  if (row) Object.keys(row).forEach(function (k) { out[k] = row[k]; });
+  if (fb) {
+    if (!out.name && fb.name) out.name = fb.name;
+    if (!out.level && fb.level) out.level = fb.level;
+    if ((!out.subject || !profileComplete(out)) && fb.subject) out.subject = fb.subject;
+  }
+  // Still nothing usable: the centre's widest choice, never a question.
+  if (!out.level) out.level = 'P5';
+  if (!profileComplete(out)) out.subject = levelSubjects(out.level).length === 1 ? levelSubjects(out.level)[0] : 'both';
+  out.guest = true;
+  return out;
 }
 function guestSignOut() {
   auth.signOut().then(function () {

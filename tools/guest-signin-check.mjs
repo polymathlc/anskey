@@ -186,6 +186,39 @@ console.log('Phone');
   await ctx.close();
 }
 
+console.log('🎟 A signed-in guest is never asked to register (v1.234.0)');
+{
+  const { ctx, page, errors } = await openPage({ width: 1280, height: 860 }, { list: LIST });
+  const r = await page.evaluate(() => {
+    // The real glue keeps what the server sent, then the account arrives with
+    // an empty (or refused) studentProfiles read.
+    guestProfileKeep({ uid: 'office-famA-sA1', slot: 'WED-2', me: { name: 'Amy Tan', level: 'P5', subject: 'science' } });
+    currentUser = { uid: 'office-famA-sA1', isAnonymous: false, email: '' };
+    studentProfile = null;
+    openProfileModal(true);
+    const first = document.getElementById('profileModal').classList.contains('open');
+    const done = profileComplete(studentProfile);
+    // A walk-in whose row has no level at all, and no server copy: still no question.
+    currentUser = { uid: 'guest-20261208-0123456789ab', isAnonymous: false, email: '' };
+    studentProfile = { name: 'Chen Wei' };
+    openProfileModal(true);
+    const second = document.getElementById('profileModal').classList.contains('open');
+    // An ordinary Google student is still asked.
+    currentUser = { uid: 'googleKid123', isAnonymous: false, email: 'kid@example.com' };
+    studentProfile = null;
+    openProfileModal(true);
+    const third = document.getElementById('profileModal').classList.contains('open');
+    document.getElementById('profileModal').classList.remove('open');
+    return { first, done, name: (studentProfile && studentProfile.name) || '', second, third };
+  });
+  ok('the profile window does not open for a guest from the list', r.first === false);
+  ok('the guest has a complete profile from the server', r.done === true);
+  ok('a walk-in with no level is not asked either', r.second === false);
+  ok('an ordinary Google student is still asked to set up', r.third === true);
+  ok('no page errors', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

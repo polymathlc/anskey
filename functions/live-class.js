@@ -1813,13 +1813,21 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       await attendRef(day).set({ kind: ATTEND_KIND, day, v: 1, at: t, guests: { [slot]: { [id]: { name: temp.name, level: temp.level, at: t } } } }, { merge: true });
     } catch (error) { report('live_class_guest_walkin', error); }
   }
-  async function guestEnterRoster(student, slot, schedule, day, t, kind) {
+  async function guestEnterRoster(student, slot, schedule, day, t, kind, lesson) {
     const uid = studyUid(student.id);
     if (!uid) fail(404, 'not_on_roster', 'That name is not on the class list this month. Ask your teacher.');
     const profileRef = db.collection(PROFILES_COLLECTION).doc(uid);
     let existing = null;
     try { const snap = await profileRef.get(); existing = snap.exists ? snap.data() || {} : null; } catch (error) { report('live_class_guest_profile_read', error); }
     const doc = studyProfileDoc(student, schedule, student.id, t, existing);
+    // 🎟 v1.234.0: a child /office has no level for is given the lesson's
+    // (else P5), so Ans Key never asks a guest to set up a profile.
+    if (!doc.level) {
+      doc.level = guestLevel(lesson && lesson.level) || 'P5';
+      doc.subject = studySubject(doc.level, slotSubjects(student.slots, schedule));
+      doc.tutorOnboard.students[0].level = doc.level;
+      doc.tutorOnboard.students[0].subject = doc.subject;
+    }
     await profileRef.set(doc, { merge: true });
     const marked = await guestMarkHere(day, slot, student.id, t);
     const token = await auth.createCustomToken(uid, { officePass: true, officeId: student.id, guest: true });
@@ -1940,13 +1948,13 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       const student = students.find(s => s.id === id);
       if (!student) fail(404, 'not_on_roster', 'That name is no longer on the class list. Choose again, or ask your teacher.');
       if (!student.slots.includes(slot)) fail(400, 'wrong_list', 'That name is in another class. Type your full name instead.');
-      return guestEnterRoster(student, slot, schedule, day, t, 'roster');
+      return guestEnterRoster(student, slot, schedule, day, t, 'roster', lesson);
     }
     // op === 'add': a name typed in.
     const name = cleanGuestName(body.name);
     if (!name) fail(400, 'name_required', 'Type your full name (first name and surname).');
     const match = matchRosterName(students, name);
-    if (match.student) return guestEnterRoster(match.student, slot, schedule, day, t, match.student.slots.includes(slot) ? 'roster' : 'makeup');
+    if (match.student) return guestEnterRoster(match.student, slot, schedule, day, t, match.student.slots.includes(slot) ? 'roster' : 'makeup', lesson);
     if (match.many) fail(409, 'name_ambiguous', 'More than one child is called ' + name + '. Tap your name on the list, or ask your teacher.');
     // The same name already added for this lesson today is that child again.
     const again = Object.keys(guests.list).find(k => guests.list[k].slot === slot && nameKey(guests.list[k].name) === nameKey(name));

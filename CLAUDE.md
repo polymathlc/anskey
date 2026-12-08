@@ -167,6 +167,17 @@ Guidance for Claude when working in this repo.
   (sections 3–3c run with automatic marks OFF to keep the Confirm flow covered; 3d checks the lock, automatic marks,
   tile controls, the class lock and messages). Needs the `ansKeyLiveClass` deploy.
 
+## 🎟 A guest is never asked to register (v1.234.0)
+
+- Zhi Kai: "After guest sign in they are still asked to register." The "set up your profile" window opened whenever the
+  `studentProfiles` read came back empty, refused or with no level. **`openProfileModal` refuses any `guestUidLike` uid**
+  (`office-…` / `guest-<yyyymmdd>-<hex>`, synchronous: the claims arrive later), and `loadStudentProfile` fills a guest's
+  incomplete row with `guestProfileMerge(row, guestProfileFallback(uid))` — the `me` the server returned, kept by
+  `guestProfileKeep(res)` in sessionStorage (`polymath.guestProfile.v1`) BEFORE `signInWithCustomToken`; nothing at all
+  becomes P5 / both (P3 science). Never written back: the server owns the row.
+- Server: `guestEnterRoster` gives a child /office has no level for the lesson's level (`slotLevelSubject`), else P5.
+- Run `node --test tools/guest-signin-tests.mjs`, `npm --prefix functions test`, `node tools/guest-signin-check.mjs`.
+
 ## 🔑 Guest password and no registration for guests (v1.227.0)
 
 - **Server** (`functions/live-class.js`): `enter` / `add` (never `list`) need `guestApproval` → `guestCodeCheck(body, mac,
