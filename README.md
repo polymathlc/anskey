@@ -5,7 +5,7 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
-## 💬 v1.232.0 — Live class: a Message button on every student, and students only ever message you
+## 💬 v1.233.0 — Live class: a Message button on every student, and students only ever message you
 
 - **Every student's tile has its own 💬 Message button** — blue, labelled, top right, always showing (it used to be one
   small grey icon among the 🎤 🔓 📷 controls). When a student writes to you it turns orange and says **💬 2 new**.
@@ -23,6 +23,21 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
   and stamped on every packet by LiveKit, and a student cannot change their own name or details, so a child cannot
   pose as the teacher. This also closed a gap where a picture was accepted from anyone. The student's box says
   *Only your teacher sees what you write here*, and the student's bar button now reads **💬 Teacher**.
+
+## 🎯 v1.232.0 — ✨ AI send: choose what the screenshot becomes
+
+- **A type picker on ✨ AI send** (live class, ❓ Ask tab): ⚡ Auto, 🔘 MCQ, ✍️ Open-ended, 🔤 Fill in the blanks and
+  ✅ True or false. The choice is remembered on this device.
+- **⚡ Auto** is the screenshot as the question, as before: Chung GPT reads it as printed (its options and answer) so it
+  can be marked.
+- **The other four** have Chung GPT design a new question of that type from what the screenshot shows. The cropped
+  screenshot always goes out with it.
+- **🔤 Fill in the blanks** never goes straight out: the answer lands in the composer with a few keywords lit; tap
+  words to add or remove blanks, check the preview, then press 📤 Push.
+- **✅ True or false** is a two-option multiple choice (True / False), so the 10-second lock, the automatic marks, the
+  tally and each child's live record treat it like any multiple choice.
+- **Optional instructions** ("focus on the variable kept the same", "make it harder") direct the design; they stay
+  until cleared.
 
 ## 📄 v1.231.0 — Every lesson leaves a newer answer key PDF on Polymath Online
 

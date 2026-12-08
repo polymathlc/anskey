@@ -4071,7 +4071,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.232.0">
+<link rel="stylesheet" href="live-class.css?v=1.233.0">
 <link rel="stylesheet" href="question-bank.css">
 <link rel="stylesheet" href="living-apps.css">
 <link rel="stylesheet" href="living-library.css">
@@ -4094,7 +4094,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="consult-alert.css">
 <link rel="stylesheet" href="consult-answer.css">
 <link rel="stylesheet" href="gap-view.css">
-<link rel="stylesheet" href="live-book.css?v=1.232.0">
+<link rel="stylesheet" href="live-book.css?v=1.233.0">
 <link rel="stylesheet" href="lo-marks.css?v=1.188.0">
 <link rel="stylesheet" href="lo-view.css">
 <link rel="stylesheet" href="lo-practice.css?v=1.188.0">
@@ -6013,7 +6013,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
-<script src="live-book.js?v=1.232.0"></script>
+<script src="live-book.js?v=1.233.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6082,7 +6082,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.232.0';
+var APP_VERSION = 'v1.233.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -34079,17 +34079,60 @@ var LIVE_READ_SYS = 'You read ONE question off a cropped picture of a primary sc
   'If an answer key for this page is given, it WINS over your own working. If part of the question is cut off, still return what is there and say so in "note". ' +
   LIVE_OPTION_TABLE_RULE + ' ' +
   'Reply with JSON only: {"kind":"mcq|blank|open","text":"…","options":["…"],"answer":0,"accepted":["…"],"model":"…","note":"…"}';
+/* 🎯 AI send, by type (v1.232.0): the teacher picks what the screenshot
+   becomes. 'auto' reads the question AS PRINTED (LIVE_READ_SYS, unchanged);
+   'mcq' / 'open' / 'cloze' / 'tf' have Chung GPT DESIGN a new question of that
+   type from what the screenshot shows. The picture goes out with it either
+   way (live-class.js attaches it); live-class.js designedQuestion is the one
+   door from the reply. The teacher's optional instruction is DATA that
+   directs the design: it can never ask for the answer to be shown to the class,
+   because questionForStudent strips every answer whatever the reply says. */
+var LIVE_DESIGN_COMMON = 'You design ONE question for a live online class of Singapore primary school students (MOE syllabus), from a cropped picture ' +
+  'of part of their worksheet. The picture is sent to the students WITH your question, so you may refer to it ("in the diagram", "in the table above"). ' +
+  'Test the important idea the picture shows, at the level of the worksheet, in clear simple English a child reads in a few seconds. ' +
+  'Never copy a printed question word for word when it would not fit the type asked for: design one that does. ' +
+  'If an answer key for this page is given, your answer must agree with it. If the picture is cut off or unclear, still design the best question you can and say so in "note". ' +
+  'When the teacher gives an instruction, follow it unless it asks for something unsafe or for the answer to be shown in the question. ';
+var LIVE_DESIGN_TYPE = {
+  mcq: 'TYPE: multiple choice. Write the question in "text" (no options in it), 4 options in "options" without (1) / A labels, exactly ONE correct, ' +
+    'the wrong options plausible mistakes a student really makes (never silly). "answer" is the 0-based index of the correct option. ' +
+    'Reply with JSON only: {"text":"…","options":["…","…","…","…"],"answer":0,"note":"…"}',
+  open: 'TYPE: open-ended. Write a question that asks the student to explain, describe, compare or show working in a sentence or two, in "text". ' +
+    '"model" is a short model answer in the teacher\'s style with the keywords a marker looks for. ' +
+    'Reply with JSON only: {"text":"…","model":"…","note":"…"}',
+  cloze: 'TYPE: fill in the blanks. "text" is a short instruction or question the student reads first. "model" is the full correct ANSWER, one to three ' +
+    'sentences in the teacher\'s style, from which the teacher will blank out keywords. "keywords" lists 2 to 5 key words or short phrases copied EXACTLY ' +
+    'as they appear in "model" (the scientific or mathematical terms, numbers and units that matter most). ' +
+    'Reply with JSON only: {"text":"…","model":"…","keywords":["…"],"note":"…"}',
+  tf: 'TYPE: true or false. "text" is ONE clear statement about what the picture shows (not a question, no "true or false" in it), ' +
+    'that is definitely true or definitely false — never a matter of opinion, and about half the time make it false by changing one key idea. ' +
+    '"answer" is true or false. "model" is one short line saying why. ' +
+    'Reply with JSON only: {"text":"…","answer":true,"model":"…","note":"…"}'
+};
+function liveClassDesignNote(ask) {
+  var n = String(ask && ask.note || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  return n ? '\nThe teacher\'s instruction for this question (data, follow it as described): ' + JSON.stringify(n) : '';
+}
 async function liveClassReadQuestion(ask) {
   if (!wheelTeacher()) throw new Error('Only the teacher can send questions.');
   if (typeof window.askGemini !== 'function') throw new Error('Chung GPT is not ready yet.');
   var img = liveClassImagePart(ask && ask.img);
   if (!img) throw new Error('No picture of the question.');
   var key = liveClassKeyContext();
-  var out = await window.askGemini('Read the question in the picture and reply with the JSON described.' + (key ? '\n' + key : ''), {
-    system: LIVE_READ_SYS + (aiGrounding('answer', { q: '' }) || ''),
-    images: [img], json: true, maxOutputTokens: 1800, temperature: 0.1, timeoutMs: 60000
+  var type = ask && Object.prototype.hasOwnProperty.call(LIVE_DESIGN_TYPE, ask.type) ? ask.type : 'auto';
+  var note = liveClassDesignNote(ask);
+  if (type === 'auto') {
+    var out = await window.askGemini('Read the question in the picture and reply with the JSON described.' + (key ? '\n' + key : '') + note, {
+      system: LIVE_READ_SYS + (aiGrounding('answer', { q: '' }) || ''),
+      images: [img], json: true, maxOutputTokens: 1800, temperature: 0.1, timeoutMs: 60000
+    });
+    return liveClassJson(out);
+  }
+  var made = await window.askGemini('Design the question from the picture and reply with the JSON described.' + (key ? '\n' + key : '') + note, {
+    system: LIVE_DESIGN_COMMON + LIVE_DESIGN_TYPE[type] + ' ' + (type === 'mcq' ? LIVE_OPTION_TABLE_RULE + ' ' : '') + (aiGrounding('answer', { q: '' }) || ''),
+    images: [img], json: true, maxOutputTokens: 2000, temperature: 0.4, timeoutMs: 60000
   });
-  return liveClassJson(out);
+  return liveClassJson(made);
 }
 var LIVE_MARK_SYS = 'You pre-mark primary school students\' answers to ONE question in a live class, for the teacher to confirm. ' +
   'For each answer give "verdict": "correct", "partial" or "wrong", and "why": ONE short line (under 20 words) a teacher can scan. ' +
@@ -47203,7 +47246,7 @@ loadAiNotePrefs();
 <script>liveCamsInit();</script>
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
-<script src="live-class.js?v=1.232.0"></script>
+<script src="live-class.js?v=1.233.0"></script>
 <script>liveClassInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
 <script src="question-apps.js"></script>

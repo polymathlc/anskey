@@ -280,7 +280,13 @@ window.lc = LiveClass.create({
   },
   readQuestion: function (ask) {
     window.readAsked = ask && ask.img ? ask.img.slice(0, 22) : '';
-    return new Promise(function (r) { setTimeout(function () { r({ kind: 'mcq', text: 'Which planet is the largest?', options: ['(1) Mars', '(2) Jupiter', '(3) Venus'], answer: 1 }); }, 400); });
+    window.readTypes = (window.readTypes || []).concat([ask && ask.type]);
+    window.readNote = ask && ask.note || '';
+    // 🎯 v1.232.0: a designed question for each type the teacher picks.
+    var reply = ask && ask.type === 'tf' ? { text: 'Mars is the largest planet.', answer: false, model: 'Jupiter is the largest.' }
+      : ask && ask.type === 'cloze' ? { text: 'Complete the sentence about the planets.', model: 'Jupiter is the largest planet in the Solar System.', keywords: ['Jupiter', 'largest'] }
+      : { kind: 'mcq', text: 'Which planet is the largest?', options: ['(1) Mars', '(2) Jupiter', '(3) Venus'], answer: 1 };
+    return new Promise(function (r) { setTimeout(function () { r(reply); }, 400); });
   },
   aiMark: function (ask) {
     window.aiAsks = (window.aiAsks || []).concat([ask]);
@@ -662,7 +668,7 @@ try {
   await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
   await T.locator('.vcSeg .vcSegBtn', { hasText: 'Fill in the blank' }).click();
   await T.fill('.vcAsk .vcQText', 'Water boils at ___ °C.');
-  await T.fill('.vcAsk textarea >> nth=1', '100');
+  await T.fill('.vcAsk textarea:not(.vcAiNoteInput) >> nth=1', '100');
   await T.click('.vcAskFoot .vcPrimary');
   ok('the blank pops up for Zoe', await until(() => S2.locator('.vcQ .vcBlank').isVisible(), 15000));
   await S1.locator('.vcQ .vcBlank').waitFor({ timeout: 15000 });
@@ -679,7 +685,7 @@ try {
   ok('"100.0" is marked right against "100"', await T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => x.querySelector('.vcAnsName').textContent === 'Amy Tan'); return !!(a && a.classList.contains('ok')); }));
   // "one hundred" is not in the key: Chung GPT pre-marks it, with its reason.
   ok('✨ Chung GPT pre-marks the answer the key could not settle', await until(() => T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => x.querySelector('.vcAnsName').textContent === 'Zoe Ng'); return !!(a && a.classList.contains('ok') && a.classList.contains('prov') && /One hundred is the same as 100/.test((a.querySelector('.vcAiWhy') || {}).textContent || '')); }), 15000));
-  ok('…asked only about Zoe, numbered and never named', await T.evaluate(() => (window.aiAsks || []).length === 1 && window.aiAsks[0].answers.length === 1 && window.aiAsks[0].answers[0].id === 's1' && !JSON.stringify(window.aiAsks).includes('Zoe')));
+  ok('…asked only about Zoe, numbered and never named', await T.evaluate(() => (window.aiAsks || []).length === 1 && window.aiAsks[0].answers.length === 1 && window.aiAsks[0].answers[0].id === 's1' && !JSON.stringify(window.aiAsks).includes('Zoe')), await T.evaluate(() => JSON.stringify((window.aiAsks || []).map(a => a.answers))));
   ok('…and Zoe still sees only that her answer arrived', await S2.locator('.vcQStatus', { hasText: 'Your teacher has your answer' }).isVisible());
   const zoeRow = T.locator('.vcAns', { hasText: 'Zoe Ng' });
   await zoeRow.locator('.vcMark.part').click();
@@ -793,6 +799,55 @@ try {
 
   for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
 
+  /* ---------- 3b2. 🎯 ✨ AI send by type, with an instruction (v1.232.0) ---------- */
+  console.log('AI send by type');
+  // (the keyword question above is already closed: its answer was shown)
+  await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  ok('🎯 the type picker shows five choices, Auto on', await T.locator('.vcAiType').count() === 5 && await T.locator('.vcAiType.on', { hasText: 'Auto' }).isVisible());
+  await T.locator('.vcAiType[data-ai-type="tf"]').click();
+  await T.fill('.vcAiNoteInput', 'Ask about the biggest planet');
+  await shot(T, '07c2-ai-send-types');
+  ok('…True or false is chosen', await T.locator('.vcAiType.on', { hasText: 'True or false' }).isVisible() && await T.locator('.vcAiSendBtn', { hasText: 'true or false' }).isVisible());
+  await T.locator('.vcAiSendBtn').click();
+  ok('✅ the glue is asked for a TRUE OR FALSE question, with the instruction', await until(() => T.evaluate(() => (window.readTypes || []).slice(-1)[0] === 'tf' && window.readNote === 'Ask about the biggest planet'), 15000));
+  ok('…it pops up for Amy as True / False, with the screenshot', await until(() => S1.evaluate(() => { var o = [...document.querySelectorAll('.vcQ .vcOpt')].map(x => x.textContent).join('|'); return /True/.test(o) && /False/.test(o) && /True or false\? Mars is the largest planet/.test((document.querySelector('.vcQ') || {}).textContent || '') && !!document.querySelector('.vcQ .vcQImg'); }), 30000),
+    await S1.evaluate(() => (document.querySelector('.vcQ') || {}).textContent));
+  ok('…and no answer on her device', !(await S1.evaluate(() => JSON.stringify(window.lc.state()).includes('Jupiter is the largest'))));
+  ok('…the board says Chung GPT designed it', await until(() => T.locator('.vcAnsHead', { hasText: 'Designed by Chung GPT from the worksheet (true or false)' }).isVisible()));
+  await S1.locator('.vcQ .vcOpt', { hasText: 'False' }).click();
+  ok('…her "False" is marked right by the designed key', await until(() => T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return !!(a && a.classList.contains('ok')); }), 30000));
+  await shot(T, '07d-ai-send-true-false');
+  await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
+  await until(() => S1.evaluate(() => !document.querySelector('.vcQ .vcOpt:not([disabled])')), 30000);
+  // 🔤 Fill in the blanks: the answer waits in the composer for the teacher's taps.
+  await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  await T.locator('.vcAiType[data-ai-type="cloze"]').click();
+  await T.locator('.vcAiSendBtn').click();
+  ok('🔤 fill in the blanks waits in the composer with the answer and its keywords lit', await until(() => T.evaluate(() => {
+    var on = [...document.querySelectorAll('.vcWord.on')].map(x => x.textContent.trim()).join('|');
+    return (window.readTypes || []).slice(-1)[0] === 'cloze' && on === 'Jupiter|largest';
+  }), 15000), await T.evaluate(() => [...document.querySelectorAll('.vcWord')].map(x => x.className + ':' + x.textContent).join(' ')));
+  ok('…with the screenshot attached to it', await T.locator('.vcAsk .vcThumb').count() >= 1);
+  ok('…and nothing was sent yet', await S1.evaluate(() => !document.querySelector('.vcQ .vcGap')));
+  await T.locator('.vcWord', { hasText: 'System.' }).click();
+  ok('…a tap adds a blank: three gaps in the preview', await until(() => T.evaluate(() => document.querySelectorAll('.vcClozePreview .vcGapShow').length === 3)));
+  await T.locator('.vcTo .vcSegBtn', { hasText: 'Everyone' }).click();
+  await T.click('.vcAskFoot .vcPrimary');
+  ok('…pushed: Amy gets three blanks and the screenshot', await until(() => S1.evaluate(() => document.querySelectorAll('.vcQ .vcGap').length === 3 && !!document.querySelector('.vcQ .vcQImg')), 30000));
+  ok('…and the words she must find never reach her', !(await S1.evaluate(() => /largest planet in the Solar System|"keys"/.test((window.rx || []).join('\n') + ((document.getElementById('vcWin') || {}).outerHTML || '')))));
+  await shot(S1, '07e-ai-send-blanks');
+  await S1.fill('.vcQ .vcGap >> nth=0', 'Jupiter');
+  await S1.fill('.vcQ .vcGap >> nth=1', 'largest');
+  await S1.fill('.vcQ .vcGap >> nth=2', 'System');
+  await S1.locator('.vcQ .vcPrimary', { hasText: 'Send' }).click();
+  ok('…her blanks are marked right by the key at once', await until(() => T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return !!(a && a.classList.contains('ok') && /\[Jupiter\]/.test(a.textContent)); }), 30000));
+  if (await T.locator('.vcConfirmAll').isVisible()) await T.locator('.vcConfirmAll').click();
+  await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
+  for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
+  await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  await T.locator('.vcAiType[data-ai-type="auto"]').click();
+  await T.fill('.vcAiNoteInput', '');
+
   /* ---------- 3c. 👀 leaving the lesson screen (v1.217.0) ---------- */
   console.log('Leaving the lesson screen');
   ok('a student in front of the lesson is not counted as away', !(await T.evaluate(() => (window.toasts || []).some(m => /left the lesson screen/.test(m)))), JSON.stringify(await T.evaluate(() => window.toasts.slice(-5))));
@@ -853,7 +908,7 @@ try {
   // 🎛 Each student's controls, right on their tile.
   const amyTile = T.locator('.vcTile', { hasText: 'Amy Tan' });
   ok('🎛 each tile carries 🎤 🔓 📷 ⋯ controls', await until(() => amyTile.locator('.vcTileCtl .vcTileBtn').count().then(n => n >= 4), 8000));
-  // 💬 v1.232.0: the message button is its own, labelled, blue and always showing.
+  // 💬 v1.233.0: the message button is its own, labelled, blue and always showing.
   const amyMsg = amyTile.locator('.vcTileMsg');
   ok('💬 every student tile has its own labelled Message button', await until(() => amyMsg.isVisible(), 8000) && /Message/.test(await amyMsg.textContent()));
   ok('…in blue, not only on hover', await amyMsg.evaluate(b => { const cs = getComputedStyle(b); return cs.backgroundColor === 'rgb(47, 111, 214)' && cs.opacity === '1'; }));
@@ -911,10 +966,10 @@ try {
   ok('the teacher sees the reports', await until(() => T.locator('.vcEndedTop').isVisible(), 15000));
   ok('every student who came has a report (Ethan too, who came by his link and left)', await T.locator('.vcRep').count() === 4);
   ok('students are told the class ended', await until(() => S1.locator('.vcEnded').isVisible(), 15000));
-  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(6\), getting 5 of 6 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
+  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(8\), getting 7 of 8 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
   await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepHead').click();
   const reportText = await T.locator('.vcRepText').inputValue();
-  ok('the report lists her answers and time', /Questions answered: 6 of 6/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
+  ok('the report lists her answers and time', /Questions answered: 8 of 8/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
   await until(async () => (await T.locator('.vcRepBody input').nth(1).inputValue()) !== '');
   ok('the family\'s email is filled in', /^parent-famA_sA1@example\.com$/.test(await T.locator('.vcRepBody input').nth(1).inputValue()));
   await T.fill('.vcRepBody input >> nth=0', 'Great focus today.');
@@ -924,7 +979,7 @@ try {
   const mail = await T.evaluate(() => window.sentMail[0]);
   ok('the email has a subject, text and escaped HTML', /Live lesson report — Amy Tan/.test(mail.subject) && /Dear Parent/.test(mail.text) && /<div style=/.test(mail.html));
   ok('the report row says it was sent', await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcTag.ok').isVisible());
-  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 7 && Object.keys(s.answers).length === 7 && s.sent); }));
+  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 9 && Object.keys(s.answers).length === 9 && s.sent); }));
   await shot(T, '08-teacher-reports');
   ok('the mirror says the class is over', await until(() => !(store.get('liveClassRooms/main') || {}).open, 5000));
   await until(() => T.evaluate(() => window.recSaved[0]), 60000);
