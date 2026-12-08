@@ -5,6 +5,21 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🎯 v1.232.0 — ✨ AI send: choose what the screenshot becomes
+
+- **A type picker on ✨ AI send** (live class, ❓ Ask tab): ⚡ Auto, 🔘 MCQ, ✍️ Open-ended, 🔤 Fill in the blanks and
+  ✅ True or false. The choice is remembered on this device.
+- **⚡ Auto** is the screenshot as the question, as before: Chung GPT reads it as printed (its options and answer) so it
+  can be marked.
+- **The other four** have Chung GPT design a new question of that type from what the screenshot shows. The cropped
+  screenshot always goes out with it.
+- **🔤 Fill in the blanks** never goes straight out: the answer lands in the composer with a few keywords lit; tap
+  words to add or remove blanks, check the preview, then press 📤 Push.
+- **✅ True or false** is a two-option multiple choice (True / False), so the 10-second lock, the automatic marks, the
+  tally and each child's live record treat it like any multiple choice.
+- **Optional instructions** ("focus on the variable kept the same", "make it harder") direct the design; they stay
+  until cleared.
+
 ## 📄 v1.231.0 — Every lesson leaves a newer answer key PDF on Polymath Online
 
 - **Not only live classes.** Once any lesson is over (live class, a lesson recorded in Ans Key, or one taught in the

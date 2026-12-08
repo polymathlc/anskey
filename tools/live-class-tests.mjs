@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.229.0');
+  assert.equal(P.VERSION, '1.232.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.229\.0/);
+  assert.match(html, /live-class\.js\?v=1\.232\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -311,7 +311,7 @@ test('identities: teacher, roster child, trial guest — nothing else', () => {
   assert.equal(P.validIdentity('r:../../x'), false);
   assert.match(P.randomId('q'), /^q[A-Za-z0-9_-]+$/);
   assert.notEqual(P.randomId('q'), P.randomId('q'));
-  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, lockSecs: 10, autoCount: true, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34, view: 'speaker', camId: '', micId: '', spkId: '', ptt: true });
+  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, aiSendType: 'auto', aiSendNote: '', lockSecs: 10, autoCount: true, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34, view: 'speaker', camId: '', micId: '', spkId: '', ptt: true });
   assert.equal(P.cleanPrefs({ record: false }).record, false, 'recording can be switched off');
 });
 
@@ -361,9 +361,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.229.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.232.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.229\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.232\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -681,6 +681,92 @@ test('✨ AI send: what the model read becomes the composer\'s shape, or nothing
   const q = P.cleanQuestion(Object.assign({ id: 'qai', at: 1, n: 1, ai: true }, mcq));
   assert.equal(q.ai, true);
   assert.equal(P.questionForStudent(q).answer, undefined);
+});
+
+test('🎯 AI send by type: auto reads as printed, the rest are designed, the chosen type wins', () => {
+  assert.deepEqual(plain(P.AI_SEND_TYPES), ['auto', 'mcq', 'open', 'cloze', 'tf']);
+  assert.equal(P.aiSendTypeClean('nonsense'), 'auto', 'an unknown type is Auto');
+  assert.equal(P.aiSendTypeClean('tf'), 'tf');
+  // The ask the glue is handed: plain data, the instruction trimmed and capped.
+  const ask = P.aiSendAsk('data:image/jpeg;base64,AAAA', 'cloze', '  focus   on\n the  variable  ');
+  assert.deepEqual(plain(ask), { img: 'data:image/jpeg;base64,AAAA', type: 'cloze', note: 'focus on the variable' });
+  assert.equal(P.aiSendAsk('x', 'bad', '   ').type, 'auto');
+  assert.equal(P.aiSendAsk('x', 'mcq', '').note, undefined, 'no instruction, no field');
+  assert.ok(P.aiSendNoteClean('a'.repeat(2000)).length <= 400);
+  // Auto is exactly questionFromAi.
+  const auto = P.designedQuestion({ kind: 'blank', text: 'Water boils at ___ °C.', accepted: ['100'] }, 'auto');
+  assert.equal(auto.kind, 'blank');
+  // True or false: a two-option multiple choice, the answer read every way a model writes it.
+  const tf = P.designedQuestion({ text: 'Metal is a poor conductor of heat.', answer: false, model: 'Metal conducts heat well.' }, 'tf');
+  assert.equal(tf.kind, 'mcq');
+  assert.deepEqual(plain(tf.options), ['True', 'False']);
+  assert.equal(tf.answer, 1);
+  assert.equal(tf.tf, true);
+  assert.equal(tf.text, 'True or false? Metal is a poor conductor of heat.');
+  assert.equal(P.designedQuestion({ text: 'True or false: the Sun is a star.', answer: 'True' }, 'tf').text, 'True or false: the Sun is a star.', 'never "True or false?" twice');
+  assert.equal(P.tfIndex('T'), 0); assert.equal(P.tfIndex('false'), 1); assert.equal(P.tfIndex('(2)'), 1); assert.equal(P.tfIndex(0), 0); assert.equal(P.tfIndex('maybe'), -1);
+  assert.equal(P.designedQuestion({ answer: true }, 'tf'), null, 'a statement is needed');
+  // MCQ: the type asked for wins — options are required, never silently open-ended.
+  const mcq = P.designedQuestion('```json\n{"text":"Which keeps the drink coldest?","options":["(A) foam cup","(B) metal can","(C) glass","(D) paper cup"],"answer":"A"}\n```', 'mcq');
+  assert.equal(mcq.kind, 'mcq');
+  assert.deepEqual(plain(mcq.options), ['foam cup', 'metal can', 'glass', 'paper cup']);
+  assert.equal(mcq.answer, 0);
+  assert.equal(mcq.design, 'mcq');
+  assert.equal(P.designedQuestion({ text: 'Why?', model: 'Because.' }, 'mcq'), null, 'no options: refused, not sent as open-ended');
+  // Open-ended keeps the model answer for marking.
+  const open = P.designedQuestion({ text: 'Explain why the ice melted first.', model: 'Metal conducts heat to the ice faster.' }, 'open');
+  assert.equal(open.kind, 'open');
+  assert.equal(open.model, 'Metal conducts heat to the ice faster.');
+  assert.equal(P.designedQuestion({ model: 'x' }, 'open'), null);
+  // Fill in the blanks: the answer, with the AI's keywords lit for the teacher to change.
+  const cz = P.designedQuestion({ text: 'Complete the sentence.', model: 'Plants make food by photosynthesis using light energy.', keywords: ['photosynthesis', 'light energy', 'not in it'] }, 'cloze');
+  assert.equal(cz.kind, 'cloze');
+  assert.equal(cz.model, 'Plants make food by photosynthesis using light energy.');
+  const made = P.clozeFrom(cz.model, cz.gapPick);
+  assert.deepEqual(plain(made.keys), [['photosynthesis'], ['light energy']], 'two side-by-side words are ONE blank; a keyword not in the answer lights nothing');
+  assert.equal(P.designedQuestion({ text: 'Q' }, 'cloze'), null, 'no answer to cut blanks from');
+  assert.equal(P.designedQuestion({ model: 'Heat flows from hot to cold.' }, 'cloze').text, 'Fill in the blanks.');
+  // A fill in the blanks always waits for the teacher's taps; the rest go at once unless "check it first".
+  assert.equal(P.aiSendWaits('cloze', false), true);
+  assert.equal(P.aiSendWaits('tf', false), false);
+  assert.equal(P.aiSendWaits('mcq', true), true);
+  // Every designed type still goes through cleanQuestion, the answer stays home, and the picture travels.
+  [tf, mcq, open].forEach((d, i) => {
+    const q = P.cleanQuestion(Object.assign({ id: 'qd' + i, at: 1, n: 1, img: { ref: 'pic' + i, n: 1 } }, d));
+    assert.ok(q, 'a designed question is a real question');
+    assert.equal(q.ai, true);
+    assert.equal(q.design, d.design, 'the board knows it was designed');
+    assert.equal(q.img.ref, 'pic' + i);
+    assert.equal(P.questionForStudent(q).design, undefined);
+    const sent = P.questionForStudent(q);
+    assert.equal(sent.answer, undefined);
+    assert.equal(sent.model, undefined);
+  });
+  const czq = P.cleanQuestion(Object.assign({ id: 'qcz', at: 1, n: 1, img: { ref: 'piccz', n: 1 } }, cz, made));
+  assert.equal(P.questionForStudent(czq).keys, undefined, 'the blanked words never reach a student');
+  assert.equal(P.questionForStudent(czq).img.ref, 'piccz');
+  // The type and the instruction are remembered on this device.
+  const pr = P.cleanPrefs({ aiSendType: 'tf', aiSendNote: ' harder ' });
+  assert.equal(pr.aiSendType, 'tf');
+  assert.equal(pr.aiSendNote, 'harder');
+  assert.equal(P.cleanPrefs({}).aiSendType, 'auto');
+});
+
+test('🎯 the window: a type picker, an instruction box, and the screenshot always goes too', () => {
+  const lc = fs.readFileSync(new URL('live-class.js', root), 'utf8');
+  const start = lc.slice(lc.indexOf('    function aiSendStart() {'), lc.indexOf('    function paintAiSend(card) {'));
+  assert.match(start, /env\.readQuestion\(aiSendAsk\(img, type, note\)\)/, 'the type and instruction reach the glue');
+  assert.match(start, /designedQuestion\(raw, type\)/, 'one door from the reply');
+  assert.match(start, /img: img, to: to, pick: pick, ai: true, photo: true/, 'the cropped picture goes with every type');
+  assert.match(start, /aiSendWaits\(type, S\.prefs\.aiReview\)/, 'fill in the blanks waits for the teacher');
+  const paint = lc.slice(lc.indexOf('    function paintAiSend(card) {'), lc.indexOf('    function paintAiSend(card) {') + 6000);
+  assert.match(paint, /AI_SEND_TYPES\.forEach/);
+  assert.match(paint, /'vcAiNoteInput'/);
+  assert.doesNotMatch(paint, /innerHTML/);
+  const read = html.slice(html.indexOf('async function liveClassReadQuestion'), html.indexOf('var LIVE_MARK_SYS'));
+  assert.match(read, /LIVE_DESIGN_TYPE\[type\]/);
+  assert.match(read, /liveClassDesignNote\(ask\)/);
+  ['mcq', 'open', 'cloze', 'tf'].forEach(t => assert.match(html, new RegExp('\\n  ' + t + ": 'TYPE: "), 'a design prompt for ' + t));
 });
 
 test('the glue: AI send borrows the snip layer, and both calls are grounded and teacher only', () => {
