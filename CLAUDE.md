@@ -18,6 +18,26 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 💬 Live class: the Message button and teacher-only messages (v1.233.0)
+
+- **Pure** (`live-class.js`): `msgDestinations(role, who, teacherId, present)` is the ONE place recipients are chosen
+  (a student → `[teacherId]` only, a `t:` identity or nothing; the teacher → one `r:`/`g:` child, or every child
+  here for `CHAT_ALL`); `hearsFrom(myRole, fromIdentity)` is the ONE gate, the first line of `onData`, BEFORE the
+  `img` branch (a picture used to be assembled from anyone). Never add a second `fromRole` check or a send that
+  skips `msgDestinations`. `quickMsgPlace(anchor, view, w, h)` (below → above → over, clamped, middle with no
+  anchor), `msgPillWords(name, unread)`, `QUICK_MSGS` (shared by the quick box and the Messages tab).
+- **The tile**: `t.msg` = `.vcTileMsg` (blue, labelled, top right, never hidden until hover), painted by
+  `paintTileMsg` (orange `.hot` with "n new"); the mark badge moves to the top middle on teacher tiles. 💬 is NOT in
+  `paintTileCtl` any more. `.vcTileUnread` is gone.
+- **The quick box** `.vcQmsg` (NOT `.vcQuick`, which is the Ask tab's row) inside `S.win`: `openQuickMsg(identity,
+  anchor)` (teacher only, a second press closes), `closeQuickMsg` (keeps the draft per child), `quickSend` (clears
+  only the text it sent), `paintQuickMsg`, `placeQuickMsg` (from `layout`). Escape closes it first; `disconnect`
+  closes it; `onChat` repaints it and counts it as read. Also opened by `.vcAnsMsg` on an answer and on a hand.
+  The bar's `vcMsgCtl` opens Messages at `firstUnread()`.
+- Run `node --test tools/live-class-tests.mjs` and `node tools/live-class-check.mjs` (blue labelled button on every
+  tile, box beside the tile and inside the window, focus, send, only Amy, quick line, reply in the box, never on a
+  classmate's screen, Escape, the whole conversation).
+
 ## 🎯 ✨ AI send by type, with an instruction (v1.232.0)
 
 - **Pure** (`live-class.js`): `AI_SEND_TYPES` (`auto` / `mcq` / `open` / `cloze` / `tf`), `aiSendTypeClean`,

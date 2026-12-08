@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.232.0';
+  var VERSION = '1.233.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -930,6 +930,69 @@
   }
   function chatUnread(list, seenAt, from) {
     return (list || []).filter(function (m) { return m.f === from && m.at > (seenAt || 0); }).length;
+  }
+
+  /* ---------- 💬 v1.233.0: only ever the teacher and ONE child ----------
+     msgDestinations is the ONE place a message's recipients are chosen, on
+     both sides of the call: a child's message goes to the teacher's identity
+     and to nobody else — never another child, never the class — and the
+     teacher's goes to one child, or to every child here. hearsFrom is the ONE
+     door a packet comes in by: a child's device takes NOTHING from another
+     child (not a message, not a picture, not a question, not a mark) because
+     the only sender it obeys is a `t:` identity. Identities are written into
+     the LiveKit token by the server (functions/live-class.js, the admin's
+     account alone gets `t:`), students cannot change their own name or
+     metadata (canUpdateOwnMetadata false), and LiveKit stamps the sender on
+     every packet itself — a child's device cannot claim to be the teacher. */
+  var QUICK_MSGS = ['Great work! ⭐', 'Please unmute and answer 🎤', 'Have another look at your answer 🔁', 'Camera on please 📷', 'Are you there? 👀', 'Please look at the worksheet 📄', 'I’ll come to you next ✋'];
+  function msgDestinations(role, who, teacherId, present) {
+    if (role === 'student') {
+      // A child writes to the teacher, and only the teacher.
+      return validIdentity(teacherId) && roleOfIdentity(teacherId) === 'teacher' ? [teacherId] : [];
+    }
+    if (role !== 'teacher') return [];
+    var isKid = function (id) { return validIdentity(id) && roleOfIdentity(id) === 'student'; };
+    if (who === CHAT_ALL) {
+      var seen = {};
+      return (present || []).filter(function (id) { if (!isKid(id) || seen[id]) return false; seen[id] = true; return true; });
+    }
+    return isKid(who) ? [who] : [];
+  }
+  // Who a device listens to: the teacher hears children, a child hears the
+  // teacher. A packet from anyone else is dropped before it is read.
+  function hearsFrom(myRole, fromIdentity) {
+    var r = roleOfIdentity(fromIdentity);
+    if (!validIdentity(fromIdentity)) return false;
+    if (myRole === 'teacher') return r === 'student';
+    if (myRole === 'student') return r === 'teacher';
+    return false;
+  }
+  // Where the 💬 quick box sits: under the button that opened it, else above
+  // it, slid left at the right edge, always inside the window (8px margin).
+  // No anchor (the child's tile has gone): the middle of the window.
+  function quickMsgPlace(anchor, view, w, h) {
+    var m = 8, vw = Math.max(0, Number(view && view.width) || 0), vh = Math.max(0, Number(view && view.height) || 0);
+    w = Math.max(0, Number(w) || 0); h = Math.max(0, Number(h) || 0);
+    var clampX = function (x) { return Math.round(Math.max(m, Math.min(x, vw - w - m))); };
+    var clampY = function (y) { return Math.round(Math.max(m, Math.min(y, vh - h - m))); };
+    if (!anchor || !(Number(anchor.width) >= 0)) return { left: clampX((vw - w) / 2), top: clampY((vh - h) / 2), side: 'middle' };
+    var ax = Number(anchor.left) || 0, ay = Number(anchor.top) || 0, aw = Number(anchor.width) || 0, ah = Number(anchor.height) || 0;
+    var left = clampX(ax + aw - w);
+    var below = ay + ah + 6;
+    if (below + h + m <= vh) return { left: left, top: Math.round(below), side: 'below' };
+    var above = ay - h - 6;
+    if (above >= m) return { left: left, top: Math.round(above), side: 'above' };
+    return { left: left, top: clampY(below), side: 'over' };
+  }
+  // The words on a tile's 💬 button: what it does, and how many are waiting.
+  function msgPillWords(name, unread) {
+    var n = Math.max(0, Math.floor(Number(unread) || 0));
+    var who = oneLine(name, 60) || 'this student';
+    return {
+      label: n ? n + ' new' : 'Message',
+      title: n ? n + ' new message' + (n === 1 ? '' : 's') + ' from ' + who + ' — press to read and reply' : 'Message ' + who + ' — only they see it',
+      hot: n > 0
+    };
   }
 
   /* ---------- 🎛 Who may unmute, who may turn a camera on (v1.228.0) ----------
@@ -2772,6 +2835,7 @@
     studentLockLeft: studentLockLeft, studentLocked: studentLocked, lockUntilFor: lockUntilFor, lockWords: lockWords, editLocked: editLocked,
     entryFinal: entryFinal, entryFinalIn: entryFinalIn, autoCountPlan: autoCountPlan, aiStillComing: aiStillComing, markByWords: markByWords,
     CHAT: CHAT, CHAT_ALL: CHAT_ALL, cleanChatLine: cleanChatLine, cleanChat: cleanChat, chatAdd: chatAdd, chatFor: chatFor, chatUnread: chatUnread,
+    QUICK_MSGS: QUICK_MSGS, msgDestinations: msgDestinations, hearsFrom: hearsFrom, quickMsgPlace: quickMsgPlace, msgPillWords: msgPillWords,
     permAllowedHere: permAllowedHere, choosersOf: choosersOf, questionFromAi: questionFromAi,
     AI_SEND_TYPES: AI_SEND_TYPES, AI_SEND_LABEL: AI_SEND_LABEL, aiSendTypeClean: aiSendTypeClean, aiSendNoteClean: aiSendNoteClean, aiSendAsk: aiSendAsk, tfIndex: tfIndex, designedQuestion: designedQuestion, aiSendWaits: aiSendWaits,
     participation: participation, participationLine: participationLine, reportText: reportText, reportHtml: reportHtml,
@@ -2931,6 +2995,7 @@
           if (type === 'keydown' && e.key !== 'Escape') onKey(e);
           if (type === 'keyup') onKeyUp(e);
           if (type === 'keydown' && e.key === 'Escape') {
+            if (S.quick) { closeQuickMsg(); return; }
             if (S.setOpen) { S.setOpen = false; paintSettings(); paintControls(); return; }
             if (S.reactOpen) { S.reactOpen = false; paintReactBox(); paintControls(); return; }
             var t = e.target;
@@ -4659,6 +4724,7 @@
 
     function disconnect() {
       talkStop(true, false);
+      closeQuickMsg();
       S.pttOn = false; stopMeter();
       stopRecording(false);
       stopShareTrack();
@@ -4788,7 +4854,7 @@
       }));
       if (S.role === 'student') {
         var unread = myUnread();
-        var chatBtn = ctl('vcChatCtl' + (unread ? ' vcHands' : ''), '💬' + (unread ? ' ' + unread : ''), (unread ? unread + ' new message' + (unread === 1 ? '' : 's') + ' from your teacher' : 'Messages with your teacher') + ' (Alt+H)', !!S.chatOpen, function () {
+        var chatBtn = ctl('vcChatCtl' + (unread ? ' vcHands' : ''), '💬 Teacher' + (unread ? ' · ' + unread : ''), (unread ? unread + ' new message' + (unread === 1 ? '' : 's') + ' from your teacher' : 'Message your teacher — only your teacher sees it') + ' (Alt+H)', !!S.chatOpen, function () {
           toggleChat();
         });
         S.bar.appendChild(chatBtn);
@@ -4825,9 +4891,16 @@
         S.bar.appendChild(ctl('vcMicLockCtl' + (cpm.mic ? ' vcLocked' : ''), cpm.mic ? '🔒 Unmute off' : '🔓 Unmute on',
           cpm.mic ? 'Students cannot unmute themselves. Press to let them.' : 'Students may unmute themselves. Press to stop that (you can still let one speak).', !!cpm.mic, function () { setPerm(null, 'mic', !!cpm.mic); }));
         var cun = S.session ? unreadAll() : 0;
-        S.bar.appendChild(ctl('vcStudentsCtl' + (cun ? ' vcHands' : ''), '🎛 Students' + (cun ? ' · 💬 ' + cun : ''), 'Message, mute, allow or stop unmuting and cameras — for each student', S.tab === 'people' || S.tab === 'chat', function () {
-          S.tab = cun ? 'chat' : 'people'; paintSide();
+        S.bar.appendChild(ctl('vcStudentsCtl', '🎛 Students', 'Mute, allow or stop unmuting and cameras — for each student', S.tab === 'people', function () {
+          S.tab = 'people'; paintSide();
         }));
+        // 💬 v1.233.0: Messages has its own button on the bar, labelled, with
+        // what is waiting. It opens the child who wrote first.
+        S.bar.appendChild(ctl('vcMsgCtl' + (cun ? ' vcHands' : ''), cun ? '💬 ' + cun + ' new' : '💬 Message',
+          cun ? cun + ' new message' + (cun === 1 ? '' : 's') + ' from your students — press to read and reply' : 'Message one student (only they see it), or everyone', S.tab === 'chat', function () {
+            if (cun) { var first = firstUnread(); if (first) S.chatWho = first; }
+            S.tab = 'chat'; S.chatFocus = true; paintSide();
+          }));
         var hands = Object.keys(S.hands).length;
         S.bar.appendChild(ctl(hands ? 'vcHands' : '', '✋ ' + hands, hands ? hands + ' hand' + (hands === 1 ? '' : 's') + ' up' : 'No hands up', !!hands, function () { S.tab = 'people'; paintSide(); }));
         var pvOn = S.prefs.studentView !== false;
@@ -4892,7 +4965,7 @@
         paintControls();
       }));
       var unreadZ = myUnread();
-      S.bar.appendChild(ctl('vcChatCtl' + (unreadZ ? ' vcHands' : ''), '💬' + (unreadZ ? ' ' + unreadZ : ''), 'Messages with your teacher', !!S.chatOpen, function () {
+      S.bar.appendChild(ctl('vcChatCtl' + (unreadZ ? ' vcHands' : ''), '💬' + (unreadZ ? ' ' + unreadZ : ''), 'Message your teacher — only your teacher sees it', !!S.chatOpen, function () {
         S.chatOpen = !S.chatOpen; if (!S.chatOpen) S.chatSeen = now(); paintChatBox(); paintControls();
       }));
       var qCount = openQuestions().length;
@@ -5486,27 +5559,36 @@
         t.ctl.setAttribute('aria-label', 'Controls for ' + (name || 'this student'));
         t.ctl.addEventListener('click', function (e) { e.stopPropagation(); });
         t.ctl.addEventListener('keydown', function (e) { e.stopPropagation(); });
-        t.unread = el('div', 'vcTileUnread');
-        t.unread.hidden = true;
+        // 💬 v1.233.0: the message button is its OWN button, coloured and
+        // labelled, top right of every student's tile — not one grey icon
+        // among four. It opens the quick box right there (openQuickMsg).
+        t.msg = btn('vcTileMsg', null, 'Message ' + (name || 'this student') + ' — only they see it', function (e) {
+          e.stopPropagation();
+          openQuickMsg(identity, t.msg);
+        });
+        t.msgIcon = el('span', 'vcTileMsgIcon', '💬');
+        t.msgIcon.setAttribute('aria-hidden', 'true');
+        t.msgLabel = el('span', 'vcTileMsgLabel', 'Message');
+        t.msg.appendChild(t.msgIcon);
+        t.msg.appendChild(t.msgLabel);
         t.el.appendChild(t.ctl);
-        t.el.appendChild(t.unread);
+        t.el.appendChild(t.msg);
       }
       S.tiles[identity] = t;
       return t;
     }
-    // The strip on a teacher's tile: 💬 message · 🎤 mute now / let speak ·
+    // The strip on a teacher's tile: 🎤 mute now / let speak ·
     // 🔒 allow / stop unmuting · 📷 camera off / allow · ⋯ everything else.
+    // (💬 has its own button since v1.233.0: paintTileMsg.)
     function paintTileCtl(identity, t) {
       if (!t || !t.ctl || S.role !== 'teacher') return;
       var pm = permOf(identity), micLive = micLiveOf(identity), camLive = camLiveOf(identity);
       var busy = S.permBusy || {};
-      var sig = [pm.mic, pm.cam, micLive, camLive, unreadOf(identity), !!busy[identity + ':mic'], !!busy[identity + ':cam'], S.mode].join('|');
+      var sig = [pm.mic, pm.cam, micLive, camLive, !!busy[identity + ':mic'], !!busy[identity + ':cam'], S.mode].join('|');
       if (t.ctlSig === sig) return;
       t.ctlSig = sig;
       clear(t.ctl);
       var who = nameOf(identity);
-      var unread = unreadOf(identity);
-      t.ctl.appendChild(btn('vcTileBtn' + (unread ? ' hot' : ''), '💬', 'Message ' + who + (unread ? ' (' + unread + ' new)' : ''), function () { openChat(identity); }));
       t.ctl.appendChild(btn('vcTileBtn' + (micLive ? ' live' : ''), micLive ? '🎤' : '🔇',
         micLive ? 'Mute ' + who + ' now' : pm.mic ? who + ' is muted — press to ask them to unmute' : who + ' is muted and cannot unmute — press to let them speak',
         function () { if (micLive) muteNow(identity, 'microphone'); else letSpeak(identity); }));
@@ -5521,6 +5603,22 @@
       camB.disabled = !!busy[identity + ':cam'];
       t.ctl.appendChild(camB);
       t.ctl.appendChild(btn('vcTileBtn', '⋯', 'Everything for ' + who + ' (ask just them, remove…)', function () { S.focusPerson = identity; S.tab = 'people'; paintSide(); }));
+    }
+    // 💬 v1.233.0: the tile's message button — "💬 Message", or "💬 2 new"
+    // in orange when the child has written and the teacher has not read it.
+    function paintTileMsg(identity, t) {
+      if (!t || !t.msg || S.role !== 'teacher') return;
+      var w = msgPillWords(nameOf(identity), unreadOf(identity));
+      var open = !!(S.quick && S.quick.who === identity && S.quickBox && !S.quickBox.hidden);
+      var sig = [w.label, w.title, open].join('|');
+      if (t.msgSig === sig) return;
+      t.msgSig = sig;
+      t.msgLabel.textContent = w.label;
+      t.msg.title = w.title;
+      t.msg.setAttribute('aria-label', w.title);
+      t.msg.setAttribute('aria-expanded', open ? 'true' : 'false');
+      t.msg.classList.toggle('hot', w.hot);
+      t.msg.classList.toggle('open', open);
     }
     function dropTile(identity) {
       var t = S.tiles[identity];
@@ -5562,7 +5660,7 @@
           t.hand.hidden = !S.hands[id];
           t.el.classList.toggle('hand', !!S.hands[id]);
           paintTileCtl(id, t);
-          if (t.unread) { var un = unreadOf(id); t.unread.hidden = !un; t.unread.textContent = un ? '💬 ' + un : ''; }
+          paintTileMsg(id, t);
           t.el.classList.toggle('vcMicLocked', !permOf(id).mic);
           var q = currentQuestion();
           var e = q && S.session.answers[q.id] ? S.session.answers[q.id][id] : null;
@@ -5575,6 +5673,7 @@
         });
         S.mainEmpty.hidden = ids.length > 0;
         if (!ids.length && S.mainEmpty.parentNode !== S.grid) S.grid.appendChild(S.mainEmpty);
+        placeQuickMsg();
         if (ids.length && S.mainEmpty.parentNode) S.mainEmpty.remove();
         var g = gridFor(ids.length, S.grid.clientWidth || 600, S.grid.clientHeight || 400);
         S.grid.style.gridTemplateColumns = 'repeat(' + g.cols + ', minmax(0, 1fr))';
@@ -5704,14 +5803,17 @@
     }
 
     function onData(msg, p) {
-      var from = p.identity, fromRole = roleOfIdentity(from);
+      var from = p && p.identity;
+      // 💬 v1.233.0: the ONE door. A child's device takes nothing from another
+      // child — before v1.233.0 a picture (msg.t 'img') was assembled from
+      // anyone, so another child could replace a question's picture.
+      if (!hearsFrom(S.role, from)) return;
       if (msg.t === 'img') {
         var whole = S.assembler.add(msg);
         if (whole) imageArrived(msg.ref, whole, from);
         return;
       }
       if (S.role === 'teacher') {
-        if (fromRole !== 'student') return;
         if (msg.t === 'hello') return onHello(from, msg);
         if (msg.t === 'a') return onAnswer(from, msg);
         if (msg.t === 'hand') return onHand(from, !!msg.up);
@@ -5723,8 +5825,8 @@
         return;
       }
       // A student's device obeys only the teacher's identity, which the
-      // server alone can hand out.
-      if (fromRole !== 'teacher') return;
+      // server alone can hand out (hearsFrom, above).
+      if (S.role !== 'student') return;
       if (msg.t === 'q') return onQuestion(msg.q);
       if (msg.t === 'state') return onState(msg);
       if (msg.t === 'qend') return onQuestionEnd(msg.id);
@@ -5993,6 +6095,17 @@
       chatState();
       return chatUnread(S.session.chat[identity], S.chatSeen[identity], 's');
     }
+    // The child who has waited longest for a reply.
+    function firstUnread() {
+      chatState();
+      var best = '', at = Infinity;
+      Object.keys(S.session.chat).forEach(function (id) {
+        if (id === CHAT_ALL || !unreadOf(id)) return;
+        var seen = S.chatSeen[id] || 0;
+        (S.session.chat[id] || []).forEach(function (m) { if (m.f === 's' && m.at > seen && m.at < at) { at = m.at; best = id; } });
+      });
+      return best;
+    }
     function unreadAll() {
       chatState();
       return Object.keys(S.session.chat).reduce(function (n, id) { return id === CHAT_ALL ? n : n + unreadOf(id); }, 0);
@@ -6004,17 +6117,150 @@
       paintSide();
       layout();
     }
+
+    /* ================================================================
+       💬 THE QUICK BOX (v1.233.0) — message one child without leaving
+       the stage. Opened by the 💬 Message button on a child's tile (or the
+       💬 on their answer, or their raised hand); it sits beside that button,
+       shows the last few lines, the quick lines and a box to type in, and
+       sends through sendChat like the Messages tab does — one thread, one
+       door (msgDestinations). Written with textContent only; Escape closes
+       it; a press inside it never reaches the tile under it.
+       ================================================================ */
+    function openQuickMsg(identity, anchor) {
+      if (!isTeacher() || !S.session || S.mode !== 'live') return;
+      if (!validIdentity(identity) || roleOfIdentity(identity) !== 'student') return;
+      if (S.quick && S.quick.who === identity && S.quickBox && !S.quickBox.hidden) { closeQuickMsg(); layout(); return; }
+      var draft = S.quickDrafts && S.quickDrafts[identity] || '';
+      S.quick = { who: identity, anchor: anchor || null, draft: draft };
+      chatState();
+      S.chatSeen[identity] = now();
+      paintQuickMsg(true);
+      layout();
+      paintControls();
+    }
+    function closeQuickMsg() {
+      if (S.quick && S.quickBox) {
+        var typed = S.quickBox.querySelector('.vcQmsgInput');
+        if (typed) { S.quickDrafts = S.quickDrafts || {}; S.quickDrafts[S.quick.who] = typed.value; }
+      }
+      S.quick = null;
+      if (S.quickBox) { S.quickBox.hidden = true; clear(S.quickBox); }
+    }
+    function quickSend(text) {
+      var who = S.quick && S.quick.who;
+      if (!who || !S.session) return false;
+      if (!(S.session.people[who] && S.session.people[who].here)) { say(nameOf(who) + ' is not in the class right now.'); return false; }
+      if (!sendChat(who, text)) return false;
+      // What was typed has gone: the box must not paint it back. A quick line
+      // tapped while something is half-typed leaves that draft alone.
+      var inp = S.quickBox && S.quickBox.querySelector('.vcQmsgInput');
+      if (inp && inp.value === text) { inp.value = ''; if (S.quickDrafts) delete S.quickDrafts[who]; }
+      S.quick.draft = '';
+      chatState();
+      S.chatSeen[who] = now();
+      paintQuickMsg(true);
+      if (S.tab === 'chat') paintSide(true);
+      layout();
+      paintControls();
+      return true;
+    }
+    function paintQuickMsg(focus) {
+      var q = S.quick;
+      if (!q || !isTeacher() || !S.session || !S.win || S.mode !== 'live') {
+        if (S.quickBox) S.quickBox.hidden = true;
+        return;
+      }
+      if (!S.quickBox) {
+        S.quickBox = el('div', 'vcQmsg');
+        S.quickBox.setAttribute('role', 'dialog');
+        // A press in the box is the box's: never the tile's (which opens 👥 People).
+        S.quickBox.addEventListener('click', function (e) { e.stopPropagation(); });
+        S.quickBox.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      }
+      if (S.quickBox.parentNode !== S.win) S.win.appendChild(S.quickBox);
+      var box = S.quickBox;
+      var typed = box.querySelector('.vcQmsgInput');
+      var keep = typed ? typed.value : (q.draft || '');
+      var hadFocus = !!(typed && document.activeElement === typed);
+      clear(box);
+      box.hidden = false;
+      var who = q.who, person = S.session.people[who], here = !!(person && person.here), name = nameOf(who);
+      box.setAttribute('aria-label', 'Message ' + name);
+      var head = el('div', 'vcQmsgHead');
+      head.appendChild(el('b', null, '💬 ' + name));
+      if (!here) head.appendChild(el('span', 'vcTag warn', 'not here now'));
+      head.appendChild(el('span', 'vcBarGap'));
+      head.appendChild(btn('vcIcon', '✕', 'Close (Esc)', function () { closeQuickMsg(); layout(); paintControls(); }));
+      box.appendChild(head);
+      box.appendChild(el('p', 'vcQmsgPrivate', '🔒 Only ' + name + ' sees this. Classmates never see it, and can never message each other.'));
+      var lines = el('div', 'vcChatLines vcQmsgLines');
+      var thread = chatFor(S.session.chat || {}, who).slice(-5);
+      if (!thread.length) lines.appendChild(el('p', 'vcMuted', 'No messages yet. Type below, or tap a quick line.'));
+      thread.forEach(function (m) {
+        var row = el('div', 'vcChatLine ' + (m.f === 't' ? 'me' : 'them'));
+        row.appendChild(el('span', 'vcChatText', m.x));
+        row.appendChild(el('span', 'vcChatWhen', (m.all ? 'to everyone · ' : '') + new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
+        lines.appendChild(row);
+      });
+      box.appendChild(lines);
+      var form = el('div', 'vcChatForm');
+      var input = el('input', 'vcChatInput vcQmsgInput');
+      input.type = 'text'; input.maxLength = CHAT.chars; input.autocomplete = 'off';
+      input.placeholder = 'Message ' + name;
+      input.setAttribute('aria-label', 'Message to ' + name + ' only');
+      input.value = keep;
+      input.disabled = !here;
+      input.addEventListener('input', function () { if (S.quick) S.quick.draft = input.value; });
+      var go = btn('vcPrimary', 'Send', 'Send to ' + name + ' only', function () { quickSend(input.value); });
+      go.disabled = !here;
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go.click(); } });
+      form.appendChild(input); form.appendChild(go);
+      box.appendChild(form);
+      if (here) {
+        var chips = el('div', 'vcChatQuick vcQmsgChips');
+        QUICK_MSGS.forEach(function (x) { chips.appendChild(btn('vcChip', x, 'Send this to ' + name, function () { quickSend(x); })); });
+        box.appendChild(chips);
+      }
+      var foot = el('div', 'vcQmsgFoot');
+      foot.appendChild(btn('vcQmsgMore', 'Open the whole conversation ↗', 'Every message with ' + name + ', in the 💬 Messages tab', function () { closeQuickMsg(); openChat(who); }));
+      box.appendChild(foot);
+      chatState();
+      S.chatSeen[who] = now();
+      lines.scrollTop = lines.scrollHeight;
+      placeQuickMsg();
+      if ((focus || hadFocus) && here) try { input.focus({ preventScroll: true }); } catch (e) {}
+    }
+    function placeQuickMsg() {
+      var box = S.quickBox;
+      if (!box || box.hidden || !S.win) return;
+      var wr = S.win.getBoundingClientRect();
+      var a = S.quick && S.quick.anchor;
+      // The anchor may be a tile's button that was redrawn: find it again.
+      if ((!a || !a.isConnected) && S.quick && S.tiles[S.quick.who]) a = S.quick.anchor = S.tiles[S.quick.who].msg;
+      var anchor = null;
+      if (a && a.isConnected) {
+        var r = a.getBoundingClientRect();
+        if (r.width || r.height) anchor = { left: r.left - wr.left, top: r.top - wr.top, width: r.width, height: r.height };
+      }
+      var pos = quickMsgPlace(anchor, { width: wr.width, height: wr.height }, box.offsetWidth || 320, box.offsetHeight || 320);
+      box.style.left = pos.left + 'px';
+      box.style.top = pos.top + 'px';
+      box.dataset.side = pos.side;
+    }
     function sendChat(who, text) {
       if (!isTeacher() || !S.session) return false;
       var x = oneLine(text, CHAT.chars);
       if (!x) return false;
+      var to = msgDestinations('teacher', who, null, presentStudents());
+      if (!to.length) return false;
       var line = { id: randomId('m'), f: 't', x: x, at: now() };
       if (who === CHAT_ALL) line.all = true;
       S.session.chat = chatAdd(chatState(), who, line);
       saveSoon();
       var msg = { t: 'msg', id: line.id, x: line.x, at: line.at };
-      if (who === CHAT_ALL) { msg.all = true; send(msg, presentStudents()); }
-      else send(msg, [who]);
+      if (who === CHAT_ALL) msg.all = true;
+      send(msg, to);
       return true;
     }
     function onChat(identity, msg) {
@@ -6025,7 +6271,9 @@
       S.session.chat = chatAdd(chatState(), identity, line);
       if ((S.session.chat[identity] || []).length === before) return;   // a resend
       saveSoon();
-      var reading = S.tab === 'chat' && S.chatWho === identity && S.side && !S.side.hidden;
+      var quickHere = !!(S.quick && S.quick.who === identity && S.quickBox && !S.quickBox.hidden);
+      var reading = quickHere || (S.tab === 'chat' && S.chatWho === identity && S.side && !S.side.hidden);
+      if (quickHere) paintQuickMsg(false);
       if (reading) S.chatSeen[identity] = line.at;
       else { chime(); say('💬 ' + nameOf(identity) + ': ' + line.x); }
       // The Messages tab is redrawn even while the teacher's cursor is in its
@@ -6340,9 +6588,12 @@
     function sendMyChat(text) {
       var x = oneLine(text, CHAT.chars);
       if (!x) return false;
+      // 💬 v1.233.0: to the teacher, and only the teacher — never a classmate.
+      var to = msgDestinations('student', null, teacherIdentity(), null);
+      if (!to.length) { say('Your teacher is not in the class right now — try again in a moment.'); return false; }
       var line = { id: randomId('m'), f: 's', x: x, at: now() };
       addMyChat(line, true);
-      sendTeacher({ t: 'msg', id: line.id, x: line.x, at: line.at });
+      send({ t: 'msg', id: line.id, x: line.x, at: line.at }, to);
       paintChatBox();
       return true;
     }
@@ -6376,7 +6627,8 @@
       }));
       box.appendChild(head);
       var lines = el('div', 'vcChatLines');
-      if (!list.length) lines.appendChild(el('p', 'vcMuted', 'Your teacher’s messages to you appear here. Only your teacher sees what you write.'));
+      box.appendChild(el('p', 'vcQmsgPrivate', '🔒 Only your teacher sees what you write here.'));
+      if (!list.length) lines.appendChild(el('p', 'vcMuted', 'Your teacher’s messages to you appear here.'));
       list.forEach(function (m) {
         var row = el('div', 'vcChatLine ' + (m.f === 's' ? 'me' : 'them'));
         row.appendChild(el('span', 'vcChatText', m.x));
@@ -9099,6 +9351,8 @@
           tools.appendChild(el('span', 'vcMuted vcMine', autoCountOn() ? markByWords(e, aiName()) : 'confirmed'));
         }
         tools.appendChild(el('span', 'vcBarGap'));
+        // 💬 v1.233.0: a word to this child about this answer, right here.
+        tools.appendChild(btn('vcAnsMsg' + (unreadOf(id) ? ' hot' : ''), '💬', 'Message ' + p.name + ' about this answer — only they see it', function (ev) { openQuickMsg(id, ev.currentTarget); }));
         [1, 2, 5].forEach(function (n) {
           tools.appendChild(btn('vcPts', '+' + n, 'Give ' + p.name + ' ' + n + ' point' + (n === 1 ? '' : 's'), function () { givePoints(q, id, n); }));
         });
@@ -9397,6 +9651,7 @@
       box.appendChild(head);
       var lines = el('div', 'vcChatLines');
       if (!thread.length) lines.appendChild(el('p', 'vcMuted', who === CHAT_ALL ? 'A message here pops up on every student’s screen.' : 'Only ' + nameOf(who) + ' sees what you write here, and they can reply.'));
+      box.appendChild(el('p', 'vcQmsgPrivate', '🔒 Students can only ever message you — never each other.'));
       thread.forEach(function (m) {
         var row = el('div', 'vcChatLine ' + (m.f === 't' ? 'me' : 'them'));
         row.appendChild(el('span', 'vcChatText', m.x));
@@ -9422,7 +9677,7 @@
         box.appendChild(form);
         // Quick lines a teacher sends a lot.
         var quick = el('div', 'vcChatQuick');
-        ['Please unmute and answer 🎤', 'Camera on please 📷', 'Great work! ⭐', 'Are you there?', 'Please look at the worksheet 👀'].forEach(function (x) {
+        QUICK_MSGS.forEach(function (x) {
           quick.appendChild(btn('vcChip', x, 'Send this', function () { input.value = x; go.click(); }));
         });
         box.appendChild(quick);
@@ -9464,7 +9719,7 @@
           row.appendChild(el('span', 'vcMuted', Math.max(0, Math.round((now() - S.hands[id]) / 1000)) + ' s'));
           row.appendChild(el('span', 'vcBarGap'));
           row.appendChild(btn('', '🎤 Let them speak', 'Allow them to unmute (if they could not), and ask them to', function () { letSpeak(id); }));
-          row.appendChild(btn('', '💬', 'Message them', function () { openChat(id); }));
+          row.appendChild(btn('vcAnsMsg', '💬 Message', 'Message them — only they see it', function (ev) { openQuickMsg(id, ev.currentTarget); }));
           row.appendChild(btn('', 'Hand down', null, function () { lowerHand(id); }));
           hb.appendChild(row);
         });

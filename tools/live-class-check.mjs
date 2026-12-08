@@ -907,7 +907,12 @@ try {
 
   // 🎛 Each student's controls, right on their tile.
   const amyTile = T.locator('.vcTile', { hasText: 'Amy Tan' });
-  ok('🎛 each tile carries 💬 🎤 🔓 📷 controls', await until(() => amyTile.locator('.vcTileCtl .vcTileBtn').count().then(n => n >= 4), 8000));
+  ok('🎛 each tile carries 🎤 🔓 📷 ⋯ controls', await until(() => amyTile.locator('.vcTileCtl .vcTileBtn').count().then(n => n >= 4), 8000));
+  // 💬 v1.233.0: the message button is its own, labelled, blue and always showing.
+  const amyMsg = amyTile.locator('.vcTileMsg');
+  ok('💬 every student tile has its own labelled Message button', await until(() => amyMsg.isVisible(), 8000) && /Message/.test(await amyMsg.textContent()));
+  ok('…in blue, not only on hover', await amyMsg.evaluate(b => { const cs = getComputedStyle(b); return cs.backgroundColor === 'rgb(47, 111, 214)' && cs.opacity === '1'; }));
+  ok('…on EVERY student tile', await T.evaluate(() => [...document.querySelectorAll('.vcGrid .vcTile')].filter(t => !t.classList.contains('vcSelfTile')).every(t => t.querySelector('.vcTileMsg'))));
   await amyTile.locator('.vcTileBtn[title*="may unmute themselves"]').click();
   ok('🔒 Stop unmuting: the server takes Amy\'s microphone away', await until(() => S1.locator('.vcCtl.vcLocked', { hasText: '🔒🎤' }).isVisible(), 15000), await S1.evaluate(() => (document.querySelector('.vcBar') || {}).textContent));
   await S1.locator('.vcCtl.vcLocked', { hasText: '🔒🎤' }).click();
@@ -919,18 +924,31 @@ try {
   await T.locator('.vcCtl.vcMicLockCtl').click();
   ok('…and 🔓 lets them again', await until(() => S2.evaluate(() => !document.querySelector('.vcCtl.vcLocked')), 15000));
 
-  // 💬 A private message to one student, and their reply.
-  await amyTile.locator('.vcTileBtn[title^="Message"]').click();
-  ok('💬 on the tile opens Messages with Amy', await until(() => T.locator('.vcSide .vcChatHead', { hasText: 'Amy Tan' }).isVisible(), 5000));
-  await T.fill('.vcSide .vcChatInput', 'Great answer, Amy!');
-  await T.press('.vcSide .vcChatInput', 'Enter');
+  // 💬 A private message to one student, right from her tile, and her reply.
+  await amyMsg.click();
+  ok('💬 Message opens the quick box right beside Amy\'s tile', await until(() => T.locator('.vcQmsg .vcQmsgHead', { hasText: 'Amy Tan' }).isVisible(), 5000));
+  ok('…inside the class window', await T.evaluate(() => { const b = document.querySelector('.vcQmsg').getBoundingClientRect(), w = document.querySelector('.vcWin').getBoundingClientRect(); return b.left >= w.left && b.right <= w.right + 1 && b.top >= w.top && b.bottom <= w.bottom + 1; }));
+  ok('…with the typing box ready', await until(() => T.evaluate(() => document.activeElement && document.activeElement.classList.contains('vcQmsgInput')), 3000));
+  await T.fill('.vcQmsg .vcQmsgInput', 'Great answer, Amy!');
+  await T.press('.vcQmsg .vcQmsgInput', 'Enter');
   ok('…it pops up on Amy\'s screen', await until(() => S1.locator('.vcChatBox .vcChatLine.them', { hasText: 'Great answer, Amy!' }).isVisible(), 15000));
   ok('…and only on Amy\'s', await S2.evaluate(() => !/Great answer, Amy/.test(document.body.textContent)));
+  ok('…and the box is empty again for the next one', await T.evaluate(() => document.querySelector('.vcQmsg .vcQmsgInput').value === ''));
+  await shot(T, '07h0-teacher-tiles');
+  ok('Amy is told only her teacher reads what she writes', await S1.locator('.vcChatBox .vcQmsgPrivate', { hasText: 'Only your teacher' }).isVisible());
+  await T.locator('.vcQmsg .vcChip').first().click();
+  ok('a quick line goes with one tap', await until(() => S1.locator('.vcChatBox .vcChatLine.them').count().then(n => n >= 2), 15000));
   await S1.fill('.vcChatBox .vcChatInput', 'Thank you!');
   await S1.press('.vcChatBox .vcChatInput', 'Enter');
-  ok('Amy\'s reply reaches the teacher', await until(() => T.locator('.vcSide .vcChatLine.them', { hasText: 'Thank you!' }).isVisible(), 15000));
+  ok('Amy\'s reply shows in the open quick box', await until(() => T.locator('.vcQmsg .vcChatLine.them', { hasText: 'Thank you!' }).isVisible(), 15000));
+  ok('…and never on a classmate\'s screen', await S2.evaluate(() => !/Thank you!/.test(document.body.textContent)));
   await shot(S1, '07g-student-message');
-  await shot(T, '07h-teacher-messages');
+  await shot(T, '07h-teacher-quick-message');
+  await T.press('.vcQmsg .vcQmsgInput', 'Escape');
+  ok('Escape closes the quick box', await until(() => T.evaluate(() => { const b = document.querySelector('.vcQmsg'); return !b || b.hidden; }), 3000));
+  await amyMsg.click();
+  await T.locator('.vcQmsg .vcQmsgMore').click();
+  ok('Open the whole conversation shows the 💬 Messages tab with Amy', await until(() => T.locator('.vcSide .vcChatHead', { hasText: 'Amy Tan' }).isVisible(), 5000));
   await S1.locator('.vcChatBox .vcChatHead .vcIcon').click();
 
   /* ---------- 4. hands ---------- */
