@@ -5,6 +5,13 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🎟 v1.234.0 — A guest is never asked to register
+
+After a guest signed in (teacher's password, name from the list or typed in), Ans Key could still open the
+"set up your profile" window, which blocked the child. A guest account's level and subject are the centre's,
+so that window now never opens for a guest. If the app cannot read the guest's profile, or it has no level,
+it uses the profile the server sent at sign-in. A child /office has no level for gets the lesson's level.
+
 ## 💬 v1.233.0 — Live class: a Message button on every student, and students only ever message you
 
 - **Every student's tile has its own 💬 Message button** — blue, labelled, top right, always showing (it used to be one

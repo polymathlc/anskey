@@ -1578,3 +1578,18 @@ test('allow: blocking a microphone mutes it, updates LiveKit and the next token'
   assert.equal((await h.call({ action: 'allow', all: true, kind: 'mic', allow: null }, { as: teacherUser })).statusCode, 400, 'the class has no "default" to go back to');
   assert.equal((await h.call({ action: 'allow', identity: 'r:x', kind: 'nose', allow: true }, { as: teacherUser })).statusCode, 400);
 });
+
+/* ---------- 🎟 v1.234.0: a guest is never asked to register ---------- */
+test('🎟 a child /office has no level for is given the lesson\'s, so the profile is always complete', async () => {
+  const h = harness({ clock: { t: WED_1720 } });
+  const fam = h.db.store.get('officeFamilies/famA');
+  h.db.store.set('officeFamilies/famA', { ...fam, students: fam.students.map(s => s.id === 'sA1' ? { ...s, level: '' } : s) });
+  const res = await h.call({ action: 'guest', code: '3131', op: 'enter', id: 'famA_sA1' }, { as: anonUser });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.me.level, 'P5', 'the lesson (WED-2, P5 Science) decides');
+  assert.equal(res.body.me.subject, 'science');
+  const row = h.db.store.get('studentProfiles/office-famA-sA1');
+  assert.equal(row.level, 'P5');
+  assert.equal(row.subject, 'science');
+  assert.equal(row.tutorOnboard.students[0].level, 'P5');
+});

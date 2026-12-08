@@ -95,3 +95,42 @@ test('🔑 the password step: refusals go to it, digits only, and the glue keeps
   assert.ok(!/3131/.test(glue), 'no password in the page');
   assert.match(glue, /JSON\.stringify\(\{ day: guestTicketDay\(\), ticket: ticket \}\)/);
 });
+
+/* 🎟 v1.234.0 — "After guest sign in they are still asked to register." */
+test('🎟 a guest is never asked to register: the uid alone decides, the server profile fills any gap', async () => {
+  const vm = await import('node:vm');
+  const rules = html.slice(html.indexOf('var STUDENT_SUBJECTS = ['), html.indexOf('async function loadStudentProfile'));
+  const glue = html.slice(html.indexOf("var GUEST_PROFILE_KEY = 'polymath.guestProfile.v1';"), html.indexOf('function guestSignOut()'));
+  const store = {};
+  const ctx = { sessionStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } } };
+  vm.createContext(ctx);
+  vm.runInContext(rules + '\n' + glue, ctx);
+  assert.equal(ctx.guestUidLike('office-fam1-kid2'), true);
+  assert.equal(ctx.guestUidLike('guest-20261208-0123456789ab'), true);
+  assert.equal(ctx.guestUidLike('Gx7googleUid'), false);
+  assert.equal(ctx.guestUidLike(''), false);
+  ctx.guestProfileKeep({ uid: 'office-fam1-kid2', slot: 's1', me: { name: 'Amy Tan', level: 'P4', subject: 'math' } });
+  const fb = ctx.guestProfileFallback('office-fam1-kid2');
+  assert.equal(fb.level, 'P4');
+  assert.equal(ctx.guestProfileFallback('office-other-kid'), null, 'never another child\'s');
+  // A refused / empty read becomes the server's profile.
+  let p = ctx.guestProfileMerge(null, fb);
+  assert.equal(p.name, 'Amy Tan'); assert.equal(p.level, 'P4'); assert.equal(p.subject, 'math'); assert.ok(ctx.profileComplete(p));
+  // A row with no level takes the server's; a real row is kept.
+  p = ctx.guestProfileMerge({ name: 'Amy', level: '', subject: '' }, fb);
+  assert.equal(p.level, 'P4'); assert.ok(ctx.profileComplete(p));
+  p = ctx.guestProfileMerge({ name: 'Amy', level: 'P6', subject: 'science' }, fb);
+  assert.equal(p.level, 'P6'); assert.equal(p.subject, 'science');
+  // Nothing at all: still complete, never a question. P3 is Science only.
+  assert.ok(ctx.profileComplete(ctx.guestProfileMerge(null, null)));
+  assert.equal(ctx.profileSubject(ctx.guestProfileMerge({ level: 'P3', subject: 'math' }, null)), 'science');
+  // The window refuses a guest at its one door, and the profile load fills it in.
+  const open = html.slice(html.indexOf('function openProfileModal(firstTime) {'), html.indexOf('var p = studentProfile || {};', html.indexOf('function openProfileModal(firstTime) {')));
+  assert.match(open, /guestUidLike\(currentUser\.uid\)/);
+  assert.match(open, /return;/);
+  const load = html.slice(html.indexOf('async function loadStudentProfile'), html.indexOf('var profilePick = '));
+  assert.match(load, /guestUidLike\(user\.uid\) && !profileComplete\(studentProfile\)/);
+  // The server's profile is kept BEFORE the sign-in fires onAuthStateChanged.
+  const tok = html.slice(html.indexOf('async function guestSignInToken'), html.indexOf('var GUEST_PROFILE_KEY'));
+  assert.ok(tok.indexOf('guestProfileKeep(res)') > 0 && tok.indexOf('guestProfileKeep(res)') < tok.indexOf('signInWithCustomToken'));
+});
