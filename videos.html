@@ -17,6 +17,7 @@
      YouTube and Drive clips and plain video files. No sign-in, no Firebase
      SDK, nothing written anywhere but this device's "where was I". -->
 <link rel="stylesheet" href="video-playlist.css?v=1.196.0">
+<link rel="stylesheet" href="lesson-summary.css?v=1.236.0">
 </head>
 <body>
 <main class="vpShell loading" id="vpShell" aria-live="polite">
@@ -64,6 +65,11 @@
         <a class="vpLink" id="vpWriting" href="#" target="_blank" rel="noopener" hidden>✍️ Watch with the writing</a>
       </div>
       <p class="vpHint" id="vpHint" hidden></p>
+      <!-- 📝 v1.236.0: the video's summary and its moments — a tap plays from there. -->
+      <section class="vpSum" id="vpSum" hidden aria-labelledby="vpSumHead">
+        <p class="vpSumHead" id="vpSumHead">📝 Summary · tap a time to jump there</p>
+        <div id="vpSumBody"></div>
+      </section>
     </div>
 
     <aside class="vpListCol" aria-label="Every video on this worksheet">
@@ -81,7 +87,8 @@
 
   <p class="vpFoot">Polymath Learning Centre · Answer Keys</p>
 </main>
-<script src="video-playlist.js?v=1.230.0"></script>
+<script src="video-playlist.js?v=1.236.0"></script>
+<script src="lesson-summary.js?v=1.236.0"></script>
 <script>
 // The public web API key (NOT a secret) — only to read the worksheet's filed answer key PDF.
 var KEY_CFG = { projectId: 'mathgen--app', apiKey: 'AIzaSyAUSI3Uh28IeqASEp0JhH4QPaVt-O3meBo' };
@@ -209,6 +216,37 @@ var KEY_CFG = { projectId: 'mathgen--app', apiKey: 'AIzaSyAUSI3Uh28IeqASEp0JhH4Q
     captionUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
     captionUrls = [];
     $('vpStageInner').replaceChildren();
+    hideSummary();
+  }
+
+  /* ---- 📝 The summary and its moments ---- */
+  var sumHandle = null, sumFor = -1;
+  function hideSummary() {
+    sumHandle = null; sumFor = -1;
+    $('vpSum').hidden = true;
+    $('vpSumBody').replaceChildren();
+  }
+  function showSummary(it, forIndex, el) {
+    hideSummary();
+    var LS = window.LessonSummary;
+    if (!it || !it.summary || !LS) return;
+    sumFor = forIndex;
+    fetch(it.summary, { cache: 'no-cache' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (text) {
+      if (index !== forIndex || sumFor !== forIndex || !text || text.length > 262144) return;
+      var sum = LS.pure.cleanSummary(text, it.ms || 0);
+      if (!sum) return;
+      sumHandle = LS.paint($('vpSumBody'), sum, { onSeek: function (t) {
+        if (!el || media !== el) return;
+        try { el.currentTime = LS.pure.seekSeconds(t); } catch (e) {}
+        var p = el.play();
+        if (p && p.catch) p.catch(function () {});
+        if (window.innerWidth < 860 && $('vpStage').scrollIntoView) {
+          try { $('vpStage').scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {}
+        }
+      } });
+      $('vpSum').hidden = false;
+      if (el && sumHandle) sumHandle.sync(el.currentTime * 1000);
+    }).catch(function () { /* no summary is still a video */ });
   }
 
   function play(i, fromTap, resumeAt) {
@@ -251,6 +289,8 @@ var KEY_CFG = { projectId: 'mathgen--app', apiKey: 'AIzaSyAUSI3Uh28IeqASEp0JhH4Q
       stage.appendChild(el);
       media = el;
       if (it.captions) addCaptions(el, it.captions, i);
+      showSummary(it, i, el);
+      el.addEventListener('timeupdate', function () { if (media === el && sumHandle && sumFor === i) sumHandle.sync(el.currentTime * 1000); });
       if (resumeAt > 3) {
         var seek = function () {
           try { if (!el.duration || resumeAt < el.duration - 2) el.currentTime = resumeAt; } catch (e) {}

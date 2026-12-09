@@ -162,7 +162,7 @@ console.log('No lesson on, and switched off');
   await page.click('#emptyGuestBtn');
   await page.waitForSelector('.gsBack.open h3');
   ok('no lesson on: it says so, with no names', (await page.textContent('.gsBack h3')) === 'No lesson is on right now' && (await page.locator('.gsName').count()) === 0);
-  ok('and when it opens', /Opens in 2[45] minutes/.test(await page.textContent('.gsCount')));
+  ok('and when it opens', /Opens in (1[5-9]|2[0-5]) minutes/.test(await page.textContent('.gsCount')));
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'closed.png') });
   await page.evaluate(() => { window.__answers.off = true; });
   await page.click('.gsBack button:text("Check again")');

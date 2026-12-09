@@ -313,7 +313,7 @@ test('the export is its own copy: a fresh media element, the sound never in the 
 });
 
 test('🎬 the playlist hooks in where the replay lets go, and its bar stays live during a replay', () => {
-  assert.match(RECORDING, /e\.target\.closest\('#lessonPlayer, #lessonCamWin, #playlistBar'\)/, 'the playback blocker lets the playlist bar through');
+  assert.match(RECORDING, /e\.target\.closest\('#lessonPlayer, #lessonCamWin, #playlistBar(?:, #recSumPanel)?'\)/, 'the playback blocker lets the playlist bar through');
   assert.match(RECORDING, /if \(typeof lessonPlaylistExited === 'function'\) lessonPlaylistExited\(\);\n\s*if \(!pb\) return;/,
     'closing a replay — or Escape, or a worksheet change — ends the playlist');
   assert.match(html, /if \(had && typeof lessonPlaylistExited === 'function'\) lessonPlaylistExited\(\);/, 'closing a video pop-up ends it too');

@@ -66,6 +66,7 @@ jobs:
           LC_SHOTS: ${{ runner.temp }}/battle-screenshots/live-class
         run: |
           node tools/wheel-check.mjs
+          node tools/lesson-summary-check.mjs
           node tools/account-email-check.mjs
           node tools/classroom-battle-browser-check.mjs
           node tools/hero-items-browser-check.mjs

@@ -1,0 +1,95 @@
+/* ================= 📝 Recording summaries (v1.236.0) =================
+   .lsum*  — the summary itself, painted by LessonSummary.paint, the same on
+             the lesson replay, the live class video window and videos.html.
+   .rs*    — Ans Key's own furniture round it: the replay's floating panel
+             (#recSumPanel) and the box inside a video window (.rsPop).
+   Every colour is a fixed value: videos.html has none of the app's tokens. */
+
+.lsum { font: 14px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1f2a33; }
+.lsumTitle { margin: 0 0 8px; font-size: 16px; line-height: 1.35; font-weight: 700; color: #17324d; overflow-wrap: anywhere; }
+.lsumText { margin: 0 0 12px; overflow-wrap: anywhere; }
+.lsumPoints { margin: 0 0 14px; padding: 0 0 0 20px; }
+.lsumPoints li { margin: 0 0 4px; overflow-wrap: anywhere; }
+.lsumMomentsHead { margin: 4px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #5b6b78; }
+.lsumMoments { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lsumMoment {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%;
+  padding: 9px 12px; border: 1px solid #e2e8ee; border-radius: 12px;
+  background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.lsumMoment:hover { background: #f5f9fc; border-color: #c9d6e2; }
+.lsumMoment:focus-visible { outline: 3px solid rgba(37, 99, 235, .45); outline-offset: 2px; }
+.lsumMoment.on { background: #eaf3ff; border-color: #8db4e8; box-shadow: inset 3px 0 0 #2563eb; }
+.lsumTime {
+  flex: 0 0 auto; min-width: 46px; padding: 2px 8px; border-radius: 999px;
+  background: #17324d; color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center;
+}
+.lsumMoment.on .lsumTime { background: #2563eb; }
+.lsumMomentText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lsumMomentText b { font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.lsumMomentText small { font-size: 12.5px; color: #4d5c69; line-height: 1.45; overflow-wrap: anywhere; }
+.lsumAbout { margin: 12px 0 0; font-size: 11.5px; color: #7a8894; }
+.lsumEmpty { margin: 0; color: #5b6b78; }
+.lsumCompact .lsumTitle { font-size: 15px; }
+.lsumCompact .lsumMoment { padding: 7px 10px; }
+
+/* ---- the replay's floating panel ---- */
+.rsPanel {
+  position: fixed; right: 16px; bottom: 120px; z-index: 4300;
+  width: min(380px, calc(100vw - 32px)); max-height: min(62vh, 560px);
+  display: flex; flex-direction: column;
+  background: #fff; border: 1px solid #dbe3ea; border-radius: 18px;
+  box-shadow: 0 18px 48px rgba(15, 30, 45, .22);
+  overflow: hidden;
+}
+.rsPanel[hidden] { display: none; }
+.rsHead { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid #eef2f5; }
+.rsHeadTitle { flex: 1 1 auto; margin: 0; font-size: 15px; font-weight: 700; color: #17324d; }
+.rsClose { flex: 0 0 auto; width: 32px; height: 32px; border: 0; border-radius: 10px; background: #f1f4f7; color: #1f2a33; font-size: 15px; cursor: pointer; }
+.rsClose:hover { background: #e4e9ee; }
+.rsBody { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px 16px 16px; overscroll-behavior: contain; }
+.rsFoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 16px 14px; border-top: 1px solid #eef2f5; background: #fafbfc; }
+.rsFoot[hidden] { display: none; }
+.rsStatus { flex: 1 1 160px; margin: 0; font-size: 12.5px; color: #4d5c69; line-height: 1.45; }
+.rsStatus.bad { color: #a12a1c; }
+.rsBtn {
+  flex: 0 0 auto; padding: 8px 14px; border: 1px solid #c9d6e2; border-radius: 999px;
+  background: #fff; color: #17324d; font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer;
+}
+.rsBtn:hover { background: #f2f6fa; }
+.rsBtn.primary { background: #17324d; color: #fff; border-color: #17324d; }
+.rsBtn.primary:hover { background: #1f4266; }
+.rsBtn:disabled { opacity: .55; cursor: default; }
+.rsWorking { display: flex; align-items: center; gap: 10px; margin: 0; color: #4d5c69; }
+.rsSpin { width: 16px; height: 16px; flex: 0 0 auto; border-radius: 50%; border: 2px solid #c9d6e2; border-top-color: #2563eb; animation: rsSpin .9s linear infinite; }
+@keyframes rsSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rsSpin { animation: none; } }
+#recSumBtn.on { background: #17324d; color: #fff; border-color: #17324d; }
+#recSumBtn.busy { opacity: .8; }
+
+/* ---- inside a video window (a live class video on the page) ---- */
+.rsPopBtn { margin-left: auto; padding: 4px 10px; border: 1px solid #c9d6e2; border-radius: 999px; background: #fff; color: #17324d; font: 600 12px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer; }
+.rsPopBtn.on { background: #17324d; color: #fff; border-color: #17324d; }
+.rsPop { max-height: 260px; overflow: auto; padding: 12px 14px 14px; border-top: 1px solid #eef2f5; background: #fff; overscroll-behavior: contain; }
+.rsPop[hidden] { display: none; }
+.rsPop .rsFoot { margin: 12px -14px -14px; }
+
+@media (max-width: 560px) {
+  .rsPanel { right: 8px; left: 8px; width: auto; bottom: 110px; max-height: 55vh; }
+}
+@media print { .rsPanel, .rsPop { display: none !important; } }
+
+/* ---- videos.html: the summary under the player ---- */
+.vpSum { margin: 16px 0 0; padding: 18px 20px 20px; background: #fff; border: 1px solid #e2e8ee; border-radius: 18px; }
+.vpSum[hidden] { display: none; }
+.vpSumHead { margin: 0 0 10px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #5b6b78; }
+@media (prefers-color-scheme: dark) {
+  .vpSum { background: #18212a; border-color: #2c3a47; }
+  .vpSum .lsum { color: #e3eaf0; }
+  .vpSum .lsumTitle { color: #cfe2f5; }
+  .vpSum .lsumMoment { background: #1e2a35; border-color: #2c3a47; }
+  .vpSum .lsumMoment:hover { background: #243341; }
+  .vpSum .lsumMoment.on { background: #1d3550; border-color: #3d6da5; }
+  .vpSum .lsumMomentText small, .vpSum .lsumAbout, .vpSumHead, .vpSum .lsumMomentsHead { color: #9fb0bf; }
+}

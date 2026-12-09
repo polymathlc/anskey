@@ -18,6 +18,41 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 📝 Recording summaries with timestamped moments (v1.236.0)
+
+- **`lesson-summary.js` / `.css`** (`window.LessonSummary`: `pure`, `paint`), loaded by index.html AND videos.html.
+  `pure.cleanSummary(raw, durationMs, meta)` is THE ONE DOOR (a model reply or a stored file → `{v, title, summary,
+  points, moments:[{t ms, l, n}], at, engine, model, source, dur}`; moments sorted, inside the recording,
+  `LIMITS.minGapMs` apart, ≤ `LIMITS.moments`). `parseStamp` never guesses, `transcriptText` shortens a long lesson
+  EVENLY (never drops the end), `cuesFromGemini` puts a piece's times on the whole lesson's clock, `piecePlan`
+  (`GEMINI_PIECE_S` 240 s at 16 kHz = ~10 MB base64 per request), `plan(trigger, ctx)` decides auto runs
+  (`lesson` / `open` / `manual`; a failure is never retried by itself), `momentIndexAt` (slack > `LEAD_IN_MS`, or the
+  moment just tapped unlights during its lead-in), `seekSeconds`. `paint` is textContent only.
+- **Glue** between `📝 Recording summaries — glue` and `End recording summaries glue` (after End lesson captions).
+  `recSumHost(a)` = `a.lessonRecording` or a `liveClassVideo` pill in our bucket; fields `summaryUrl` /
+  `summaryPath` / `summaryAt` live there. File = `pdf-annotator/lesson-recsum-<annId>-<hash of media path>.json`
+  (keyed to the RECORDING; `recSumRecover` re-finds it by path when the attach was interrupted).
+  `recSumRun` (one job, `recSumJob`; teacher, never practice): captions (`recSumCaptionsLoad`) → else
+  `recSumHear` = whisper on the teacher's key → on ANY failure `recSumHearGemini` (`window.askGeminiMedia`, in the
+  module: Gemini alone with inline audio, `recSumDecode` 16 kHz mono, `RECSUM_PARALLEL` pieces, one retry each) →
+  heard words saved as captions (`recSumSaveCaptions`, only when there were none) → `recSumWrite` through
+  `window.askGemini` with `aiGrounding('teach')` → file → attach via `recSumLiveAnn` (same worksheet only).
+  Failures land in `recSumFails` and the panel's ↻ Try again.
+- **Triggers**: `recSumAfterLesson(job)` at the end of `lessonSavePending` (uses `job.blob`, waits while
+  `lessonBusy()`), `recSumSweepSoon(id)` at the end of `openSavedDoc` (≤ `RECSUM_SWEEP_MAX`, recordings ≤
+  `RECSUM_OPEN_DAYS` old and ≤ `RECSUM_AUTO_MAX_BYTES`), `recSumRoleChanged` from `lessonRoleChanged`. Switch:
+  `polymath.recSum.auto` (`lessonPrefGet`).
+- **UI**: `#recSumBtn` on `#lessonPlayer`, `#recSumPanel` (allowed through the playback blocker, whose keydown
+  branch closes it on Escape), `recSumReplayOpen` / `recSumReplayClose` in `lessonPlay` / `lessonExitPlayback`;
+  `recSumPopAttach(pop, a, vid)` in `openVideoPop` for live class videos. `recSumFill` is the one body (summary /
+  working / failed / none + teacher buttons).
+- **video-playlist.js**: `summary` on lesson items, and `captions` / `summary` on a live class `file` item in our
+  bucket (optional, so older lists keep their hash). videos.html `showSummary` / `hideSummary` (`#vpSum`).
+- Run `node --test tools/lesson-summary-tests.mjs` (pure rules + the glue in a vm: ChatGPT refused → Gemini listens
+  → filed on the recording, captions reuse, failure + Try again, teacher/practice gates, recovery) and
+  `node tools/lesson-summary-check.mjs` (real Chromium: the replay panel, seek, Escape, student/teacher, videos.html
+  seek and phone; in CI).
+
 ## 🔀 Separate classes: one worksheet, one class (v1.235.0)
 
 - Zhi Kai: "why is the wed worksheet synced with monday. i duplicated for convenience only. i want different answer

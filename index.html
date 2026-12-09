@@ -4105,6 +4105,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="receipts.css?v=1.205.0">
 <link rel="stylesheet" href="file-actions.css?v=1.199.0">
 <link rel="stylesheet" href="class-separate.css?v=1.235.0">
+<link rel="stylesheet" href="lesson-summary.css?v=1.236.0">
 <link rel="stylesheet" href="worksheet-focus.css?v=1.200.0">
 <!-- 🎓 v1.201.0: a student's level and subject follow polymathlc.com.sg/student
      (pure rules, no dependencies — loaded early so the sign-in can use it) -->
@@ -5010,7 +5011,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
   </div>
 </div>
 <div class="lessonPlayer" id="lessonPlayer" hidden role="region" aria-label="Lesson replay">
-  <span id="lessonPlayerTitle" role="status"></span><button id="lessonCaptionBtn" hidden aria-pressed="false">CC</button><button id="lessonExportBtn" hidden title="Make this lesson into a 1920 × 1080 video file — the page, your writing, your camera and your voice">⬇ 1080p video</button><button id="lessonPlayerClose">Close replay</button>
+  <span id="lessonPlayerTitle" role="status"></span><button id="lessonCaptionBtn" hidden aria-pressed="false">CC</button><button id="recSumBtn" hidden aria-expanded="false" aria-controls="recSumPanel">📝 Summary</button><button id="lessonExportBtn" hidden title="Make this lesson into a 1920 × 1080 video file — the page, your writing, your camera and your voice">⬇ 1080p video</button><button id="lessonPlayerClose">Close replay</button>
   <div class="lessonLoad" id="lessonLoad" hidden>
     <div class="lessonLoadMeter" id="lessonLoadMeter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="How much of the lesson has loaded"><div class="lessonLoadFill" id="lessonLoadFill"></div></div>
     <span class="lessonLoadPct" id="lessonLoadPct" aria-hidden="true">Loading lesson · 0%</span>
@@ -5020,6 +5021,11 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 </div>
 </div>
 <div class="lessonCaption" id="lessonCaption" hidden role="status" aria-live="polite"></div>
+<div class="rsPanel" id="recSumPanel" hidden role="dialog" aria-modal="false" aria-labelledby="recSumPanelTitle">
+  <div class="rsHead"><h2 class="rsHeadTitle" id="recSumPanelTitle">📝 Lesson summary</h2><button type="button" class="rsClose" id="recSumClose" title="Close the summary" aria-label="Close the summary">✕</button></div>
+  <div class="rsBody" id="recSumBody"></div>
+  <div class="rsFoot" id="recSumFoot" hidden></div>
+</div>
 <div class="lessonCamWin" id="lessonCamWin" hidden role="region" aria-label="Lesson video">
   <div class="lessonCamWinBar" id="lessonCamWinBar" title="Drag to move the video">
     <svg class="lessonCamWinGrip" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>
@@ -6023,6 +6029,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
 <script src="account-email.js?v=1.194.0"></script>
+<script src="lesson-summary.js?v=1.236.0"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -6087,7 +6094,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.235.0';
+var APP_VERSION = 'v1.236.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -9685,6 +9692,8 @@ function openVideoPop(p, a) {
     vid.preload = 'metadata';
     vid.autoplay = true; // the user's tap is the gesture — play right away
     pop.appendChild(vid);
+    // 📝 A live class video's summary and moments, under it.
+    if (typeof recSumPopAttach === 'function') { try { recSumPopAttach(pop, a, vid); } catch (e) { console.warn(e); } }
   }
   p.wrap.appendChild(pop);
   // Tapping anywhere outside the player folds it away — the guaranteed way
@@ -12556,6 +12565,8 @@ function lessonGuardChange() {
   return true;
 }
 function lessonRoleChanged() {
+  // 📝 A summary being made is the teacher's, and stops with the account.
+  if (typeof recSumRoleChanged === 'function') recSumRoleChanged();
   $('lessonRecordBtn').style.display = lessonTeacher() ? '' : 'none';
   if (!lessonTeacher()) {
     // 🎞 An export is the teacher's, and never carries across to whoever
@@ -13264,6 +13275,8 @@ async function lessonSavePending() {
         if (lessonContextOK(job) && typeof csumAfterLesson === 'function') csumAfterLesson();
       });
     }
+    // 📝 …and the recording's own summary with its moments, from the copy still in memory.
+    if (lessonContextOK(job) && typeof recSumAfterLesson === 'function') recSumAfterLesson(job);
     if (job.backup) await job.backup;
     await lessonRecovery('delete', job.uid + '/' + job.docId).catch(function () {});
     if (lessonPending === job) lessonPending = null;
@@ -13379,6 +13392,8 @@ async function lessonPlay(a) {
     $('lessonExportBtn').hidden = !lessonTeacher();
     // 💬 Captions, when the lesson has them, load beside it.
     if (typeof lessonCaptionReplayLoad === 'function') { lessonCaptionSyncBtn(); lessonCaptionReplayLoad(pb); }
+    // 📝 The summary and its moments, when the recording has them.
+    if (typeof recSumReplayOpen === 'function') recSumReplayOpen(pb);
     pages.forEach(function (p) {
       var svg = el('svg', { viewBox: '0 0 ' + p.baseW + ' ' + p.baseH });
       svg.classList.add('lessonReplayOverlay'); svg.setAttribute('aria-hidden', 'true');
@@ -13535,6 +13550,7 @@ function lessonExitPlayback() {
   if (typeof lessonStepsHide === 'function') lessonStepsHide();
   $('lessonExportBtn').hidden = true;
   if (typeof lessonCaptionHide === 'function') lessonCaptionHide();
+  if (typeof recSumReplayClose === 'function') recSumReplayClose();
   // 🎬 A replay closed by the person watching ends the playlist it was part of.
   if (typeof lessonPlaylistExited === 'function') lessonPlaylistExited();
   if (!pb) return;
@@ -13631,8 +13647,15 @@ window.addEventListener('resize', function () { if (!$('lessonCamWin').hidden) {
 ['pointerdown', 'pointermove', 'pointerup', 'click', 'dblclick', 'wheel', 'touchstart', 'touchmove', 'touchend', 'paste', 'drop', 'keydown'].forEach(function (name) {
   document.addEventListener(name, function (e) {
     if (!lessonPlayback && !lessonOpening) return;
-    if (e.target.closest && e.target.closest('#lessonPlayer, #lessonCamWin, #playlistBar')) {
-      if (name === 'keydown') e.stopPropagation();
+    if (e.target.closest && e.target.closest('#lessonPlayer, #lessonCamWin, #playlistBar, #recSumPanel')) {
+      if (name === 'keydown') {
+        e.stopPropagation();
+        // 📝 Escape in the summary panel closes the panel, not the replay.
+        if (e.key === 'Escape' && e.target.closest('#recSumPanel') && typeof recSumReplayClose === 'function') {
+          e.preventDefault(); recSumReplayClose();
+          var rb = $('recSumBtn'); if (rb) rb.focus();
+        }
+      }
       return;
     }
     if (name === 'keydown' && e.key === 'Escape') lessonExitPlayback();
@@ -15274,6 +15297,656 @@ async function lessonExportMakeCaptions() {
 }
 $('lessonCaptionBtn').addEventListener('click', lessonCaptionBtnClick);
 /* ================= End lesson captions ================= */
+/* ================= 📝 Recording summaries — glue (v1.236.0) =================
+   Every recording on a worksheet — a ⏺ lesson recording and a 🎥 live class
+   video — can carry a SUMMARY and its TIMESTAMPED MOMENTS, and a tap on a
+   moment plays the recording from there. The rules (shape, prompts, parsing,
+   when it runs by itself, the painter) are lesson-summary.js; this is the
+   glue: where the words come from, where the file goes, and the panels.
+
+   - WHERE THE WORDS COME FROM, in order: the recording's own English
+     captions when it has them; otherwise ChatGPT listens (the captions'
+     whisper route, on the teacher's key); and when ChatGPT cannot — no key,
+     out of credit, refused — GEMINI LISTENS (askGeminiMedia: the sound
+     decoded here at 16 kHz mono, cut into four-minute WAV pieces). What was
+     heard is ALSO saved as the recording's captions, so CC works afterwards
+     and the next summary costs one text call.
+   - THE SUMMARY ITSELF goes through window.askGemini, Chung GPT's usual
+     route (ChatGPT first, Gemini behind it), grounded with aiGrounding('teach').
+   - KEYED TO THE RECORDING, NOT THE WORKSHEET: one file,
+     `lesson-recsum-<recording id>-<media hash>.json`, under the teacher-only
+     `lesson-` Storage rule. A recording that 🔀 Separate classes moved to
+     another worksheet keeps its summary, and a summary whose attach was
+     interrupted (the worksheet changed mid-run) is found again by its path.
+     The recording carries `summaryUrl` / `summaryPath` / `summaryAt`: on
+     `lessonRecording` for a lesson, on the annotation for a live class video.
+   - THE TEACHER MAKES IT (lessonTeacher() in every writer); everybody reads
+     it, here and on videos.html. Never in practice mode: the annotations are
+     a child's attempt then.
+   - BY ITSELF: after a lesson is saved (the recording is still in memory,
+     nothing is downloaded), and when the teacher opens a worksheet with a
+     recording from the last RECSUM_OPEN_DAYS days that has none (never one
+     over RECSUM_AUTO_MAX_BYTES). One at a time. A failure is remembered for
+     the visit and shown with Try again; it is never retried by itself.
+   - Everything is written with textContent. */
+var RECSUM_AUTO_PREF = 'polymath.recSum.auto';
+var RECSUM_OPEN_DAYS = 3;
+var RECSUM_AUTO_MAX_BYTES = 700 * 1024 * 1024;
+var RECSUM_OPEN_WAIT_MS = 20000;
+var RECSUM_AFTER_MS = 4000;
+var RECSUM_BUSY_WAIT_MS = 20000;
+var RECSUM_BUSY_MAX_MS = 45 * 60 * 1000;
+var RECSUM_FILE_LIMIT = 256 * 1024;
+var RECSUM_SUMMARY_TIMEOUT_MS = 180000;
+var RECSUM_PIECE_TIMEOUT_MS = 180000;
+var RECSUM_PARALLEL = 2;
+var RECSUM_SWEEP_MAX = 3;
+
+var recSumCache = {};     // summary url → cleaned summary
+var recSumFails = {};     // recording id → why it failed this visit
+var recSumJob = null;     // the one run in progress
+var recSumViews = [];     // open panels / video windows to repaint
+var recSumSweepTimer = 0;
+
+function recSumP() { return window.LessonSummary && window.LessonSummary.pure; }
+function recSumOn() { return lessonPrefGet(RECSUM_AUTO_PREF) !== false; }
+function recSumSetOn(on) { lessonPrefSet(RECSUM_AUTO_PREF, !!on); }
+function recSumUrlOk(u) { try { lessonAssetUrl(u); return true; } catch (e) { return false; } }
+// The object a recording's summary fields live on: its lessonRecording, or
+// the live class video annotation itself. null = not a recording of ours.
+function recSumHost(a) {
+  if (!a || a.type !== 'video' || typeof a.url !== 'string' || !a.url) return null;
+  if (a.lessonRecording && typeof a.lessonRecording === 'object') return a.lessonRecording;
+  if (a.liveClassVideo && recSumUrlOk(a.url)) return a;
+  return null;
+}
+function recSumIsLesson(a) { return !!(a && a.lessonRecording); }
+function recSumDuration(a) {
+  if (!a) return 0;
+  var d = a.lessonRecording ? Number(a.lessonRecording.duration) : Number(a.durationMs);
+  return d > 0 && isFinite(d) ? Math.round(d) : 0;
+}
+function recSumHas(a) { var h = recSumHost(a); return !!(h && typeof h.summaryUrl === 'string' && recSumUrlOk(h.summaryUrl)); }
+function recSumRunning(a) { return !!(recSumJob && a && recSumJob.id === a.id); }
+// FNV-1a over the media's storage path: the same recording id with another
+// file (a re-joined live class video) is another summary.
+function recSumHash(s) {
+  var h = 0x811c9dc5;
+  s = String(s || '');
+  for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36);
+}
+function recSumMediaPath(a) {
+  var h = recSumHost(a);
+  if (h && typeof h.audioPath === 'string' && h.audioPath) return h.audioPath;
+  try { return decodeURIComponent(new URL(a.url).pathname.split('/o/')[1] || a.url); } catch (e) { return String(a.url || ''); }
+}
+function recSumPath(a) {
+  var id = String(a && a.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || 'x';
+  return STORAGE_DIR + '/lesson-recsum-' + id + '-' + recSumHash(recSumMediaPath(a)) + '.json';
+}
+// The live annotation with this id on the open worksheet, when it may be written.
+function recSumLiveAnn(docId, id) {
+  if (practiceMode || currentDocId !== docId || !lessonTeacher()) return null;
+  return annotations.filter(function (x) { return x && x.id === id; })[0] || null;
+}
+
+/* ---- reading ---- */
+async function recSumLoad(a, signal) {
+  var h = recSumHost(a);
+  if (!h || !recSumHas(a)) return null;
+  if (recSumCache[h.summaryUrl]) return recSumCache[h.summaryUrl];
+  var res = await fetch(lessonAssetUrl(h.summaryUrl), { signal: signal, cache: 'no-cache' });
+  if (!res.ok) throw new Error('The summary could not be downloaded.');
+  var text = await res.text();
+  if (text.length > RECSUM_FILE_LIMIT) throw new Error('The summary file is too large.');
+  var sum = recSumP().cleanSummary(text, recSumDuration(a));
+  if (sum) recSumCache[h.summaryUrl] = sum;
+  return sum;
+}
+// A summary made while the worksheet changed is in Storage but not on the
+// recording: find it by its path. Attached only by the teacher; anyone else
+// just reads it.
+async function recSumRecover(a) {
+  if (!a || recSumHas(a) || !recSumHost(a) || typeof storage === 'undefined' || !storage) return null;
+  var url = '';
+  try { url = await storage.ref(recSumPath(a)).getDownloadURL(); } catch (e) { return null; }
+  if (!recSumUrlOk(url)) return null;
+  var live = recSumLiveAnn(currentDocId, a.id), host = recSumHost(live || a);
+  if (live && host) {
+    host.summaryUrl = url; host.summaryPath = recSumPath(a); host.summaryAt = Date.now();
+    setDirty(true);
+    if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
+    return recSumLoad(live).catch(function () { return null; });
+  }
+  try {
+    var res = await fetch(url, { cache: 'no-cache' });
+    if (!res.ok) return null;
+    var text = await res.text();
+    if (text.length > RECSUM_FILE_LIMIT) return null;
+    var sum = recSumP().cleanSummary(text, recSumDuration(a));
+    if (sum) recSumCache[url] = sum;
+    return sum;
+  } catch (e) { return null; }
+}
+// The recording's captions, for a lesson or a live class video alike.
+async function recSumCaptionsLoad(a, signal) {
+  var h = recSumHost(a);
+  if (!lessonCaptionUsable(h)) return null;
+  if (lessonCaptionCache[h.captionsUrl]) return lessonCaptionCache[h.captionsUrl];
+  var res = await fetch(lessonAssetUrl(h.captionsUrl), { signal: signal });
+  if (!res.ok) throw new Error('The captions could not be downloaded.');
+  var text = await res.text();
+  if (text.length > LESSON_CAPTION_FILE_LIMIT) throw new Error('The captions file is too large.');
+  var cues = lessonCaptionClean(JSON.parse(text));
+  lessonCaptionCache[h.captionsUrl] = cues;
+  return cues;
+}
+
+/* ---- hearing it ---- */
+async function recSumMedia(a, signal) {
+  var local = typeof lessonPreloadResponse === 'function' ? await lessonPreloadResponse(a.url).catch(function () { return null; }) : null;
+  var res = local || await fetch(lessonAssetUrl(a.url), { signal: signal });
+  if (!res.ok) throw new Error('The recording could not be downloaded.');
+  return res.blob();
+}
+// The sound as 16 kHz mono samples.
+async function recSumDecode(blob) {
+  var P = recSumP();
+  var Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!Ctx) throw new Error('This browser cannot prepare the recording’s sound.');
+  var decoded = await new Ctx(1, 1, P.GEMINI_RATE).decodeAudioData(await blob.arrayBuffer());
+  var len = decoded.length, chans = decoded.numberOfChannels, mono = new Float32Array(len);
+  for (var c = 0; c < chans; c++) {
+    var d = decoded.getChannelData(c);
+    for (var i = 0; i < len; i++) mono[i] += d[i] / chans;
+  }
+  return { samples: mono, rate: decoded.sampleRate };
+}
+function recSumBase64(buf) {
+  var bytes = new Uint8Array(buf), out = '', step = 0x8000;
+  for (var i = 0; i < bytes.length; i += step) out += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+  return btoa(out);
+}
+function recSumStop(message) { return Object.assign(new Error(message), { recSumStop: true }); }
+// Gemini listens, four minutes at a time, two pieces at once.
+async function recSumHearGemini(blob, a, say, alive, signal) {
+  var P = recSumP();
+  if (typeof window.askGeminiMedia !== 'function') throw new Error('Gemini is not ready yet. Reload the page and press Try again.');
+  say('Preparing the sound for Gemini…');
+  var dec = await recSumDecode(blob);
+  alive();
+  var pieces = P.piecePlan(dec.samples.length, dec.rate, P.GEMINI_PIECE_S);
+  if (!pieces.length) return [];
+  var hint = [docName, a.lessonRecording && a.lessonRecording.title].filter(Boolean).join(' — ');
+  hint = hint ? 'The lesson is about: ' + hint + '.' : '';
+  var results = new Array(pieces.length), next = 0, done = 0, failed = null;
+  async function hear(i) {
+    var p = pieces[i];
+    var data = recSumBase64(lessonCaptionWav(dec.samples.subarray(p.from, p.to), dec.rate));
+    var last = null;
+    for (var tries = 0; tries < 2; tries++) {
+      try {
+        var reply = await window.askGeminiMedia(P.transcribePrompt(i, pieces.length, p.ms, hint), {
+          system: P.TRANSCRIBE_SYS, json: true, maxOutputTokens: 8192, temperature: 0.1,
+          media: [{ mimeType: 'audio/wav', data: data }], timeoutMs: RECSUM_PIECE_TIMEOUT_MS, signal: signal });
+        return P.cuesFromGemini(reply, p.offsetMs, p.ms);
+      } catch (e) {
+        if ((e && e.name === 'AbortError') || (signal && signal.aborted)) throw e;
+        last = e;
+      }
+    }
+    throw new Error('Gemini could not hear part ' + (i + 1) + ' of the recording (' + ((last && last.message) || 'no answer') + ').');
+  }
+  async function worker() {
+    while (!failed && next < pieces.length) {
+      var i = next++;
+      try { results[i] = await hear(i); }
+      catch (e) { failed = failed || e; return; }
+      done++;
+      say(pieces.length > 1 ? 'Gemini is listening… ' + done + ' of ' + pieces.length : 'Gemini is listening…');
+      try { alive(); } catch (e) { failed = failed || e; return; }
+    }
+  }
+  say(pieces.length > 1 ? 'Gemini is listening… 0 of ' + pieces.length : 'Gemini is listening…');
+  var workers = [];
+  for (var w = 0; w < Math.min(RECSUM_PARALLEL, pieces.length); w++) workers.push(worker());
+  await Promise.all(workers);
+  if (failed) throw failed;
+  var cues = [];
+  results.forEach(function (r) { if (r) cues = cues.concat(r); });
+  return lessonCaptionClean({ cues: cues });
+}
+// ChatGPT listens when it can; Gemini when it cannot.
+async function recSumHear(blob, a, say, alive, signal) {
+  var key = typeof getOpenAiKey === 'function' ? getOpenAiKey() : '';
+  if (key) {
+    try {
+      say('Preparing the sound…');
+      var pieces = await lessonCaptionAudio(blob);
+      alive();
+      var prompt = [docName, a.lessonRecording && a.lessonRecording.title].filter(Boolean).join(' — ');
+      if (prompt) prompt = 'Topic: ' + prompt + '.';
+      var cues = [];
+      for (var i = 0; i < pieces.length; i++) {
+        say(pieces.length > 1 ? 'ChatGPT is listening… ' + (i + 1) + ' of ' + pieces.length : 'ChatGPT is listening…');
+        cues = cues.concat(await lessonCaptionTranscribe(pieces[i], key, prompt, signal));
+        alive();
+      }
+      cues = lessonCaptionClean({ cues: cues });
+      if (cues.length) return { cues: cues, source: 'whisper', model: LESSON_CAPTION_MODEL };
+    } catch (e) {
+      if ((e && e.name === 'AbortError') || (e && e.recSumStop)) throw e;
+      console.warn('ChatGPT could not listen; Gemini will:', e);
+      say('ChatGPT could not listen — Gemini is listening instead…');
+    }
+  }
+  var heard = await recSumHearGemini(blob, a, say, alive, signal);
+  return { cues: heard, source: 'gemini-audio', model: window.AI_GEMINI_MODEL || 'gemini' };
+}
+// What was heard becomes the recording's captions too (only when it had none).
+async function recSumSaveCaptions(a, job, cues, model) {
+  var h = recSumHost(a);
+  if (!h || lessonCaptionUsable(h) || !cues.length) return;
+  var ref = storage.ref(STORAGE_DIR + '/lesson-' + job.docId + '-' + String(a.id).replace(/[^A-Za-z0-9_-]/g, '') + '.captions.json');
+  var body = JSON.stringify({ version: 1, model: model, lang: LESSON_CAPTION_LANG, cues: cues });
+  await ref.put(new Blob([body], { type: 'application/json' }), { contentType: 'application/json', cacheControl: 'private,max-age=3600' });
+  var url = await ref.getDownloadURL();
+  lessonCaptionCache[url] = cues;
+  var live = recSumLiveAnn(job.docId, a.id), lh = recSumHost(live);
+  if (!lh) return;
+  lh.captionsUrl = url; lh.captionsPath = ref.fullPath; lh.captionsLang = LESSON_CAPTION_LANG;
+  setDirty(true);
+  if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
+  var pb = lessonPlayback;
+  if (pb && pb.ann && pb.ann.id === a.id) { pb.captions = cues; pb.captionsTried = true; lessonCaptionSyncBtn(); }
+}
+
+/* ---- writing it ---- */
+async function recSumWrite(cues, o, signal, say) {
+  var P = recSumP();
+  var transcript = P.transcriptText(cues);
+  if (!transcript) throw new Error('No speech could be heard in this recording.');
+  var system = P.SUMMARY_SYS + '\n\n' + aiGrounding('teach');
+  var prompt = P.summaryPrompt({ transcript: transcript, steps: o.steps, title: o.title, worksheet: o.worksheet,
+    level: o.level, subject: o.subject, durationMs: o.durationMs });
+  var last = null;
+  for (var tries = 0; tries < 2; tries++) {
+    var reply = await window.askGemini(prompt, { system: system, json: true, maxOutputTokens: 3000, temperature: 0.3,
+      timeoutMs: RECSUM_SUMMARY_TIMEOUT_MS, routeTimeoutMs: 90000, signal: signal,
+      onProgress: function (w) { say('Chung GPT: ' + w); } });
+    var call = window.aiLastCall || {};
+    var sum = P.cleanSummary(reply, o.durationMs, { at: Date.now(), engine: call.engine || '',
+      model: call.engine === 'gemini' ? (window.AI_GEMINI_MODEL || '') : '', source: o.source });
+    if (sum) return sum;
+    last = new Error('The summary came back empty.');
+    say('The summary came back empty — asking once more…');
+  }
+  throw last;
+}
+
+/* ---- one run ---- */
+async function recSumRun(a, opts) {
+  opts = opts || {};
+  var P = recSumP();
+  if (!P) throw new Error('The summary tool did not load. Reload the page.');
+  if (!lessonTeacher()) throw new Error('Only the teacher can make a summary.');
+  if (practiceMode) throw new Error('Finish practising before making a summary.');
+  if (!recSumHost(a)) throw new Error('That is not a recording that can be summarised.');
+  if (recSumJob) {
+    if (recSumJob.id === a.id) return recSumJob.promise;
+    throw new Error('Another recording is being summarised — wait for it to finish.');
+  }
+  var job = recSumJob = { id: a.id, ctl: new AbortController(), status: 'Starting…', docId: currentDocId,
+    uid: currentUser && currentUser.uid };
+  delete recSumFails[a.id];
+  var signal = job.ctl.signal;
+  function say(w) { job.status = w; recSumUiSync(); if (opts.say) { try { opts.say(w); } catch (e) {} } }
+  function alive() {
+    if (signal.aborted) throw Object.assign(new Error('Summary cancelled.'), { name: 'AbortError' });
+    if (!lessonTeacher() || !currentUser || currentUser.uid !== job.uid) throw recSumStop('The account changed, so the summary was stopped.');
+  }
+  recSumUiSync();
+  job.promise = (async function () {
+    try {
+      var dur = recSumDuration(a);
+      var cues = null, source = 'captions';
+      if (!opts.fresh) { try { cues = await recSumCaptionsLoad(a, signal); } catch (e) { cues = null; } }
+      alive();
+      if (!cues || !cues.length) {
+        say('Downloading the recording…');
+        var blob = opts.blob || await recSumMedia(a, signal);
+        alive();
+        var heard = await recSumHear(blob, a, say, alive, signal);
+        alive();
+        cues = heard.cues; source = heard.source;
+        if (!cues.length) throw new Error('No speech could be heard in this recording.');
+        if (!dur && cues.length) dur = cues[cues.length - 1].e;
+        say('Saving what was heard as captions…');
+        try { await recSumSaveCaptions(a, job, cues, heard.model); } catch (e) { console.warn('Captions not saved:', e); }
+        alive();
+      }
+      say('Chung GPT is writing the summary…');
+      var steps = opts.steps || (lessonPlayback && lessonPlayback.ann && lessonPlayback.ann.id === a.id && typeof lessonStepsShown !== 'undefined' ? lessonStepsShown : null);
+      var sum = await recSumWrite(cues, { steps: steps, title: a.lessonRecording && a.lessonRecording.title || a.label || '',
+        worksheet: docName || '', level: wsMeta.level || '', subject: wsMeta.subject || '', durationMs: dur, source: source }, signal, say);
+      alive();
+      say('Saving the summary…');
+      var ref = storage.ref(recSumPath(a));
+      await ref.put(new Blob([JSON.stringify(sum)], { type: 'application/json' }), { contentType: 'application/json', cacheControl: 'private,max-age=300' });
+      var url = await ref.getDownloadURL();
+      recSumCache[url] = sum;
+      var live = recSumLiveAnn(job.docId, a.id), lh = recSumHost(live);
+      if (lh) {
+        lh.summaryUrl = url; lh.summaryPath = ref.fullPath; lh.summaryAt = sum.at || Date.now();
+        setDirty(true);
+        if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
+      }
+      // The run that started on another worksheet keeps its summary in
+      // Storage; recSumRecover attaches it the next time that recording opens.
+      var h = recSumHost(a);
+      if (h && h !== lh) { h.summaryUrl = url; h.summaryPath = ref.fullPath; h.summaryAt = sum.at || Date.now(); }
+      return sum;
+    } catch (e) {
+      if (!(e && e.name === 'AbortError')) recSumFails[a.id] = (e && e.message) || 'The summary could not be made.';
+      throw e;
+    } finally {
+      if (recSumJob === job) recSumJob = null;
+      recSumUiSync();
+    }
+  })();
+  return job.promise;
+}
+function recSumCancel() { if (recSumJob) recSumJob.ctl.abort(); }
+
+/* ---- by itself ---- */
+function recSumPlanFor(trigger, a, extra) {
+  var ts = Number(a && a.ts);
+  return recSumP().plan(trigger, Object.assign({
+    teacher: lessonTeacher(), practice: !!practiceMode, auto: recSumOn(), has: recSumHas(a),
+    running: !!recSumJob, failed: !!(a && recSumFails[a.id]), ageMs: ts > 0 ? Date.now() - ts : -1,
+    openDays: RECSUM_OPEN_DAYS, maxBytes: RECSUM_AUTO_MAX_BYTES, bytes: 0
+  }, extra || {}));
+}
+// ⏺ After a lesson is saved: the recording is still in memory, so nothing is downloaded.
+function recSumAfterLesson(job) {
+  if (!job || !job.id || !recSumP()) return;
+  var docId = job.docId, started = Date.now(), blob = job.blob || job.raw, steps = job.manifest && job.manifest.steps;
+  function attempt() {
+    if (currentDocId !== docId) return;
+    var a = recSumLiveAnn(docId, job.id);
+    if (!a) return;
+    // A new recording, or one still saving, has the device first.
+    if (lessonBusy() || recSumJob) {
+      if (Date.now() - started < RECSUM_BUSY_MAX_MS) setTimeout(attempt, RECSUM_BUSY_WAIT_MS);
+      return;
+    }
+    if (!recSumPlanFor('lesson', a).run) return;
+    toast('📝 Writing a summary of this lesson, with its moments, in the background…', 4500);
+    recSumRun(a, { blob: blob, steps: steps }).then(function (sum) {
+      toast('📝 The lesson summary is ready' + (sum && sum.moments.length ? ' — ' + sum.moments.length + ' moments to jump to' : '') + '. Open the replay and press 📝 Summary.', 6500);
+    }).catch(function (e) {
+      if (e && e.name === 'AbortError') return;
+      toast('📝 The lesson summary could not be made (' + ((e && e.message) || 'no answer') + '). Open the replay, press 📝 Summary, then Try again.', 9000);
+    });
+  }
+  setTimeout(attempt, RECSUM_AFTER_MS);
+}
+// 📂 On opening a worksheet: recent recordings with no summary get one.
+function recSumSweepSoon(docId) {
+  clearTimeout(recSumSweepTimer);
+  if (!recSumP() || !lessonTeacher()) return;
+  recSumSweepTimer = setTimeout(function () { recSumSweep(docId).catch(function (e) { console.warn('Summary sweep:', e); }); }, RECSUM_OPEN_WAIT_MS);
+}
+async function recSumSweep(docId) {
+  if (currentDocId !== docId || !lessonTeacher() || practiceMode || lessonBusy() || recSumJob || !recSumOn()) return;
+  var list = annotations.filter(function (a) { return recSumHost(a) && !recSumHas(a); })
+    .filter(function (a) { return recSumPlanFor('open', a).run; })
+    .sort(function (x, y) { return (Number(y.ts) || 0) - (Number(x.ts) || 0); })
+    .slice(0, RECSUM_SWEEP_MAX);
+  var told = false;
+  for (var i = 0; i < list.length; i++) {
+    if (currentDocId !== docId || !lessonTeacher() || practiceMode || lessonBusy() || recSumJob) return;
+    var a = recSumLiveAnn(docId, list[i].id);
+    if (!a || recSumHas(a)) continue;
+    if (await recSumRecover(a)) continue;
+    var bytes = 0;
+    try { bytes = Number((await storage.refFromURL(a.url).getMetadata()).size) || 0; } catch (e) { bytes = 0; }
+    if (!recSumPlanFor('open', a, { bytes: bytes }).run) continue;
+    if (!told) { toast('📝 Writing summaries for this worksheet’s recent recordings in the background…', 4500); told = true; }
+    try { await recSumRun(a, {}); } catch (e) { if (e && (e.name === 'AbortError' || e.recSumStop)) return; }
+  }
+  if (told) toast('📝 Recording summaries are done. Open a recording and press 📝 Summary to see them.', 5500);
+}
+function recSumRoleChanged() {
+  if (recSumJob && (!lessonTeacher() || !currentUser || currentUser.uid !== recSumJob.uid)) recSumCancel();
+  if (!lessonTeacher()) clearTimeout(recSumSweepTimer);
+  recSumUiSync();
+}
+
+/* ---- the panels ---- */
+function recSumUiSync() {
+  recSumViews = recSumViews.filter(function (v) { return v.alive(); });
+  recSumViews.forEach(function (v) { try { v.render(); } catch (e) { console.warn(e); } });
+  if (typeof recSumBtnSync === 'function') recSumBtnSync();
+}
+function recSumEl(tag, cls, text) {
+  var n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+/* The body of a summary view for recording `a`: the summary, or where it
+   stands (being made / failed / none), plus the teacher's buttons. `seek`
+   plays the media from a time in ms. Returns the painter's handle. */
+function recSumFill(body, foot, a, sum, seek) {
+  var P = recSumP(), teacher = lessonTeacher() && !practiceMode;
+  while (body.firstChild) body.removeChild(body.firstChild);
+  while (foot.firstChild) foot.removeChild(foot.firstChild);
+  var handle = null;
+  if (recSumRunning(a)) {
+    var w = recSumEl('p', 'rsWorking');
+    w.appendChild(recSumEl('span', 'rsSpin'));
+    w.appendChild(recSumEl('span', '', recSumJob.status || 'Working…'));
+    body.appendChild(w);
+    if (sum) {
+      body.appendChild(recSumEl('p', 'rsStatus', 'The summary below is the one before; it is replaced when the new one is ready.'));
+      var old = recSumEl('div', '');
+      body.appendChild(old);
+      handle = LessonSummary.paint(old, sum, { onSeek: seek });
+    }
+  } else if (sum) {
+    handle = LessonSummary.paint(body, sum, { onSeek: seek });
+  } else if (recSumFails[a.id]) {
+    body.appendChild(recSumEl('p', 'rsStatus bad', recSumFails[a.id]));
+  } else {
+    body.appendChild(recSumEl('p', 'lsumEmpty', teacher
+      ? 'No summary yet. Chung GPT can listen to this recording and write what it covered, with the moments to jump to.'
+      : 'No summary for this recording yet.'));
+  }
+  if (teacher) {
+    var status = recSumEl('p', 'rsStatus' + (recSumFails[a.id] && !recSumRunning(a) ? ' bad' : ''));
+    status.textContent = recSumRunning(a) ? 'Runs in the background — you can close this.'
+      : recSumFails[a.id] ? 'It did not finish. Gemini is tried whenever ChatGPT cannot answer.'
+      : sum ? P.aboutLine(sum) : 'Uses the captions when there are some; otherwise Chung GPT listens first.';
+    foot.appendChild(status);
+    var act = recSumEl('button', 'rsBtn' + (sum && !recSumFails[a.id] ? '' : ' primary'));
+    act.type = 'button';
+    if (recSumRunning(a)) {
+      act.textContent = 'Stop';
+      act.addEventListener('click', function () { recSumCancel(); });
+    } else {
+      act.textContent = recSumFails[a.id] ? '↻ Try again' : sum ? '↻ Make it again' : '✨ Summarise this recording';
+      act.disabled = !!recSumJob;
+      act.title = recSumJob ? 'Another recording is being summarised' : '';
+      act.addEventListener('click', function () {
+        if (sum && !recSumFails[a.id] && !confirm('Make this summary again? The new one replaces it.')) return;
+        recSumRun(a, {}).catch(function (e) {
+          if (!(e && e.name === 'AbortError')) toast((e && e.message) || 'The summary could not be made.', 7000);
+        });
+      });
+    }
+    foot.appendChild(act);
+    var lab = recSumEl('label', 'rsStatus');
+    var box = document.createElement('input');
+    box.type = 'checkbox'; box.checked = recSumOn();
+    box.addEventListener('change', function () { recSumSetOn(box.checked); });
+    lab.appendChild(box);
+    lab.appendChild(document.createTextNode(' Summarise new recordings by themselves'));
+    foot.appendChild(lab);
+    foot.hidden = false;
+  } else foot.hidden = true;
+  return handle;
+}
+
+/* The replay's 📝 Summary button and panel. */
+var recSumPanel = null; // { pb, handle, sum, tried }
+function recSumBtnSync() {
+  var btn = $('recSumBtn'), pb = lessonPlayback;
+  if (!btn) return;
+  var a = pb && pb.ann;
+  var host = recSumHost(a), has = !!(pb && pb.sum);
+  btn.hidden = !host || !(has || lessonTeacher() || recSumHas(a));
+  btn.classList.toggle('busy', recSumRunning(a));
+  btn.classList.toggle('on', !!(recSumPanel && !$('recSumPanel').hidden));
+  btn.textContent = recSumRunning(a) ? '📝 Summarising…' : has ? '📝 Summary · ' + pb.sum.moments.length + ' moments' : '📝 Summary';
+  btn.title = has ? 'What this lesson covered, and the moments to jump to' : 'Write a summary of this lesson with its moments';
+  btn.setAttribute('aria-expanded', recSumPanel && !$('recSumPanel').hidden ? 'true' : 'false');
+}
+function recSumReplayOpen(pb) {
+  if (!pb || !recSumP()) return;
+  pb.sum = null;
+  recSumBtnSync();
+  var a = pb.ann;
+  if (!recSumHost(a)) return;
+  (recSumHas(a) ? recSumLoad(a) : recSumRecover(a)).then(function (sum) {
+    if (lessonPlayback !== pb) return;
+    pb.sum = sum || null;
+    recSumBtnSync();
+    if (recSumPanel && recSumPanel.pb === pb) recSumPanelRender();
+  }).catch(function () { /* a lesson plays perfectly well without its summary */ });
+}
+function recSumReplayClose() {
+  var panel = $('recSumPanel');
+  if (panel) panel.hidden = true;
+  recSumPanel = null;
+  recSumBtnSync();
+}
+function recSumPanelToggle() {
+  var panel = $('recSumPanel'), pb = lessonPlayback;
+  if (!panel || !pb) return;
+  if (!panel.hidden) { recSumReplayClose(); return; }
+  recSumPanel = { pb: pb, handle: null };
+  panel.hidden = false;
+  recSumPanelPlace();
+  recSumPanelRender();
+  recSumBtnSync();
+  var first = panel.querySelector('.lsumMoment.on, .lsumMoment, .rsBtn, .rsClose');
+  if (first && first.focus) { try { first.focus({ preventScroll: true }); } catch (e) {} }
+}
+function recSumPanelPlace() {
+  var panel = $('recSumPanel'), stack = $('barStack');
+  if (!panel) return;
+  panel.style.bottom = Math.round(18 + ((stack && stack.offsetHeight) || 90) + 12) + 'px';
+}
+function recSumPanelRender() {
+  var pb = lessonPlayback, panel = $('recSumPanel');
+  if (!recSumPanel || !pb || recSumPanel.pb !== pb || !panel || panel.hidden) return;
+  var a = pb.ann;
+  // A summary that arrived since (made here, or recovered) is read once.
+  var h = recSumHost(a);
+  if (!pb.sum && h && h.summaryUrl && recSumCache[h.summaryUrl]) pb.sum = recSumCache[h.summaryUrl];
+  $('recSumPanelTitle').textContent = pb.sum && pb.sum.title ? '📝 ' + pb.sum.title : '📝 Lesson summary';
+  recSumPanel.handle = recSumFill($('recSumBody'), $('recSumFoot'), a, pb.sum, function (t) {
+    if (lessonPlayback !== pb) return;
+    var media = lessonMedia();
+    media.currentTime = recSumP().seekSeconds(t);
+    var played = media.play();
+    if (played && typeof played.catch === 'function') played.catch(function () {});
+  });
+  // The title repeats in the panel's head: not twice.
+  var t = $('recSumBody').querySelector('.lsumTitle');
+  if (t && pb.sum && pb.sum.title) t.remove();
+  if (recSumPanel.handle) recSumPanel.handle.sync(lessonMedia().currentTime * 1000);
+}
+function recSumSyncTime() {
+  if (!recSumPanel || !recSumPanel.handle || !lessonPlayback || recSumPanel.pb !== lessonPlayback) return;
+  recSumPanel.handle.sync(lessonMedia().currentTime * 1000);
+}
+recSumViews.push({ alive: function () { return true; }, render: function () {
+  var pb = lessonPlayback;
+  if (pb && pb.ann) {
+    var h = recSumHost(pb.ann);
+    if (h && h.summaryUrl && recSumCache[h.summaryUrl] && pb.sum !== recSumCache[h.summaryUrl]) pb.sum = recSumCache[h.summaryUrl];
+  }
+  recSumPanelRender();
+} });
+
+/* 🎥 A live class video's window: a 📝 Summary button in its head and the
+   summary under the video. */
+function recSumPopAttach(pop, a, vid) {
+  if (!pop || !a || a.lessonRecording || !recSumHost(a) || !vid || !recSumP()) return;
+  var head = pop.querySelector('.videoPopHead');
+  if (!head) return;
+  var btn = recSumEl('button', 'rsPopBtn', '📝 Summary');
+  btn.type = 'button';
+  btn.title = 'What this class covered, and the moments to jump to';
+  btn.setAttribute('aria-expanded', 'false');
+  var box = recSumEl('div', 'rsPop');
+  box.hidden = true;
+  var body = recSumEl('div', ''), foot = recSumEl('div', 'rsFoot');
+  box.appendChild(body); box.appendChild(foot);
+  pop.appendChild(box);
+  head.insertBefore(btn, head.querySelector('a') || head.lastChild);
+  var state = { sum: null, handle: null };
+  function seek(t) {
+    vid.currentTime = recSumP().seekSeconds(t);
+    var p = vid.play();
+    if (p && typeof p.catch === 'function') p.catch(function () {});
+  }
+  function render() {
+    var h = recSumHost(a);
+    if (h && h.summaryUrl && recSumCache[h.summaryUrl]) state.sum = recSumCache[h.summaryUrl];
+    btn.textContent = recSumRunning(a) ? '📝 Summarising…' : state.sum ? '📝 Summary · ' + state.sum.moments.length : '📝 Summary';
+    btn.hidden = !(state.sum || lessonTeacher() || recSumHas(a));
+    btn.classList.toggle('on', !box.hidden);
+    if (box.hidden) return;
+    state.handle = recSumFill(body, foot, a, state.sum, seek);
+    if (state.handle) state.handle.sync(vid.currentTime * 1000);
+  }
+  btn.addEventListener('click', function (ev) {
+    ev.preventDefault(); ev.stopPropagation();
+    box.hidden = !box.hidden;
+    btn.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+    render();
+  });
+  ['pointerdown', 'keydown'].forEach(function (evt) { box.addEventListener(evt, function (ev) { ev.stopPropagation(); }); });
+  vid.addEventListener('timeupdate', function () { if (state.handle && !box.hidden) state.handle.sync(vid.currentTime * 1000); });
+  recSumViews.push({ alive: function () { return pop.isConnected; }, render: render });
+  render();
+  (recSumHas(a) ? recSumLoad(a) : recSumRecover(a)).then(function (sum) {
+    if (!pop.isConnected) return;
+    if (sum) state.sum = sum;
+    render();
+  }).catch(function () {});
+}
+
+(function recSumWire() {
+  var btn = $('recSumBtn'), panel = $('recSumPanel');
+  if (btn) btn.addEventListener('click', recSumPanelToggle);
+  if ($('recSumClose')) $('recSumClose').addEventListener('click', recSumReplayClose);
+  if (panel) {
+    // Keys typed in the panel stay in it: the page's one-letter tools must not fire.
+    panel.addEventListener('keydown', function (ev) {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') { ev.preventDefault(); recSumReplayClose(); var b = $('recSumBtn'); if (b) b.focus(); }
+    });
+    panel.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+  }
+  ['lessonAudio', 'lessonVideo'].forEach(function (key) { var m = $(key); if (m) m.addEventListener('timeupdate', recSumSyncTime); });
+  window.addEventListener('resize', function () { if (recSumPanel) recSumPanelPlace(); });
+})();
+/* ================= End recording summaries glue ================= */
 
 
 /* ================= 🎬 The worksheet's videos, one after another ================= */
@@ -40969,6 +41642,8 @@ async function openSavedDoc(id, data) {
     // ☁ A lesson whose last seconds never reached the cloud finishes saving now.
     if (typeof lessonResumePending === 'function') lessonResumePending(id);
     if (typeof lessonAutoAsk === 'function') lessonAutoAsk(id);
+    // 📝 Recent recordings without a summary get one, in the background.
+    if (typeof recSumSweepSoon === 'function') recSumSweepSoon(id);
     // ⏬ anyone but the teacher is offered the worksheet's recorded lessons first.
     if (typeof lessonPreloadOffer === 'function') lessonPreloadOffer(id);
   } catch (e) {
@@ -47824,6 +48499,16 @@ async function askGeminiRoutes(prompt, opts) {
   }
   window.aiLastCall = { engine: "", fellBack: attempted.length > 1, error: firstError ? String(firstError.message || firstError) : "No AI provider is configured", attempted };
   throw firstError || new Error("No AI provider is configured");
+};
+
+// 📝 Gemini with SOUND (or any inline media), Gemini alone: the recording
+// summaries' listening route, used exactly when ChatGPT cannot listen. The
+// media rides the same inlineData parts as a worksheet picture does.
+window.askGeminiMedia = async function askGeminiMedia(prompt, opts = {}) {
+  const media = Array.isArray(opts.media) ? opts.media : [];
+  return aiWithDeadline(function (signal) {
+    return askGeminiDirect(prompt, Object.assign({}, opts, { images: media, signal: signal }));
+  }, opts.timeoutMs, opts.signal);
 };
 
 // Gemini's ceiling is far below what a Pro-build widget is allowed to ask
