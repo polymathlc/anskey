@@ -5,6 +5,37 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 📝 v1.236.0 — Every recording summarises itself, with times you can tap
+
+**What it does.** A lesson recording (⏺ Record lesson) and a 🎥 live class video now carry a short **summary** —
+a title, two to four sentences on what was covered, up to five takeaways — and a list of **moments**: each question,
+each key explanation, each worked example and where homework was set, with its time. Tap a moment and the recording
+plays from just before it.
+
+**Where to find it.**
+- **In the replay** (tap a lesson's button on the page): **📝 Summary · 6 moments** on the replay bar opens the
+  summary beside the page. The moment playing now is lit as the lesson goes on. Escape closes the panel and leaves
+  the replay running.
+- **A live class video** (🎥 Live class pill): **📝 Summary** in the video window's title bar.
+- **The video page** (the QR code on the printed worksheet, and Polymath Online's lesson videos): the summary sits
+  under the player, the same moments, the same tap to jump.
+
+**By itself.** When a lesson recording finishes saving, Ans Key writes its summary in the background from the copy
+still on the iPad (nothing is downloaded again) and says when it is ready. When the teacher opens a worksheet, any
+recording from the last 3 days that has no summary gets one. Switch it off with *Summarise new recordings by
+themselves* in the panel. The teacher can always press **✨ Summarise this recording**, or **↻ Make it again**.
+
+**When ChatGPT is out of credit.** The words come from the recording's captions when it has them. Otherwise ChatGPT
+listens, and when it cannot (no key, no credit, refused) **Gemini listens instead**, four minutes at a time. What was
+heard is saved as the recording's **captions** too, so CC works on it afterwards. The summary itself goes through
+Chung GPT's usual route (ChatGPT, then Gemini). If it still cannot finish, the panel says why and offers
+**↻ Try again** — it is never retried by itself.
+
+**Kept with the recording.** Each summary is one small file named after the recording, not the worksheet, so a
+recording moved to another class's worksheet keeps it, and a summary that finished after the teacher had opened
+another worksheet is found and attached the next time that recording is opened. Students and the video page read it;
+only the teacher makes it.
+
 ## 🔀 v1.235.0 — Each class gets its own worksheet: separate answer keys, recordings and live classes
 
 **Why the Wednesday worksheet followed Monday's.** On Polymath Online, *Duplicate class* copied every worksheet

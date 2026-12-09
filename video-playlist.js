@@ -175,12 +175,20 @@
       if (r.title) it.title = r.title;
       if (r.captionsUrl && r.captionsLang === 'en') it.captions = r.captionsUrl;
       if (r.screen && r.frame === 'portrait') it.portrait = true;
+      // 📝 v1.236.0: the recording's summary and its moments (a file beside it).
+      if (r.summaryUrl) it.summary = r.summaryUrl;
       return it;
     }
     var c = classify(a.url);
     var out = { kind: c.kind, label: label, page: Number(a.page) };
     if (c.kind === 'youtube' || c.kind === 'drive') { out.id = c.id; out.open = a.url; }
     else out.url = c.url;
+    // 🎥📝 A live class video in our bucket carries its captions and its
+    // summary the same way a lesson does (optional: older lists keep their hash).
+    if (c.kind === 'file' && a.liveClassVideo) {
+      if (a.captionsUrl && a.captionsLang === 'en') out.captions = a.captionsUrl;
+      if (a.summaryUrl) out.summary = a.summaryUrl;
+    }
     return out;
   }
 
@@ -208,6 +216,7 @@
       // Optional, so a list hosted before lessons carried a date keeps its hash.
       var at = Math.round(finite(raw.at, 0));
       if (at >= AT_MIN && at < AT_MAX) out.at = at;
+      if (raw.summary) { var sm = cleanUrl(raw.summary); if (sm && lessonAssetOk(sm)) out.summary = sm; }
       return out;
     }
     if (kind === 'youtube') {
@@ -229,6 +238,11 @@
       var f = cleanUrl(raw.url);
       if (!f) return null;
       out.url = f;
+      // Only a file in our own bucket may bring captions or a summary.
+      if (lessonAssetOk(f)) {
+        if (raw.captions) { var fc = cleanUrl(raw.captions); if (fc && lessonAssetOk(fc)) out.captions = fc; }
+        if (raw.summary) { var fs = cleanUrl(raw.summary); if (fs && lessonAssetOk(fs)) out.summary = fs; }
+      }
       return out;
     }
     // A link that can only be opened in a new tab.
