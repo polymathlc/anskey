@@ -18,6 +18,35 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🔀 Separate classes: one worksheet, one class (v1.235.0)
+
+- Zhi Kai: "why is the wed worksheet synced with monday. i duplicated for convenience only. i want different answer
+  key and recordings and live class for them". Everything a class leaves (writing = the answer key, `answerKeys`,
+  lesson / live class pills, `doneDocs`) is ON the `pdfAnnotator` doc, so two classes listing one doc, or a copy that
+  started with the other class's writing (cer Duplicate class before online v1.25.0), share all of it.
+- **`class-separate.js`** (`window.ClassSeparate`: `pure`, `create(env)`). A FAMILY (`familiesOf`) = one doc in two
+  `onlineCourses` lists, or an original and its `onlineCopiedFrom` copies (≤ `FAMILY_MAX_DOCS`). `planFamily` gives
+  every class ONE doc: each annotation goes to the class whose lesson it was made in (`annTime`: the `newAnnId`
+  base-36 time or a recording's `ts` → `ownerOfTime`, Singapore weekday + lesson hour from the lesson clock's
+  3/5/7pm and 9/11am/1pm, `NEAR_HOURS`), writing outside any class's day stays (a copy's COPIED writing goes back to
+  the original's class), `answerKeys.<day>` go by weekday (`ownerOfDay`), never a `manual` key's day replaced, the
+  removed ones kept under `answerKeysSeparated`; a shared doc stays with its `onlineCourseId` class and every other
+  class gets `newDocFields` + `courseSwap` (same place in its list, `currentDocId`/`nextDocId`/`doneDocs` moved).
+  Keys are rebuilt (`akoPublishDoc`) only when writing or recordings changed.
+- **Never lose anything**: `clsepApply` writes `backupPayload` to `backupPath` (`pdf-annotator/lesson-separate-…json`,
+  the teacher-only `lesson-` rule) BEFORE any write, copies old key PDFs (`clsepCopyFile`), refuses while
+  `lessonBusy()`, `faFlush`es and reopens the open doc (`openSavedDoc`), writes through `writeAnnotations` with
+  `clsepAnnCtx`. A moved recording carries `lessonRecording.fromDoc`; **`lessonRecordingDocId(a, id)`** is what both
+  manifest checks ask, so it still replays. Never delete a doc, file or key entry here.
+- Glue between `🔀 Separate classes — glue` and `End separate classes glue` (`clsepTeacher` in every handler,
+  `clsepScan` / `clsepAutoScan` once per visit, `clsepKeep` = "keep as is" remembered per family signature in
+  `polymath.classSeparate.clean.v1:<uid>`), `#classSeparateBtn` (Print & PDF menu, `TEACHER_TOOLBAR_IDS`),
+  `clsepRoleChanged` in `applyRoleUI`. The window and notice write with textContent only.
+- cer online v1.25.0 stops new ones: Duplicate class copies clean (`dup.withAnswers` off), Browse copies a doc taught
+  in another lesson time (`Core.otherLessonTime`).
+- Run `node --test tools/class-separate-tests.mjs tools/class-summary-tests.mjs tools/export-tests.mjs`,
+  `node tools/recording-ui-tests.mjs` and `node tools/check-syntax.mjs`.
+
 ## 💬 Live class: the Message button and teacher-only messages (v1.233.0)
 
 - **Pure** (`live-class.js`): `msgDestinations(role, who, teacherId, present)` is the ONE place recipients are chosen

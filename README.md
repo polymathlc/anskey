@@ -5,6 +5,28 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🔀 v1.235.0 — Each class gets its own worksheet: separate answer keys, recordings and live classes
+
+**Why the Wednesday worksheet followed Monday's.** On Polymath Online, *Duplicate class* copied every worksheet
+WITH the Monday class's writing on it, and *📂 Browse Ans Key* could put the very same worksheet into a second class.
+Everything a class leaves on a worksheet lives on that worksheet: the writing (which is the answer key), the
+answer key PDF for each class day, the lesson recordings, the live class videos and whether it is "done". So the
+Wednesday copy started with Monday's answers, filed them as Wednesday's key, counted as done and moved the class on.
+
+**Now:**
+- **🔀 Separate classes** (Print & PDF menu, and a notice that appears by itself when Ans Key finds worksheets two
+  classes share). It shows, for each worksheet, what goes to which class, then on **Separate**:
+  - a worksheet two classes share stays with one class, and the other gets its own copy, in the same place in its list;
+  - writing and recordings go to the class whose lesson they were made in (worked out from when they were made:
+    Monday's 5pm lesson, Wednesday's 3pm lesson…); preparation written outside any lesson stays where it is;
+  - each day's answer key PDF goes to the class that met that day, and each class's key is rebuilt from its own writing;
+  - live class videos and lesson recordings still replay from their new worksheet.
+- **Nothing is deleted.** Every worksheet involved is backed up first, old answer key PDFs are copied and listed
+  under the worksheet, and anything the tool cannot place stays where it was.
+- **Polymath Online v1.25.0**: *Duplicate class* now makes clean copies (tick *Start from this class's writing* to
+  bring it, and the copy is then the new class's own); *Browse Ans Key* copies a worksheet taught in another lesson
+  time instead of sharing it.
+
 ## 🎟 v1.234.0 — A guest is never asked to register
 
 After a guest signed in (teacher's password, name from the list or typed in), Ans Key could still open the
