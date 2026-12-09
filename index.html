@@ -4104,6 +4104,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="class-summary.css?v=1.204.0">
 <link rel="stylesheet" href="receipts.css?v=1.205.0">
 <link rel="stylesheet" href="file-actions.css?v=1.199.0">
+<link rel="stylesheet" href="class-separate.css?v=1.235.0">
 <link rel="stylesheet" href="worksheet-focus.css?v=1.200.0">
 <!-- 🎓 v1.201.0: a student's level and subject follow polymathlc.com.sg/student
      (pure rules, no dependencies — loaded early so the sign-in can use it) -->
@@ -4449,6 +4450,10 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
     <button class="toolbarMenuItem btn" id="akoPublishBtn" title="Put this worksheet's answer key (with the video QR code) on Polymath Online under today's class — it also happens by itself after every lesson">
       <span aria-hidden="true">📄</span>
       <span class="btnLabel">Put answer key online</span>
+    </button>
+    <button class="toolbarMenuItem btn" id="classSeparateBtn" title="Separate classes — a worksheet two classes share (or a copy that came with the other class's writing) gives them one answer key, one set of recordings and one live class; this gives each class its own">
+      <span aria-hidden="true">🔀</span>
+      <span class="btnLabel">Separate classes</span>
     </button>
     <button class="toolbarMenuItem btn" id="classSummaryBtn" title="Class summary for parents — the key learning points, links, homework and important questions of each class, written after every lesson. Review it and, only if you choose, email it to parents from admin@polymathlc.com.sg">
       <span aria-hidden="true">🧾</span>
@@ -6082,7 +6087,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.234.0';
+var APP_VERSION = 'v1.235.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -13315,6 +13320,14 @@ async function lessonReadManifest(url, signal, onProgress) {
   }
   return JSON.parse(await new Blob(parts).text());
 }
+/* 🔀 The worksheet a lesson recording was MADE on: its own worksheet, or —
+   for a recording that Separate classes moved onto its class's own copy —
+   the one named in `lessonRecording.fromDoc` (its manifest names that one;
+   the PDF is the same file, which the hash check still proves). */
+function lessonRecordingDocId(a, id) {
+  var from = a && a.lessonRecording && a.lessonRecording.fromDoc;
+  return typeof from === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(from) ? from : id;
+}
 async function lessonPlay(a) {
   if (lessonBusy()) { toast('Finish saving the recording first.'); return; }
   if (lessonDocumentBusy()) { toast('Wait for the worksheet to finish saving or changing pages.'); return; }
@@ -13347,7 +13360,9 @@ async function lessonPlay(a) {
     if (lessonLoad === load) { load.manifest = 1; lessonLoadRender(); }
     if (controller.signal.aborted || epoch !== wsEpoch || id !== currentDocId) return;
     var manifest = result[0];
-    if (manifest.version !== 1 || manifest.worksheetId !== id || manifest.pdfHash !== result[1] || manifest.pageCount !== pages.length) {
+    // 🔀 A recording moved onto its own class's worksheet keeps the id of the
+    // worksheet it was recorded on (`fromDoc`), which its manifest names.
+    if (manifest.version !== 1 || manifest.worksheetId !== lessonRecordingDocId(a, id) || manifest.pdfHash !== result[1] || manifest.pageCount !== pages.length) {
       throw new Error('This recording belongs to an earlier version of the PDF. Open the original worksheet to replay it.');
     }
     var timeline = LessonReplayCore.parse(manifest.timeline);
@@ -14486,7 +14501,7 @@ async function lessonExportPrepare(job) {
   var result = await Promise.all([lessonReadManifest(a.lessonRecording.manifestUrl, signal), lessonPdfHash()]);
   lessonExportAlive(job);
   var manifest = result[0];
-  if (!manifest || manifest.version !== 1 || manifest.worksheetId !== job.docId || manifest.pdfHash !== result[1] ||
+  if (!manifest || manifest.version !== 1 || manifest.worksheetId !== lessonRecordingDocId(a, job.docId) || manifest.pdfHash !== result[1] ||
       manifest.pageCount !== pages.length) {
     throw new Error('This recording belongs to an earlier version of the PDF. Open the original worksheet to export it.');
   }
@@ -32225,7 +32240,7 @@ function isStudent() {
 /* Download and the two Print buttons are deliberately NOT in this list:
    students may keep — and print — a copy of any worksheet they can already
    open, so those buttons stay for everyone. */
-var TEACHER_TOOLBAR_IDS = ['uploadBtn', 'blankPageBtn', 'deletePageBtn', 'bankQBtn', 'livingAppBtn', 'livingLibBtn', 'printQrBtn', 'akoPublishBtn', 'classSummaryBtn', 'snipBtn', 'toolButtons', 'colorChips', 'strokeCtl', 'fontCtl',
+var TEACHER_TOOLBAR_IDS = ['uploadBtn', 'blankPageBtn', 'deletePageBtn', 'bankQBtn', 'livingAppBtn', 'livingLibBtn', 'printQrBtn', 'akoPublishBtn', 'classSummaryBtn', 'classSeparateBtn', 'snipBtn', 'toolButtons', 'colorChips', 'strokeCtl', 'fontCtl',
   'undoBtn', 'redoBtn', 'deleteBtn', 'stylusBtn', 'saveBtn', 'shareBtn'];
 var EMPTY_STATE_TEACHER_P = $('emptyState').querySelector('p').textContent;
 
@@ -32242,6 +32257,7 @@ function applyRoleUI() {
   lappRoleChanged();
   if (typeof penSelectCancel === 'function') penSelectCancel();   // a path belongs to the role that started it
   if (typeof snipRoleChanged === 'function') snipRoleChanged();   // a pinned answer is the teacher's alone
+  if (typeof clsepRoleChanged === 'function') clsepRoleChanged();   // 🔀 separating classes is the teacher's alone
   if (window.ConsultAlert) ConsultAlert.roleChanged();   // 🙋 a student asking for help is shown to the teacher alone
   if (typeof accountEmailRoleChanged === 'function') accountEmailRoleChanged();   // ✉ the email window is the teacher's alone
   if (typeof csumRoleChanged === 'function') csumRoleChanged();   // 🧾 class summaries and the parents' emails are the teacher's alone
@@ -36754,6 +36770,341 @@ async function faDeleteWorksheet(item, say) {
   return '🗑 Deleted “' + (d.name || 'Untitled') + '”' + (places.length ? ' and took it out of its class list.' : '.');
 }
 /* ================= End right-click actions glue ================= */
+/* ================= 🔀 Separate classes — glue (the rules and the window are class-separate.js) =================
+   v1.235.0. Zhi Kai duplicated Monday's worksheets for Wednesday "for
+   convenience only" and found Wednesday tied to Monday: one answer key, one
+   set of recordings, one live class. Everything a class leaves on a
+   worksheet lives ON its pdfAnnotator document, so two classes sharing one
+   document (or a copy that came with the other class's writing) share all
+   of it. This finds every such family and, only when the teacher presses
+   Separate, gives each class its own document holding only what that class
+   did (worked out from when each piece was written), after a full backup.
+   Teacher only, every read and write. */
+var clsep = null;
+var clsepAutoFor = '', clsepAutoTimer = null;
+var CLSEP_CLEAN_KEY = 'polymath.classSeparate.clean.v1:';
+function clsepTeacher() { return typeof faTeacher === 'function' && faTeacher(); }
+function clsepReady() { return !!(window.ClassSeparate && window.ClassSeparate.pure); }
+function clsepCtl() {
+  if (clsep || !clsepReady()) return clsep;
+  clsep = window.ClassSeparate.create({
+    teacher: clsepTeacher,
+    toast: toast,
+    scan: clsepScan,
+    apply: clsepApply,
+    keep: clsepKeep,
+    changed: clsepChanged
+  });
+  return clsep;
+}
+function clsepOpen() {
+  if (!clsepTeacher()) { toast('Only the teacher can separate classes.'); return; }
+  var ctl = clsepCtl();
+  if (!ctl) { toast('Separate classes is still loading — try again in a moment.'); return; }
+  ctl.open();
+}
+function clsepRoleChanged() {
+  if (clsep) clsep.roleChanged();
+  if (!clsepTeacher()) return;
+  var uid = currentUser && currentUser.uid;
+  if (!uid || clsepAutoFor === uid) return;
+  clsepAutoFor = uid;
+  clearTimeout(clsepAutoTimer);
+  // A while after sign-in, once the class lists are in: a quiet check.
+  clsepAutoTimer = setTimeout(clsepAutoScan, 30000);
+}
+async function clsepAutoScan() {
+  if (!clsepTeacher() || !clsepReady()) return;
+  if (typeof lessonBusy === 'function' && lessonBusy()) { clsepAutoTimer = setTimeout(clsepAutoScan, 120000); return; }
+  try {
+    var res = await clsepScan(null, true);
+    var n = res.items.length;
+    if (n && clsepTeacher()) clsepCtl().notice(n);
+  } catch (e) { console.warn('Separate classes: the quiet check could not run', e); }
+}
+function clsepCleanRead() {
+  try { var v = JSON.parse(localStorage.getItem(CLSEP_CLEAN_KEY + currentUser.uid) || '{}'); return v && typeof v === 'object' ? v : {}; }
+  catch (e) { return {}; }
+}
+function clsepCleanWrite(map) {
+  try {
+    var keys = Object.keys(map);
+    if (keys.length > 400) keys.slice(0, keys.length - 400).forEach(function (k) { delete map[k]; });
+    localStorage.setItem(CLSEP_CLEAN_KEY + currentUser.uid, JSON.stringify(map));
+  } catch (e) {}
+}
+
+/* id → document data, read ten at a time. */
+async function clsepReadDocs(ids) {
+  var out = {};
+  var list = ids.filter(function (id, i) { return window.ClassSeparate.pure.validDocId(id) && ids.indexOf(id) === i; });
+  for (var i = 0; i < list.length; i += 10) {
+    var group = list.slice(i, i + 10);
+    var snap = await db.collection(COLLECTION).where(firebase.firestore.FieldPath.documentId(), 'in', group).get();
+    snap.forEach(function (s) { out[s.id] = s.data() || {}; });
+  }
+  return out;
+}
+/* Every worksheet worth looking at: those in a class, and the originals of
+   copies (through copies of copies). */
+async function clsepGather(courses) {
+  var C = window.ClassSeparate.pure;
+  var docs = await clsepReadDocs(C.idsToRead(courses, {}));
+  for (var round = 0; round < 4; round++) {
+    var want = [];
+    Object.keys(docs).forEach(function (id) {
+      var from = docs[id] && docs[id].onlineCopiedFrom;
+      if (C.validDocId(from) && !docs[from] && want.indexOf(from) < 0) want.push(from);
+    });
+    if (!want.length) break;
+    var more = await clsepReadDocs(want);
+    var got = Object.keys(more);
+    got.forEach(function (id) { docs[id] = more[id]; });
+    // An original that is gone is simply not part of the family.
+    want.forEach(function (id) { if (!more[id]) docs[id] = docs[id] || null; });
+    if (!got.length) break;
+  }
+  Object.keys(docs).forEach(function (id) { if (!docs[id]) delete docs[id]; });
+  return docs;
+}
+async function clsepAnnsOf(fam, docs) {
+  var json = {}, anns = {};
+  for (var i = 0; i < fam.docIds.length; i++) {
+    var id = fam.docIds[i];
+    var text = await readAnnotationJson(docs[id]);
+    var list = window.ClassSeparate.pure.parseAnns(text);
+    if (!list) throw new Error('the writing on “' + ((docs[id] && docs[id].name) || id) + '” could not be read.');
+    json[id] = text || '[]';
+    anns[id] = list;
+  }
+  return { json: json, anns: anns };
+}
+
+/* The window's list (or, quietly, just the count). */
+async function clsepScan(say, quiet) {
+  if (!clsepTeacher()) throw new Error('only the teacher can do this.');
+  var C = window.ClassSeparate.pure;
+  if (typeof onlineCoursesReady === 'function') await onlineCoursesReady(8000);
+  if (!onlineCoursesRaw) throw new Error('the class lists are not available.');
+  var courses = onlineCoursesRaw;
+  if (say) say('Reading the worksheets of every class…');
+  var docs = await clsepGather(courses);
+  var found = C.familiesOf(courses, docs);
+  var uid = currentUser.uid;
+  var clean = clsepCleanRead();
+  var items = [];
+  for (var i = 0; i < found.families.length; i++) {
+    var fam = found.families[i];
+    if (C.keptAsIs(fam, docs)) continue;
+    if (fam.docIds.some(function (id) { return docs[id].ownerUid && docs[id].ownerUid !== uid; })) continue;
+    var sig = C.familySig(fam, docs, courses);
+    if (clean[fam.key] === sig) continue;
+    if (say) say('Checking “' + (docs[fam.root] || docs[fam.docIds[0]]).name + '” (' + (i + 1) + ' of ' + found.families.length + ')…');
+    var read;
+    try { read = await clsepAnnsOf(fam, docs); }
+    catch (e) { console.warn('Separate classes: a family could not be read', fam.key, e); continue; }
+    var plan = C.planFamily(fam, docs, read.anns);
+    if (!plan.changes) { clean[fam.key] = sig; continue; }
+    items.push({ fam: fam, plan: plan, sig: sig });
+    if (quiet && items.length >= 1 && i > 40) break;
+  }
+  clsepCleanWrite(clean);
+  if (say) say('');
+  return { items: items, skipped: found.skipped };
+}
+
+function clsepAnnCtx(overflow) {
+  return { overflow: !!overflow, lastUpload: { path: '', stamp: '' }, check: function () {}, apply: function () { return false; } };
+}
+
+/* Copies a Storage file (an answer key PDF about to be made again) to a
+   backup path; → { url, path } of the copy. */
+async function clsepCopyFile(fromPath, toPath) {
+  var url = await storage.ref(fromPath).getDownloadURL();
+  var resp = await fetch(url, { cache: 'no-store' });
+  if (!resp.ok) throw new Error('a file could not be read for the backup (HTTP ' + resp.status + ').');
+  var blob = await resp.blob();
+  var ref = storage.ref(toPath);
+  await ref.put(blob, { contentType: blob.type || 'application/pdf' });
+  return { url: await ref.getDownloadURL(), path: toPath };
+}
+
+/* Separates one family. Everything is read again first; nothing is written
+   before the backup is safely up. */
+async function clsepApply(item, say) {
+  var C = window.ClassSeparate.pure;
+  var FV = firebase.firestore.FieldValue;
+  if (!clsepTeacher()) throw new Error('only the teacher can do this.');
+  if (typeof lessonBusy === 'function' && lessonBusy()) throw new Error('stop the lesson recording first.');
+  var uid = currentUser.uid;
+  var stillTeacher = function () { if (!clsepTeacher() || !currentUser || currentUser.uid !== uid) throw new Error('the account changed.'); };
+  // The open worksheet's last strokes go up first, so they are counted.
+  var openHere = item.fam.docIds.indexOf(currentDocId) >= 0;
+  if (openHere) await faFlush();
+  say('Reading everything again…');
+  var courses = {};
+  var cids = Object.keys(item.fam.classes).filter(function (cid) { return !/^ws:/.test(cid); });
+  for (var c0 = 0; c0 < cids.length; c0++) {
+    var cs = await db.collection(ONLINE_COURSES).doc(cids[c0]).get();
+    if (cs.exists) courses[cids[c0]] = Object.assign({ id: cids[c0] }, cs.data());
+  }
+  Object.keys(onlineCoursesRaw || {}).forEach(function (id) { if (!courses[id]) courses[id] = onlineCoursesRaw[id]; });
+  var docs = await clsepReadDocs(item.fam.docIds);
+  var fam = C.familiesOf(courses, docs).families.filter(function (f) { return f.key === item.fam.key; })[0];
+  if (!fam) return { text: 'already separate.' };
+  var read = await clsepAnnsOf(fam, docs);
+  var plan = C.planFamily(fam, docs, read.anns);
+  if (!plan.changes) return { text: 'already separate.' };
+  stillTeacher();
+  var now = Date.now();
+
+  // 1. The backup: every document and every piece of writing, as they are.
+  say('Saving a backup…');
+  var backup = C.backupPayload(fam, docs, read.json, courses, now);
+  var backupAt = C.backupPath(STORAGE_DIR, fam.key, now);
+  await storage.ref(backupAt).put(new Blob([JSON.stringify(backup)], { type: 'application/json' }), { contentType: 'application/json' });
+  // …and every answer key PDF that is about to be made again.
+  var homes = Object.keys(plan.docs);
+  for (var h0 = 0; h0 < homes.length; h0++) {
+    var p0 = plan.docs[homes[h0]];
+    var days0 = Object.keys(p0.backupKeys);
+    for (var k0 = 0; k0 < days0.length; k0++) {
+      var e0 = p0.backupKeys[days0[k0]];
+      if (!e0 || typeof e0.path !== 'string' || e0.path.indexOf(STORAGE_DIR + '/') !== 0) continue;
+      try {
+        var copy = await clsepCopyFile(e0.path, STORAGE_DIR + '/lesson-separate-key-' + homes[h0] + '-' + days0[k0] + '-' + now + '.pdf');
+        p0.backupKeys[days0[k0]] = Object.assign({}, e0, { url: copy.url, path: copy.path, keptAt: now });
+      } catch (err) { console.warn('Separate classes: an old answer key PDF could not be copied (its entry is still kept)', err); }
+    }
+  }
+  stillTeacher();
+  var stamp = { v: C.VERSION, at: now, backup: backupAt, family: fam.key };
+  var finalId = {};
+
+  // 2. A new worksheet for every class that shared another's document.
+  for (var h1 = 0; h1 < homes.length; h1++) {
+    var home = homes[h1], p1 = plan.docs[home];
+    if (!p1.isNew) { finalId[home] = home; continue; }
+    var course = courses[p1.cid];
+    var from = docs[p1.from];
+    if (!course || !from) throw new Error('a class or its worksheet is no longer there.');
+    say('Making ' + C.classShort(course) + '’s own copy…');
+    var ref = db.collection(COLLECTION).doc();
+    var bytes = await onlinePdfBytes(from.storagePath, from.pdfVersion);
+    var storagePath = STORAGE_DIR + '/' + ref.id + '.pdf';
+    await storage.ref(storagePath).put(new Blob([bytes], { type: 'application/pdf' }), { contentType: 'application/pdf' });
+    var seq = (course.worksheetIds || []).indexOf(p1.from);
+    var fields = C.newDocFields(from, course, { storagePath: storagePath, seq: seq, fromId: p1.from });
+    if (from.pdfVersion) fields.pdfVersion = from.pdfVersion;
+    var keep = {};
+    Object.keys(p1.keysIn).forEach(function (day) { keep[day] = p1.keysIn[day]; });
+    if (Object.keys(keep).length) fields.answerKeys = keep;
+    fields.classSeparated = stamp;
+    fields.createdAt = FV.serverTimestamp();
+    fields.updatedAt = FV.serverTimestamp();
+    await ref.set(fields);
+    await writeAnnotations(ref.id, JSON.stringify(p1.anns), {}, clsepAnnCtx(false));
+    finalId[home] = ref.id;
+  }
+  stillTeacher();
+
+  // 3. The documents that stay: only their own class's pieces.
+  for (var h2 = 0; h2 < homes.length; h2++) {
+    var id2 = homes[h2], p2 = plan.docs[id2];
+    if (p2.isNew) continue;
+    var d2 = docs[id2];
+    say('Tidying ' + C.classShort(fam.classes[p2.cid]) + '’s worksheet…');
+    var extra = { classSeparated: stamp };
+    var keyPatch = {}, keptPatch = {};
+    p2.keysOut.forEach(function (day) { keyPatch[day] = FV.delete(); if (p2.backupKeys[day]) keptPatch[day] = p2.backupKeys[day]; });
+    Object.keys(p2.keysIn).forEach(function (day) { keyPatch[day] = p2.keysIn[day]; });
+    if (Object.keys(keyPatch).length) extra.answerKeys = keyPatch;
+    if (Object.keys(keptPatch).length) extra.answerKeysSeparated = keptPatch;
+    if (p2.recChanged) extra.videoPlaylist = FV.delete();
+    var realClass = courses[p2.cid];
+    if (realClass && (fam.classIdsOf[id2] || []).length > 1) {
+      extra.onlineCourseId = p2.cid;
+      extra.wsDay = realClass.day || '';
+      extra.wsSlot = (realClass.slot === 0 || realClass.slot === 1 || realClass.slot === 2) ? realClass.slot : null;
+      var at2 = (realClass.worksheetIds || []).indexOf(id2);
+      if (at2 >= 0) { extra.onlineSeq = at2; extra.listOrder = at2; }
+    }
+    if (p2.added || p2.removed) await writeAnnotations(id2, JSON.stringify(p2.anns), extra, clsepAnnCtx(!!d2.annotationsPath));
+    else { extra.updatedAt = FV.serverTimestamp(); await db.collection(COLLECTION).doc(id2).set(extra, { merge: true }); }
+  }
+  stillTeacher();
+
+  // 4. The class lists: each class now lists its own worksheet.
+  for (var h3 = 0; h3 < homes.length; h3++) {
+    var p3 = plan.docs[homes[h3]];
+    if (!p3.isNew) continue;
+    var newId = finalId[homes[h3]];
+    var cref = db.collection(ONLINE_COURSES).doc(p3.cid);
+    await db.runTransaction(async function (tx) {
+      var snap = await tx.get(cref);
+      if (!snap.exists) return;
+      var swap = C.courseSwap(snap.data() || {}, p3.from, newId);
+      if (!swap) return;
+      var up = { worksheetIds: swap.worksheetIds, updatedAt: FV.serverTimestamp() };
+      Object.keys(swap.set).forEach(function (k) { up[k] = swap.set[k]; });
+      swap.del.forEach(function (k) { up[k] = FV.delete(); });
+      tx.update(cref, up);
+    });
+  }
+
+  // 5. A class whose worksheet lost another class's writing is not "done"
+  // with it because of that writing (only while it is still on it).
+  for (var h4 = 0; h4 < homes.length; h4++) {
+    var p4 = plan.docs[homes[h4]];
+    if (p4.isNew || !p4.inkOut) continue;
+    var c4 = courses[p4.cid];
+    if (!c4 || !c4.doneDocs || !Object.prototype.hasOwnProperty.call(c4.doneDocs, homes[h4])) continue;
+    var now4 = onlineClockNow(c4, Date.now()) || c4;
+    var ids4 = Array.isArray(now4.worksheetIds) ? now4.worksheetIds : [];
+    if (ids4[now4.currentIndex] !== homes[h4]) continue;
+    var del4 = {}; del4['doneDocs.' + homes[h4]] = FV.delete();
+    try { await db.collection(ONLINE_COURSES).doc(p4.cid).update(del4); } catch (e) { console.warn('Separate classes: a done mark could not be taken off', e); }
+  }
+
+  // 6. The open worksheet comes back from its saved copy (never the old one
+  // on screen, or the next auto-save would write it back).
+  if (openHere && currentDocId && item.fam.docIds.indexOf(currentDocId) >= 0) {
+    say('Opening the worksheet again…');
+    dirty = false;
+    clearTimeout(autoSaveTimer);
+    try { await openSavedDoc(currentDocId, {}); } catch (e) { console.warn('Separate classes: the worksheet could not be reopened', e); }
+  }
+
+  // 7. The answer key PDFs, made again from each class's own writing.
+  var rebuilt = 0;
+  for (var h5 = 0; h5 < homes.length; h5++) {
+    var p5 = plan.docs[homes[h5]];
+    for (var r5 = 0; r5 < p5.rebuild.length; r5++) {
+      say('Making ' + C.classShort(fam.classes[p5.cid]) + '’s answer key for ' + p5.rebuild[r5] + '…');
+      try { var got = await akoPublishDoc(finalId[homes[h5]], p5.rebuild[r5]); if (got && typeof got === 'object') rebuilt++; }
+      catch (e) { console.warn('Separate classes: an answer key could not be made again', e); }
+    }
+  }
+  if (typeof onlineFocusChanged === 'function') onlineFocusChanged();
+  var made = plan.classes.filter(function (c) { return plan.docs[c.home] && plan.docs[c.home].isNew; }).map(function (c) { return c.short; });
+  return { text: 'each class has its own worksheet' + (made.length ? ' (new copy for ' + made.join(', ') + ')' : '') +
+    (rebuilt ? '; ' + rebuilt + ' answer key PDF' + (rebuilt === 1 ? '' : 's') + ' made again' : '') + '. Backup: ' + backupAt.split('/').pop() };
+}
+
+async function clsepKeep(item) {
+  if (!clsepTeacher()) throw new Error('only the teacher can do this.');
+  var batch = db.batch();
+  item.fam.docIds.forEach(function (id) { batch.set(db.collection(COLLECTION).doc(id), { classSeparateKeep: Date.now() }, { merge: true }); });
+  await batch.commit();
+}
+function clsepChanged() {
+  if (typeof qDocs !== 'undefined' && $('qDrawer') && $('qDrawer').classList.contains('open') && typeof loadQuestionsList === 'function') loadQuestionsList();
+}
+function clsepInit() {
+  var btn = $('classSeparateBtn');
+  if (btn) btn.addEventListener('click', function () { if (typeof closeToolbarMenus === 'function') closeToolbarMenus(false); clsepOpen(); });
+}
+/* ================= End separate classes glue ================= */
 
 /* ================= 🧾 Class summary — glue (the rules and the window are class-summary.js) =================
    After every class a summary for parents is written by itself: the key
@@ -47324,6 +47675,8 @@ loadAiNotePrefs();
 <script src="receipts.js?v=1.205.0"></script>
 <script>rcptInit();</script>
 <script src="file-actions.js?v=1.199.0"></script>
+<script src="class-separate.js?v=1.235.0"></script>
+<script>clsepInit();</script>
 <script src="worksheet-focus.js?v=1.200.0"></script>
 <script>wsFocusInit();</script>
 <script>lappInit();</script>
