@@ -30,7 +30,7 @@ test('the module loads with no DOM and exposes pure + create', () => {
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.233\.0/);
+  assert.match(html, /live-class\.js\?v=1\.238\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -363,7 +363,7 @@ test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
   assert.ok(html.indexOf('<script src="live-class.js?v=1.233.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.233\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.238\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -2320,4 +2320,36 @@ test('💬 the window: its own button on every tile, the bar, answers and hands;
   assert.match(css, /\.vcQmsg \{/);
   assert.match(css, /\.vcStrip \.vcTile \{ container-type: inline-size; \}/);
   assert.doesNotMatch(css, /\.vcTileUnread/);
+});
+
+// 🔤 v1.238.0: Zhi Kai's photo — the MCQ letters sat alone in the middle of
+// each box and the words ran on one line out of it, over the next option and
+// off the card. .vcBtn (nowrap, centred) and the start card's settings .vcOpt
+// (flex-wrap: wrap) both reached the question's option buttons.
+test('🔤 a long option has a row of its own, a short one keeps two columns', () => {
+  assert.equal(P.optionsLong(['Iron', 'Wood', 'Glass', 'Copper']), false);
+  assert.equal(P.optionsLong(['True', 'False']), false);
+  assert.equal(P.optionsLong(['They anchor the plant firmly to the ground', 'Iron']), true);
+  assert.equal(P.optionsLong('x'.repeat(80)), false, 'not a list');
+  assert.equal(P.optionsLong(['x'.repeat(P.OPTION_LONG_CHARS)]), false);
+  assert.equal(P.optionsLong(['x'.repeat(P.OPTION_LONG_CHARS + 1)]), true);
+  assert.match(src, /'vcOpts' \+ \(table \? ' vcOptsTable' : \(optionsLong\(q\.options\) \? ' vcOptsLong' : ''\)\)/);
+});
+
+test('🔤 the option words wrap inside their box on every view of the card', () => {
+  const rule = (sel) => { const m = css.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}')); assert.ok(m, sel); return m[1]; };
+  const opt = rule('.vcQ .vcBtn.vcOpt');
+  assert.match(opt, /white-space: normal/, 'never the button nowrap');
+  assert.match(opt, /justify-content: flex-start/, 'the letter beside the words, not centred alone');
+  assert.match(opt, /flex-wrap: nowrap/, 'never the settings card\'s wrap');
+  const text = rule('.vcQ .vcOptText');
+  assert.match(text, /min-width: 0/);
+  assert.match(text, /overflow-wrap: anywhere/);
+  assert.match(css, /\.vcQ \.vcOpts \{ margin-top: 0; padding-top: 0; border-top: 0;/, 'the settings card\'s rule line stays off the card');
+  assert.match(rule('.vcQ .vcOpts.vcOptsLong:not(.vcOptsTable)'), /grid-template-columns: 1fr/);
+  assert.match(rule('.vcQ .vcOptsTable .vcBtn.vcOpt'), /display: grid/, 'table options keep their columns');
+  assert.match(css, /minmax\(min\(200px, 100%\), 1fr\)/, 'a narrow card never holds a 200px column it cannot fit');
+  assert.match(css, /\.vcPv\[style\*="520px"\] \.vcPvLayer \.vcQ \.vcOpts:not\(\.vcOptsTable\):not\(\.vcOptsLong\)/, 'the tablet Student view keeps long options in one column');
+  // the fix must come AFTER the rules it beats only by specificity, never by order alone
+  assert.ok(css.indexOf('.vcQ .vcBtn.vcOpt {') > css.indexOf('.vcBtn {'));
 });

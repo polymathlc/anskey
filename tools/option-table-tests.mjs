@@ -24,7 +24,7 @@ test('options written as "Heading: cell; …" rows are a table; other options ar
 test('the live class draws table options as a table, loads option-table.js first, and every reader is told the rule', () => {
   const js = read('live-class.js');
   assert.match(js, /var table = optionTableOf\(q\.options\);/);
-  assert.match(js, /'vcOpts' \+ \(table \? ' vcOptsTable' : ''\)/);
+  assert.match(js, /'vcOpts' \+ \(table \? ' vcOptsTable' : \(optionsLong\(q\.options\) \? ' vcOptsLong' : ''\)\)/);
   assert.match(js, /root\.PolymathOptionTable/);
   assert.match(read('live-class.css'), /\.vcOptsTable \.vcOptHead, \.vcOptsTable \.vcOpt \{ display: grid;/);
   const html = read('index.html');

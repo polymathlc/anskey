@@ -18,6 +18,15 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🔤 Live class MCQ options wrap (v1.238.0)
+
+- Every option on the question card is a `.vcBtn` (nowrap, centred), and the start card's settings reuse the names
+  `.vcOpts` / `.vcOpt` (flex-wrap, a top border) later in live-class.css. Both reached the card: the letter sat alone
+  and the words ran on one line off the card. `.vcQ .vcBtn.vcOpt` / `.vcQ .vcOptText` / `.vcQ .vcOpts` beat them by
+  specificity; keep any new option style scoped under `.vcQ` and at least that specific.
+- Pure `optionsLong(options)` (> `OPTION_LONG_CHARS` 34) adds `.vcOptsLong` = one column, also in the tablet Student
+  view. Table options (`.vcOptsTable`) keep their grid. Run `node --test tools/live-class-tests.mjs tools/option-table-tests.mjs`.
+
 ## 📝 Recording summaries with timestamped moments (v1.236.0)
 
 - **`lesson-summary.js` / `.css`** (`window.LessonSummary`: `pure`, `paint`), loaded by index.html AND videos.html.

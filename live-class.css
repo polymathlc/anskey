@@ -352,7 +352,7 @@
 .vcQImg { max-width: 100%; max-height: 34vh; object-fit: contain; border-radius: 10px; border: 1px solid var(--line, #ececea); cursor: zoom-in; align-self: center; background: #fff; }
 .vcQImgWait { font-size: 13px; color: var(--ink-soft, #55554f); padding: 18px; text-align: center; border-radius: 10px; background: var(--bg-viewer, #f3f2f0); }
 .vcQBody { display: flex; flex-direction: column; gap: 10px; }
-.vcQ .vcOpts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.vcQ .vcOpts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 8px; }
 .vcOpt {
   display: flex; align-items: center; gap: 10px; text-align: left;
   min-height: 50px; padding: 10px 14px;
@@ -375,6 +375,24 @@
 .vcOptsTable .vcOptHead { padding: 0 16px; font-size: 13.5px; font-weight: 700; color: var(--ink-soft, #55554f); }
 .vcOptsTable .vcOptCell { text-align: center; overflow-wrap: anywhere; line-height: 1.35; }
 .vcOptsTable .vcOpt .vcOptCell { border-left: 1px solid var(--line, #ececea); }
+/* 🔤 The option's words wrap INSIDE its box (v1.238.0). Two rules from elsewhere
+   reached the question's options: .vcBtn's nowrap + centring (every option is a
+   button) and the start card's settings .vcOpt / .vcOpts (flex-wrap: wrap, a top
+   border), declared later in this file. Together they put the letter alone on a
+   line in the middle and the words on ONE unwrapped line under it, running out
+   of the box, into the next option and off the card. These rules are scoped to
+   the card (.vcQ) and specific enough to beat both, so every view of the card —
+   the child's pop-up, the teacher's Student view — draws the same box. */
+.vcQ .vcOpts { margin-top: 0; padding-top: 0; border-top: 0; min-width: 0; }
+.vcQ .vcOpts > * { min-width: 0; }
+.vcQ .vcBtn.vcOpt {
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start;
+  gap: 12px; white-space: normal; text-align: left; height: auto; max-width: 100%;
+  color: inherit; font-size: 15.5px; font-weight: 600; line-height: 1.4;
+}
+.vcQ .vcOptText { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; word-break: normal; hyphens: auto; }
+.vcQ .vcOptsTable .vcBtn.vcOpt { display: grid; }
+.vcQ .vcOpts.vcOptsLong:not(.vcOptsTable) { grid-template-columns: 1fr; }
 .vcBlankRow { display: flex; gap: 8px; }
 .vcBlank { font-size: 17px; }
 .vcQ textarea { font: inherit; font-size: 15.5px; line-height: 1.5; padding: 10px 12px; border: 1px solid var(--line, #dcdcd8); border-radius: 10px; width: 100%; resize: vertical; min-height: 96px; }
@@ -1083,7 +1101,7 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 .vcPvLayer { position: relative; inset: auto; min-height: 100%; padding: 46px 8px 8px; align-items: flex-end; }
 .vcPvLayer .vcQ { max-height: none; max-width: none; border-radius: 14px; padding: 14px; }
 .vcPvLayer .vcQ .vcOpts:not(.vcOptsTable) { grid-template-columns: 1fr; }
-.vcPv[style*="520px"] .vcPvLayer .vcQ .vcOpts:not(.vcOptsTable) { grid-template-columns: 1fr 1fr; }
+.vcPv[style*="520px"] .vcPvLayer .vcQ .vcOpts:not(.vcOptsTable):not(.vcOptsLong) { grid-template-columns: 1fr 1fr; }
 .vcPvFoot { flex: 0 0 auto; display: grid; gap: 6px; padding: 0 4px; font-size: 12.5px; line-height: 1.45; }
 .vcPvState { color: var(--ink-soft, #555); font-weight: 600; }
 .vcPvNote { color: var(--ink-soft, #555); }
