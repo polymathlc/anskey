@@ -90,6 +90,15 @@
     var T = root.PolymathOptionTable;
     return T && Array.isArray(options) ? T.fromOptions(options) : null;
   }
+  // 🔤 Long options get a row each (v1.238.0). Two columns of a sentence each
+  // wrap to a word or two a line, which a child cannot read at a glance; short
+  // options ("Iron", "True") stay side by side. One rule, read by the card.
+  var OPTION_LONG_CHARS = 34;
+  function optionsLong(options) {
+    if (!Array.isArray(options)) return false;
+    for (var i = 0; i < options.length; i++) if (str(options[i]).length > OPTION_LONG_CHARS) return true;
+    return false;
+  }
   function oneLine(v, max) { return str(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); }
   function randomId(prefix) {
     var a = '';
@@ -2814,7 +2823,7 @@
   }
 
   var pure = {
-    VERSION: VERSION, TOPIC: TOPIC, KINDS: KINDS, KIND_LABEL: KIND_LABEL, LIMITS: LIMITS,
+    VERSION: VERSION, TOPIC: TOPIC, OPTION_LONG_CHARS: OPTION_LONG_CHARS, optionsLong: optionsLong, KINDS: KINDS, KIND_LABEL: KIND_LABEL, LIMITS: LIMITS,
     cleanQuestion: cleanQuestion, questionForStudent: questionForStudent, meantFor: meantFor,
     cleanAnswer: cleanAnswer, normAnswer: normAnswer, numberOf: numberOf, blankMatches: blankMatches,
     autoMark: autoMark, answerText: answerText,
@@ -6750,7 +6759,7 @@
         // a header row of the printed headings, then each option one tappable
         // row. Anything else stays the buttons it always was.
         var table = optionTableOf(q.options);
-        var opts = el('div', 'vcOpts' + (table ? ' vcOptsTable' : ''));
+        var opts = el('div', 'vcOpts' + (table ? ' vcOptsTable' : (optionsLong(q.options) ? ' vcOptsLong' : '')));
         if (table) {
           opts.style.setProperty('--vc-cols', String(table.head.length));
           var head = el('div', 'vcOptHead');

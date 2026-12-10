@@ -5,6 +5,18 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🔤 v1.238.0 — Multiple-choice options wrap inside their boxes in the live class
+
+- A live class MCQ with sentence-long options drew each letter alone in the middle of its box and the option's words
+  on one unwrapped line under it, running out of the box, over the next option and off the card. The words now wrap
+  inside their own box beside the letter, and each box grows to fit.
+- Options longer than a short phrase get a row each (one column), so a child reads a whole sentence rather than two
+  words a line; short options ("Iron", "True") stay side by side. The teacher's 👁 Student view draws the same card.
+- Cause: every option is a button, and the buttons' `nowrap` + centring and the start card's settings rules (also
+  named `.vcOpt` / `.vcOpts`) reached the question card. The card's own rules now beat both.
+- Tested: `node --test tools/live-class-tests.mjs tools/option-table-tests.mjs`.
+
+
 ## 🎟 v1.237.0 — Tapping your name lets you straight in, with no sign-up anywhere
 
 - A child who signs in by tapping their name (👋 Guest, a personal link or a PIN) now goes straight into the app.
