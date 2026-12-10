@@ -6094,7 +6094,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.236.0';
+var APP_VERSION = 'v1.237.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -33461,6 +33461,16 @@ function openProfileModal(firstTime) {
     if (!firstTime) toast('You are signed in as a guest for this lesson. Your teacher keeps your level and subject.', 4000);
     return;
   }
+  // 🎟 v1.237.0: an ANONYMOUS account (a live class joined by tapping a name,
+  // a share link that ended) has no account to register — the "Welcome, tell
+  // us about yourself" window is a sign-up form to it. The way in for a child
+  // is their name: 👋 Guest sign-in, which signs them in with the centre's
+  // own pass and their level. Never the registration window.
+  if (currentUser && currentUser.isAnonymous && !isAdmin(currentUser)) {
+    if (typeof guestSignInAvailable === 'function' && guestSignInAvailable() && typeof guestSignInOpen === 'function') guestSignInOpen();
+    else toast('Tap 👋 Guest and choose your name to see your worksheets.', 5000);
+    return;
+  }
   var p = studentProfile || {};
   $('profileNameInput').value = p.name || (currentUser && currentUser.displayName) || '';
   profilePick = { level: p.level || '', subject: p.subject || '', days: (p.days || []).slice(),
@@ -48636,6 +48646,9 @@ async function askGeminiImageDirect(prompt, opts = {}) {
 </script>
 <!-- 🔐 Polymath student access (v1.0.0): the enrolment pop-up every Polymath app shares. A signed-in student is
      blocked here until an admin approves them at polymathlc.com.sg/student/#admin. Source: polymathlc/cer student/access-gate.js -->
-<script defer src="https://polymathlc.github.io/cer/student/access-gate.js?v=1.0.0" data-app="anskey"></script>
+<!-- 🎟 v1.237.0: gate v1.3.0 lets a CENTRE PASS straight in (a child signed in by tapping their name, PIN or
+     personal link: uid office-… / guest-…). The old gate asked them for the parent's name and email — the "sign up"
+     they kept meeting after 👋 Guest sign-in. The ?v= must name 1.3.0 or later (tools/guest-signin-tests.mjs). -->
+<script defer src="https://polymathlc.github.io/cer/student/access-gate.js?v=1.3.0" data-app="anskey"></script>
 </body>
 </html>
