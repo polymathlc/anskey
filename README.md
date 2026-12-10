@@ -5,6 +5,17 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🎟 v1.237.0 — Tapping your name lets you straight in, with no sign-up anywhere
+
+- A child who signs in by tapping their name (👋 Guest, a personal link or a PIN) now goes straight into the app.
+  What was still asking them to sign up was the shared Polymath enrolment pop-up ("parent's name and email"), which
+  treated every name sign-in as a brand-new family. It now recognises the centre's own name pass and stays away
+  (polymathlc/cer `student/access-gate.js` v1.3.0, which this page now loads).
+- A child in a live class who has not signed in yet is offered 👋 Guest (their name) when they open the worksheets,
+  never the "Welcome, tell us about yourself" set-up window.
+- `node --test tools/guest-signin-tests.mjs` now fails if the page loads an older gate, if the server mints a name
+  uid the gate would not recognise, or if anything but 👋 Guest is offered to an anonymous child.
+
 ## 📝 v1.236.0 — Every recording summarises itself, with times you can tap
 
 **What it does.** A lesson recording (⏺ Record lesson) and a 🎥 live class video now carry a short **summary** —

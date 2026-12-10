@@ -134,3 +134,62 @@ test('🎟 a guest is never asked to register: the uid alone decides, the server
   const tok = html.slice(html.indexOf('async function guestSignInToken'), html.indexOf('var GUEST_PROFILE_KEY'));
   assert.ok(tok.indexOf('guestProfileKeep(res)') > 0 && tok.indexOf('guestProfileKeep(res)') < tok.indexOf('signInWithCustomToken'));
 });
+
+/* 🎟 v1.237.0 — tapping your name grants access everywhere, with no sign-up.
+   Zhi Kai, 10 Dec 2026: "after logging into ans key app by just using the click
+   my name options, it should grant immediate access and there should be no
+   asking for sign up." v1.234.0 stopped Ans Key's OWN profile window, but the
+   shared student-access pop-up (polymathlc/cer student/access-gate.js, loaded
+   at the end of index.html) still treated a name-pass account as a new
+   family and asked for the parent's name and email. Gate v1.3.0 lets a centre
+   pass straight in; these checks keep every part of that in step. */
+test('🎟 the access gate this page loads is 1.3.0 or later (the one that lets a name pass in)', () => {
+  const m = /<script[^>]*src="https:\/\/polymathlc\.github\.io\/cer\/student\/access-gate\.js\?v=(\d+)\.(\d+)\.(\d+)"[^>]*data-app="anskey"/.exec(html);
+  assert.ok(m, 'the gate is loaded with a version');
+  const v = [+m[1], +m[2], +m[3]];
+  assert.ok(v[0] > 1 || (v[0] === 1 && v[1] >= 3), 'access-gate ?v=' + v.join('.') + ' predates the centre pass');
+});
+
+test('🎟 every uid the server mints for a name sign-in is one guestUidLike (and the gate) recognises', async () => {
+  const vmod = await import('node:vm');
+  const glue = html.slice(html.indexOf("var GUEST_PROFILE_KEY = 'polymath.guestProfile.v1';"), html.indexOf('function guestProfileKeep('));
+  const ctx = {};
+  vmod.createContext(ctx);
+  vmod.runInContext(glue, ctx);
+  const { createRequire } = await import('node:module');
+  const req = createRequire(import.meta.url);
+  let server = null;
+  try { server = req('../functions/live-class.js'); } catch (e) { /* functions deps not installed here */ }
+  const minted = server
+    ? [server.studyUid('fam1_kid2'), server.studyUid('A-b9_C-3'), server.guestUid('2026-12-10', '0123456789ab')]
+    : ['office-fam1-kid2', 'office-A-b9-C-3', 'guest-20261210-0123456789ab'];
+  for (const uid of minted) assert.equal(ctx.guestUidLike(uid), true, uid);
+  // The shared gate, when polymathlc/cer is checked out beside this repo, agrees on every case.
+  let gateSrc = null;
+  for (const p of ['../../cer/student/access-gate.js', '../../polymathlc/cer/student/access-gate.js']) {
+    try { gateSrc = fs.readFileSync(new URL(p, import.meta.url), 'utf8'); break; } catch (e) { /* not beside */ }
+  }
+  if (!gateSrc) return;
+  const sb = { setTimeout() {}, clearTimeout() {} }; sb.window = sb;
+  vmod.runInNewContext(gateSrc, sb);
+  const core = sb.PolymathAccess.core;
+  assert.equal(typeof core.isCentrePassUid, 'function', 'the gate beside this repo knows centre passes (v1.3.0+)');
+  const cases = minted.concat(['Xy7Lq0aBcDeFgHiJkLmNoPqRsTu1', 'office-', 'office-a_b', 'guest-20261210-0123456789AB', 'guest-2026121-0123456789ab', '']);
+  for (const uid of cases) assert.equal(core.isCentrePassUid(uid), ctx.guestUidLike(uid), 'gate and Ans Key disagree on ' + JSON.stringify(uid));
+  for (const uid of minted) assert.equal(core.needsGate({ uid, isAnonymous: false, providerData: [] }), false, uid + ' is never asked to sign up');
+});
+
+test('🎟 an anonymous child (a live class joined by name) is offered their name, never the registration window', () => {
+  const start = html.indexOf('function openProfileModal(firstTime) {');
+  const open = html.slice(start, html.indexOf('var p = studentProfile || {};', start));
+  const anon = open.indexOf('currentUser.isAnonymous');
+  assert.ok(anon > 0, 'openProfileModal turns an anonymous account away');
+  const branch = open.slice(anon, open.indexOf('return;', anon) + 7);
+  assert.match(branch, /guestSignInOpen\(\)/, 'it opens 👋 Guest sign-in instead');
+  assert.match(branch, /return;/);
+  // Every route to the registration window goes through that one door.
+  const direct = html.match(/\$\('profileModal'\)\.classList\.add\('open'\)/g) || [];
+  assert.equal(direct.length, 1, 'only openProfileModal opens the window');
+  const opener = html.lastIndexOf('function ', html.indexOf("$('profileModal').classList.add('open')"));
+  assert.equal(html.slice(opener, opener + 'function openProfileModal'.length), 'function openProfileModal');
+});

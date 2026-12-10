@@ -231,6 +231,21 @@ Guidance for Claude when working in this repo.
   (sections 3–3c run with automatic marks OFF to keep the Confirm flow covered; 3d checks the lock, automatic marks,
   tile controls, the class lock and messages). Needs the `ansKeyLiveClass` deploy.
 
+## 🎟 Tapping your name is the whole sign-in: no sign-up from ANY layer (v1.237.0)
+
+- Zhi Kai (third time asking): "after logging into ans key app by just using the click my name options, it should grant
+  immediate access and there should be no asking for sign up." v1.234.0 only closed Ans Key's own profile window. The
+  sign-up the child still met was the **shared student-access pop-up** (`<script … cer/student/access-gate.js?v=…
+  data-app="anskey">` at the end of index.html): it asked every non-anonymous, non-staff account for the parent's name
+  and email, and a name pass (`office-…` / `guest-…` custom token) is exactly that. Gate **v1.3.0** (polymathlc/cer)
+  has `isCentrePass(user)` (same two uid patterns as `guestUidLike`) and never asks one; phase `pass`.
+- **Keep the gate's `?v=` at 1.3.0 or later** (GitHub Pages caches the old file otherwise). The uid patterns live in
+  THREE places that must agree: `guestUidLike` here, `CENTRE_PASS_RES` in the gate, and what `functions/live-class.js`
+  mints (`studyUid`, `guestUid`). `tools/guest-signin-tests.mjs` checks all three (the gate when cer is checked out
+  beside this repo). A new kind of name pass means a pattern in all three.
+- `openProfileModal` also turns an ANONYMOUS account (a live class joined by name, an ended share link) to 👋 Guest
+  sign-in instead of the registration window. It stays the ONE door to `#profileModal` (tested).
+
 ## 🎟 A guest is never asked to register (v1.234.0)
 
 - Zhi Kai: "After guest sign in they are still asked to register." The "set up your profile" window opened whenever the
