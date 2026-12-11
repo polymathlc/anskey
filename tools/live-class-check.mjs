@@ -386,7 +386,7 @@ async function openPage(who, opts = {}) {
 }
 const win = page => page.locator('#vcWin');
 const mode = page => page.evaluate(() => { var w = document.getElementById('vcWin'); return w ? w.dataset.mode : ''; });
-// 🧹 v1.240.0: "✍ Write my own question" and ✨ AI send's "⚙ Settings" fold
+// 🧹 v1.241.0: "✍ Write my own question" and ✨ AI send's "⚙ Settings" fold
 // away. Open one (if it is closed) before using what is inside it.
 const openFold = (page, sel) => page.evaluate(s => { const d = document.querySelector(s); if (d && !d.open) d.querySelector('summary').click(); }, sel);
 async function until(fn, ms = 15000, step = 150) {
@@ -867,7 +867,7 @@ try {
   for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
   await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
 
-  /* 📸 v1.240.0: the screenshot shows the answer, so the teacher keeps it back. */
+  /* 📸 v1.241.0: the screenshot shows the answer, so the teacher keeps it back. */
   ok('📸 the screenshot goes to the class unless switched off', (await T.locator('.vcAiShotBtn').getAttribute('aria-checked')) === 'true');
   await T.locator('.vcAiShotBtn').click();
   ok('🙈 one tap keeps it back, and the switch says so', (await T.locator('.vcAiShotBtn').getAttribute('aria-checked')) === 'false' && await T.locator('.vcAiShot.off').isVisible());

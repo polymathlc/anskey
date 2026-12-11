@@ -5,6 +5,21 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 📸 v1.241.0 — Keep the screenshot from the class, an instruction box you can't miss, a tidier Ask panel
+
+- Zhi Kai (11 Dec 2026): "sometimes the screenshot contains the answer which i dont want. i want additional
+  instruction field to be obvious so i can direct the generation of questions. make the interface a lot cleaner."
+- ✨ AI send has a **📸 Students see the screenshot** switch (remembered). Off: the AI is told the class will not see
+  the picture, so the question carries everything a child needs in words; the teacher still sees the picture on the
+  board, marked "🙈 Only you see this picture", and no student's device is ever sent it, by any request.
+- The same switch sits on the picture in "✍ Write my own question".
+- The **instruction box** is at the top of ✨ AI send, with one-tap phrases (Don't give the answer away, Harder,
+  Easier, Use the keywords, Ask why, Change the numbers) that add or take out a phrase and never
+  touch what the teacher typed.
+- Cleaner: ✨ AI send's settings fold into one "⚙ Settings" line that says what they are, and writing a question by
+  hand folds into "✍ Write my own question" (open whenever something is in it).
+- Tested: `node --test tools/live-class-tests.mjs tools/live-book-tests.mjs`, `node tools/live-class-check.mjs` (CI).
+
 ## 🛋 v1.239.0 — Students can always join early and wait: the live class opens a waiting room by itself
 
 - Zhi Kai (11 Dec 2026): "always allow students to join early to wait for the live lesson without me starting it".

@@ -891,11 +891,6 @@
   #expandedTools .toolbarMenuItem { width: 28px; height: 28px; min-height: 28px; padding: 0; justify-content: center; }
   #expandedTools .btnLabel, #expandedTools kbd { display: none; }
   #expandToolsBtn { margin-top: 6px; border-top: 1px solid var(--line); border-radius: 0; }
-  /* ⋯ MORE TOOLS (v1.240.0) */
-  #moreTools[hidden] { display: none !important; }
-  #moreMenuBtn .toolbarMenuIcon { font-size: 18px; line-height: 1; font-weight: 700; }
-  #moreLayoutBtn { margin-top: 6px; border-top: 1px solid var(--line); border-radius: 0; }
-  #moreLayoutBtn[hidden] { display: none; }
   #dayMenu #dayDots { display: grid; gap: 5px; }
   #dayMenu .dayDot { width: 100%; height: auto; min-height: 36px; padding: 8px 12px; border-radius: 7px; justify-content: flex-start; font-size: 13px; }
   @media (pointer: coarse) { #expandedTools .toolbarMenuItem { width: 42px; height: 42px; } }
@@ -4076,7 +4071,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.240.0">
+<link rel="stylesheet" href="live-class.css?v=1.241.0">
 <link rel="stylesheet" href="question-bank.css">
 <link rel="stylesheet" href="living-apps.css">
 <link rel="stylesheet" href="living-library.css">
@@ -4099,7 +4094,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="consult-alert.css">
 <link rel="stylesheet" href="consult-answer.css">
 <link rel="stylesheet" href="gap-view.css">
-<link rel="stylesheet" href="live-book.css?v=1.240.0">
+<link rel="stylesheet" href="live-book.css?v=1.241.0">
 <link rel="stylesheet" href="lo-marks.css?v=1.188.0">
 <link rel="stylesheet" href="lo-view.css">
 <link rel="stylesheet" href="lo-practice.css?v=1.188.0">
@@ -4532,20 +4527,6 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
       <span class="btnLabel">My PDFs</span>
     </button>
-  <!-- ⋯ More (v1.240.0): buttons used now and then fold in here, so the toolbar
-       shows what is used every lesson. initMoreTools() moves them in at load;
-       the markup above is unchanged, so search, shortcuts and favourites still
-       find them. Search `MORE TOOLS`. -->
-  <div class="toolbarMenu" id="moreTools" hidden>
-    <button class="btn toolbarMenuBtn" id="moreMenuBtn" type="button" data-toolbar-menu="moreMenu" aria-expanded="false" aria-controls="moreMenu" title="More — buttons you use now and then">
-      <span class="toolbarMenuIcon" aria-hidden="true">⋯</span>
-      <span class="btnLabel">More</span><span class="menuChevron" aria-hidden="true">▾</span>
-    </button>
-    <div class="toolbarMenuPanel" id="moreMenu" role="group" aria-labelledby="moreMenuBtn" hidden>
-      <span class="menuCaption" id="moreMenuCaption">Used now and then — 🔎 search finds them too</span>
-      <button class="toolbarMenuItem" type="button" id="moreLayoutBtn" data-toolbar-layout aria-pressed="false">📌 Show these on the toolbar</button>
-    </div>
-  </div>
   </div>
 </div>
 
@@ -6043,7 +6024,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
-<script src="live-book.js?v=1.240.0"></script>
+<script src="live-book.js?v=1.241.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6113,7 +6094,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.240.0';
+var APP_VERSION = 'v1.241.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -34818,7 +34799,7 @@ var LIVE_READ_SYS = 'You read ONE question off a cropped picture of a primary sc
    directs the design: it can never ask for the answer to be shown to the class,
    because questionForStudent strips every answer whatever the reply says. */
 var LIVE_SHOT_SENT = 'The picture is sent to the students WITH your question, so you may refer to it ("in the diagram", "in the table above"). ';
-/* 📸 v1.240.0: the teacher kept the screenshot back (it shows the answer).
+/* 📸 v1.241.0: the teacher kept the screenshot back (it shows the answer).
    The class sees ONLY the words, so they must carry the whole question, and
    nothing the picture gives away may be copied into them. */
 var LIVE_SHOT_KEPT = 'The students will NOT see the picture: they get ONLY the words you write. Put everything they need into "text" (and the options) in words — ' +
@@ -46589,82 +46570,8 @@ function initToolbarMenus() {
 }
 /* ================= End toolbar dropdowns ================= */
 
-/* ================= ⋯ MORE TOOLS (v1.240.0) =================
-   Zhi Kai: "there are so many functions … clogging up … collapse them".
-   The buttons below are used now and then, not every lesson, so they fold
-   into one ⋯ More menu at the end of the toolbar. Each button is MOVED, not
-   copied: its id, click handler, shortcut and per-role display rule are the
-   same, so 🔎 search, favourites and every check still reach it. A comment
-   marks where each one lived, and "📌 Show these on the toolbar" puts them
-   all back there (remembered on this device). The More button shows only
-   when at least one of its buttons is shown for this role, so a student
-   never sees an empty menu. To fold another button in, add its id here. */
-var MORE_TOOL_IDS = ['livingLibBtn', 'liveCamBtn', 'runeDoorBtn', 'receiptBtn', 'heroClaimsBtn'];
-var MORE_TOOLS_KEY = 'polymath.moreTools.onToolbar';
-var moreToolsOut = false;
-var moreToolsSpots = {};
-
-function moreToolsButtons() {
-  return MORE_TOOL_IDS.map(function (id) { return $(id); }).filter(Boolean);
-}
-
-function moreToolsSync() {
-  var wrap = $('moreTools');
-  if (!wrap) return;
-  var shown = moreToolsButtons().some(function (b) { return b.style.display !== 'none' && !b.hidden; });
-  wrap.hidden = !shown;
-  var caption = $('moreMenuCaption');
-  if (caption) caption.hidden = moreToolsOut;
-}
-
-function setMoreToolsOut(out, remember) {
-  var panel = $('moreMenu'), layout = $('moreLayoutBtn');
-  if (!panel || !layout) return;
-  closeToolbarMenus(false);
-  moreToolsOut = !!out;
-  moreToolsButtons().forEach(function (b) {
-    var spot = moreToolsSpots[b.id];
-    if (moreToolsOut) {
-      if (spot && spot.parentNode) spot.parentNode.insertBefore(b, spot);
-      b.classList.remove('toolbarMenuItem');
-    } else {
-      panel.insertBefore(b, layout);
-      b.classList.add('toolbarMenuItem');
-    }
-  });
-  layout.textContent = moreToolsOut ? '⋯ Fold these back into More' : '📌 Show these on the toolbar';
-  layout.setAttribute('aria-pressed', String(moreToolsOut));
-  if (remember) {
-    try { localStorage.setItem(MORE_TOOLS_KEY, String(moreToolsOut)); } catch (e) {}
-  }
-  moreToolsSync();
-}
-
-function initMoreTools() {
-  var panel = $('moreMenu');
-  if (!panel) return;
-  moreToolsButtons().forEach(function (b) {
-    var spot = document.createComment(' ⋯ ' + b.id + ' lives here when it is on the toolbar ');
-    b.parentNode.insertBefore(spot, b);
-    moreToolsSpots[b.id] = spot;
-    // Each button's own role code sets style.display; follow it.
-    if (typeof MutationObserver === 'function') {
-      new MutationObserver(moreToolsSync).observe(b, { attributes: true, attributeFilter: ['style', 'hidden'] });
-    }
-  });
-  $('moreLayoutBtn').addEventListener('click', function () {
-    setMoreToolsOut(!moreToolsOut, true);
-    if (!$('moreTools').hidden) $('moreMenuBtn').focus();
-  });
-  var out = false;
-  try { out = localStorage.getItem(MORE_TOOLS_KEY) === 'true'; } catch (e) {}
-  setMoreToolsOut(out, false);
-}
-/* ================= End more tools ================= */
-
 /* ================= Wiring ================= */
 initToolbarMenus();
-initMoreTools();
 $('uploadBtn').addEventListener('click', openFilePicker);
 $('blankPageBtn').addEventListener('click', addBlankPage);
 $('deletePageBtn').addEventListener('click', function () { deletePage(); });
@@ -48445,7 +48352,7 @@ loadAiNotePrefs();
 <script>liveCamsInit();</script>
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
-<script src="live-class.js?v=1.240.0"></script>
+<script src="live-class.js?v=1.241.0"></script>
 <script>liveClassInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
 <script src="question-apps.js"></script>

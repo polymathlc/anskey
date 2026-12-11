@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.240.0';
+  var VERSION = '1.241.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -160,7 +160,7 @@
       var model = clean(q.model, LIMITS.answer);
       if (model) out.model = model;
     }
-    // 📸 v1.240.0: a picture only the teacher sees (it shows the answer) is
+    // 📸 v1.241.0: a picture only the teacher sees (it shows the answer) is
     // no question by itself: the words must carry it.
     var imgHidden = q.imgHidden === true;
     if (!text && (!q.img || imgHidden) && kind !== 'cloze') return null;
@@ -204,7 +204,7 @@
     // that fill them (keys) and the full answer (model) never leave the
     // teacher's device until the teacher shows the answer.
     if (c.kind === 'cloze') out.parts = c.parts.slice();
-    // 📸 v1.240.0: a picture the teacher kept back never reaches a student,
+    // 📸 v1.241.0: a picture the teacher kept back never reaches a student,
     // not even its ref (so it cannot be asked for by name).
     if (c.img && !c.imgHidden) out.img = { ref: c.img.ref, n: c.img.n };
     // 🔮 A prediction and its second round travel as flags only: never the answer.
@@ -214,7 +214,7 @@
     return out;
   }
 
-  // 📸 v1.240.0: the question pictures the class must never be sent (kept
+  // 📸 v1.241.0: the question pictures the class must never be sent (kept
   // for the teacher's marking only). A student's "needimg" for one is refused.
   function privateImageRefs(session) {
     var out = {};
@@ -1118,7 +1118,7 @@
   // The optional instruction: plain words, one paragraph, capped.
   function aiSendNoteClean(s) { return clean(str(s).replace(/\s+/g, ' '), AI_SEND_NOTE_MAX); }
   // What goes to the glue's env.readQuestion: plain data, capped.
-  // 📸 v1.240.0: `shot` false = the class will NOT see the screenshot (it
+  // 📸 v1.241.0: `shot` false = the class will NOT see the screenshot (it
   // shows the answer, say), so the glue tells Chung GPT to write everything
   // the question needs into words and never to give the answer away.
   function aiSendAsk(img, type, note, shot) {
@@ -1129,7 +1129,7 @@
     if (shot === false) out.shot = false;
     return out;
   }
-  /* 🎯 v1.240.0: one-tap phrases that direct the design. A tap ADDS the
+  /* 🎯 v1.241.0: one-tap phrases that direct the design. A tap ADDS the
      phrase to the instruction (never replaces what the teacher typed), once. */
   var AI_SEND_PRESETS = [
     { id: 'hide', label: '🙈 Don’t give the answer away', text: 'Do not give the answer away in the question or the options' },
@@ -1160,7 +1160,7 @@
     var out = (a.slice(0, i) + a.slice(i + b.length)).replace(/^[\s.;,]+/, '').replace(/\s*[.;,]\s*[.;,](\s*[.;,])*/g, '. ').replace(/[\s.;,]+$/, '');
     return aiSendNoteClean(out);
   }
-  // ⚙ v1.240.0: the folded settings in one line, so they need not be open to be known.
+  // ⚙ v1.241.0: the folded settings in one line, so they need not be open to be known.
   function aiSendSummary(prefs, name) {
     var p = prefs || {};
     var who = oneLine(name, 30) || 'Chung GPT';
@@ -2159,7 +2159,7 @@
       aiMark: p.aiMark !== false, aiReview: p.aiReview === true,
       // 🎯 v1.232.0: what ✨ AI send makes of a screenshot, and the teacher's standing instruction for it.
       aiSendType: aiSendTypeClean(p.aiSendType), aiSendNote: aiSendNoteClean(p.aiSendNote),
-      // 📸 v1.240.0: does ✨ AI send's screenshot go to the class? Off when it shows the answer.
+      // 📸 v1.241.0: does ✨ AI send's screenshot go to the class? Off when it shows the answer.
       aiSendShot: p.aiSendShot !== false,
       // 🔒 ✨ v1.228.0: the answer lock, and marks that count by themselves.
       lockSecs: p.lockSecs == null ? LOCK_DEFAULT : cleanLockSecs(p.lockSecs), autoCount: p.autoCount !== false, answerOnly: p.answerOnly === true, keyAuto: p.keyAuto !== false,
@@ -6080,7 +6080,7 @@
     }
     function onNeedImage(identity, ref) {
       if (!S.images[ref]) return;
-      // 📸 v1.240.0: a question picture the teacher kept back is never sent, by any request.
+      // 📸 v1.241.0: a question picture the teacher kept back is never sent, by any request.
       if (privateImageRefs(S.session)[ref]) return;
       sendImage(S.images[ref], ref, [identity]);
     }
@@ -6442,7 +6442,7 @@
     function pushQuestion(q, quiet) {
       var targets = q.to === 'all' ? null : q.to;
       var chain = Promise.resolve();
-      // 📸 v1.240.0: a picture kept back from the class is never sent.
+      // 📸 v1.241.0: a picture kept back from the class is never sent.
       var shotRef = studentImageRef(q);
       if (shotRef && S.images[shotRef]) chain = chain.then(function () { return sendImage(S.images[shotRef], shotRef, targets); });
       return chain.then(function () { return send({ t: 'q', q: questionForStudent(q) }, targets); }).then(function (ok) {
@@ -8480,7 +8480,7 @@
       // 🎯 v1.232.0: the type and the instruction are taken at the PRESS, so a
       // change made while Chung GPT is still reading applies to the next send.
       var type = aiSendTypeClean(S.prefs.aiSendType), note = aiSendNoteClean(S.prefs.aiSendNote);
-      // 📸 v1.240.0: and whether the class sees the screenshot.
+      // 📸 v1.241.0: and whether the class sees the screenshot.
       var shot = S.prefs.aiSendShot !== false;
       S.aiSend = 'crop';
       S.aiSendType = type;
@@ -8500,7 +8500,7 @@
               ? aiName() + ' could not find a question in that box. Drag round the whole question, or type it.'
               : aiName() + ' could not design a ' + AI_SEND_WORDS[type] + ' question from that box. Drag round more of the question, change the instruction, or try another type.');
           }
-          // 📸 v1.240.0: the screenshot goes out with the question unless the
+          // 📸 v1.241.0: the screenshot goes out with the question unless the
           // teacher switched it off; then it stays on this device (it still
           // helps Chung GPT mark) and the words carry the question.
           var c = Object.assign(blankCompose(got.kind), got, { img: img, imgHidden: !shot, to: to, pick: pick, ai: true, photo: true });
@@ -8539,7 +8539,7 @@
     }
     function paintAiSend(card) {
       if (!aiSendReady()) return;
-      /* 🧹 v1.240.0: the panel reads top to bottom in the order a teacher
+      /* 🧹 v1.241.0: the panel reads top to bottom in the order a teacher
          decides — what to make (the instruction, big and first), what type,
          does the class see the screenshot — then ONE button. The settings
          that are set once a term fold into ⚙ Settings, with a one-line
@@ -8627,7 +8627,7 @@
       typeRow.appendChild(types);
       row.appendChild(typeRow);
 
-      // 📸 v1.240.0: does the class see the screenshot? Off when it shows the answer.
+      // 📸 v1.241.0: does the class see the screenshot? Off when it shows the answer.
       var shotRow = el('div', 'vcAiShot' + (shot ? ' on' : ' off'));
       var sw = btn('vcSwitch vcAiShotBtn' + (shot ? ' on' : ''), '', shot
         ? 'The class sees the screenshot with the question. Turn this off when the screenshot shows the answer.'
@@ -8715,7 +8715,7 @@
       row.appendChild(opts);
       card.appendChild(row);
     }
-    // 🧹 v1.240.0: is there anything in the composer worth keeping it open for?
+    // 🧹 v1.241.0: is there anything in the composer worth keeping it open for?
     function composeHasContent(c) {
       if (!c) return false;
       if (oneLine(c.text, 5) || c.img || c.ai || c.again || c.keyFrom || oneLine(c.model, 5) || oneLine(c.accepted, 5)) return true;
@@ -8749,7 +8749,7 @@
       }));
       card.appendChild(quick);
 
-      /* 🧹 v1.240.0: writing a question by hand folds away. It opens by
+      /* 🧹 v1.241.0: writing a question by hand folds away. It opens by
          itself when it holds something (✨ "check it first", a question
          loaded from the hidden answers or the children's records, 🔁 ask
          again) and stays as the teacher leaves it otherwise. */
@@ -8792,7 +8792,7 @@
         th.addEventListener('click', function () { openBigPhoto(c.img); });
         pic.appendChild(th);
         pic.appendChild(btn('vcIcon', '✕', 'Take the picture off', function () { c.img = ''; c.imgHidden = false; paintSide(); }));
-        // 📸 v1.240.0: keep the picture but not show it to the class (it shows the answer).
+        // 📸 v1.241.0: keep the picture but not show it to the class (it shows the answer).
         var shotSw = btn('vcSwitch vcShotSwitch' + (c.imgHidden ? '' : ' on'), '', c.imgHidden
           ? 'Only you see it. Turn on to send it to the class with the question'
           : 'The class sees it with the question. Turn off when it shows the answer', function () {

@@ -164,8 +164,7 @@
     shapeMenu: 'Shapes menu',
     colorMenu: 'Colour menu',
     printMenu: 'Print & PDF menu',
-    lessonMenu: 'Notes & practice menu',
-    moreMenu: '⋯ More menu'
+    lessonMenu: 'Notes & practice menu'
   };
 
   /* Words that carry no meaning in a search ("open THE lasso"). */

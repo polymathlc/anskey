@@ -202,25 +202,6 @@ ok('nothing is filed while the page holds a practice attempt', practice === 0);
 
 console.log('\n📚 The window');
 ok('the teacher has the 📚 App library button', await page.evaluate(() => getComputedStyle($('livingLibBtn')).display !== 'none'));
-// ⋯ v1.240.0: the library is used now and then, so it lives in the ⋯ More menu.
-const more = await page.evaluate(() => {
-  const inMenu = !!$('moreMenu').contains($('livingLibBtn'));
-  const shown = !$('moreTools').hidden && getComputedStyle($('moreTools')).display !== 'none';
-  $('moreMenuBtn').click();
-  const open = !$('moreMenu').hidden;
-  const r = $('livingLibBtn').getBoundingClientRect();
-  const visibleInMenu = r.width > 0 && r.height > 0;
-  closeToolbarMenus(false);
-  $('moreLayoutBtn').click();                       // 📌 put them on the toolbar
-  const out = !$('moreMenu').contains($('livingLibBtn')) && $('toolbar').contains($('livingLibBtn')) && $('livingLibBtn').getBoundingClientRect().width > 0;
-  const remembered = localStorage.getItem('polymath.moreTools.onToolbar') === 'true';
-  $('moreLayoutBtn').click();                       // ⋯ and fold them back
-  const back = $('moreMenu').contains($('livingLibBtn')) && localStorage.getItem('polymath.moreTools.onToolbar') === 'false';
-  return { inMenu, shown, open, visibleInMenu, out, remembered, back };
-});
-ok('⋯ the App library sits in the More menu, which the teacher sees', more.inMenu && more.shown, JSON.stringify(more));
-ok('⋯ …the More menu opens and shows it', more.open && more.visibleInMenu, JSON.stringify(more));
-ok('⋯ …"Show these on the toolbar" puts it back, remembered, and folds back again', more.out && more.remembered && more.back, JSON.stringify(more));
 await page.evaluate(() => $('livingLibBtn').click());
 await page.waitForSelector('.llBack.in', { timeout: 3000 }).catch(() => {});
 await page.waitForFunction(() => document.querySelectorAll('.llRow').length === 1, null, { timeout: 3000 }).catch(() => {});
@@ -756,12 +737,11 @@ const student = await page.evaluate(async () => {
   const q = await lappAddQuestion({ src: 'data:image/png;base64,iVBORw0KGgo=', ratio: 2 }, { title: 'x', html: '<p>x</p>' });
   return {
     place, save, prompt, q, promptWin: !!document.querySelector('.lqBack'),
-    hidden: getComputedStyle($('livingLibBtn')).display === 'none', moreHidden: $('moreTools').hidden, opened, win: !!document.querySelector('.llBack.in'),
+    hidden: getComputedStyle($('livingLibBtn')).display === 'none', opened, win: !!document.querySelector('.llBack.in'),
     n, sets: window.__ll.sets.length - before, scan
   };
 });
 ok('a student has no library button', student.hidden);
-ok('⋯ …and no More menu at all: every button in it is the teacher\'s', student.moreHidden, JSON.stringify(student));
 ok('…and cannot add from it, save to it, ask for the prompt or add a question', /teacher/.test(student.place) && /teacher/.test(student.save) && student.prompt === false && !student.promptWin && !student.q, JSON.stringify(student));
 ok('…cannot open it, file into it or search with it', student.opened === false && !student.win && student.n === 0 && student.sets === 0 && /teacher/.test(student.scan), JSON.stringify(student));
 
