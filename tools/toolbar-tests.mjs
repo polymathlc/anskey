@@ -136,7 +136,7 @@ test('related controls live in labelled dropdowns with their original action ide
   for (const kind of ['line', 'arrow', 'brace', 'rect', 'ellipse']) assert(document.querySelector('#shapeMenu [data-tool="' + kind + '"]'));
   for (const id of ['printQBtn', 'printABtn']) assert($('printMenu').contains($(id)));
   for (const id of ['notesBtn', 'quickNoteBtn']) assert($('lessonMenu').contains($(id)));
-  // ⋯ v1.240.0: the least-used buttons moved, as themselves, into the More menu.
+  // ⋯ v1.242.0: the least-used buttons moved, as themselves, into the More menu.
   for (const id of ['downloadBtn', 'keyPdfBtn', 'akoPublishBtn', 'classSeparateBtn', 'printQrBtn', 'mmBtn', 'practiceMenuBtn',
     'runeDoorBtn', 'rewardBtn', 'classroomBattleBtn', 'heroClaimsBtn', 'liveCamBtn', 'codeWinBtn', 'deletePageBtn', 'bankQBtn',
     'qrReadBtn', 'zoomOutBtn', 'zoomInBtn', 'focusBtn', 'aiQuestionFocusBtn', 'aiShareViewBtn', 'receiptBtn', 'consultLogBtn'])
@@ -287,13 +287,13 @@ test('dropdown placement stays within a narrow viewport', () => {
   assert(Number.parseFloat($('printMenu').style.top) + $('printMenu').offsetHeight <= window.innerHeight - 8);
 });
 
-// ⋯ v1.240.0 — the More menu. The buttons moved into it are the originals,
+// ⋯ v1.242.0 — the More menu. The buttons moved into it are the originals,
 // so the old checks above still drive them by id; these check the menu itself.
 test('the More menu hides an empty section, hides itself when empty, and keeps 🙋 on the toolbar for a student', () => {
   const { c, $ } = harness();
   let teacher = true;
   c.isAdmin = () => teacher; c.isStudent = () => !teacher; c.currentUser = {};
-  vm.runInContext(cut('/* ================= ⋯ THE MORE MENU (v1.240.0)', '/* ================= End the More menu'), c);
+  vm.runInContext(cut('/* ================= ⋯ THE MORE MENU (v1.242.0)', '/* ================= End the More menu'), c);
   const panel = $('moreMenu'), wrap = $('moreTools'), btn = $('moreMenuBtn');
   const section = k => panel.querySelector('[data-more-section="' + k + '"]');
   // The teacher: the modules show their buttons; the consults button joins the admin section.

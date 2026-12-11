@@ -144,7 +144,7 @@ async function readAt(n, x0, y0, x1, y1) {
 console.log('\n🔳 The button and the layer');
 const btn = await page.evaluate(() => {
   const b = $('qrReadBtn'); const r = b.getBoundingClientRect();
-  // ⋯ v1.240.0: it lives in the toolbar's More menu, so it is laid out only while that is open.
+  // ⋯ v1.242.0: it lives in the toolbar's More menu, so it is laid out only while that is open.
   return { shown: !!b.closest('#moreMenu') && getComputedStyle(b).display !== 'none', key: b.getAttribute('data-key'), icon: !!b.querySelector('svg') };
 });
 ok('a Read QR button with a QR icon is in the toolbar\'s More menu (Shift+Q)', btn.shown && btn.key === 'Shift+Q' && btn.icon, JSON.stringify(btn));

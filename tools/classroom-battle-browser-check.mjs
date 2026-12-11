@@ -93,7 +93,7 @@ async function setup(delayProfiles = 0) {
     window.wheelRandom = () => 0;
     applyRewardVisibility();
   }, { delayProfiles });
-  // ⋯ v1.240.0: Battle lives in the toolbar's More menu.
+  // ⋯ v1.242.0: Battle lives in the toolbar's More menu.
   await page.click('#moreMenuBtn');
   await page.click('#classroomBattleBtn');
   await page.waitForFunction(() => !document.getElementById('cbStart').disabled);

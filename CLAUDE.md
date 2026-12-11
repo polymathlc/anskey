@@ -18,7 +18,7 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
-## ⋯ The More menu: least-used buttons tucked away (v1.240.0)
+## ⋯ The More menu: least-used buttons tucked away (v1.242.0)
 
 - Zhi Kai picked 18 groups to hide, "dont remove just hide". `#moreTools` > `#moreMenuBtn` + `#moreMenu` (a normal
   `.toolbarMenuPanel`, so `initToolbarMenus`, Escape, arrows and command search's closed-panel rule all apply) at the
@@ -36,6 +36,26 @@ Guidance for Claude when working in this repo.
   favourites, and the Tools button names the tool in hand.
 - Browser checks that press a moved button open `#moreMenuBtn` first (Playwright will not click a hidden one).
 - Run `node --test tools/toolbar-tests.mjs` (the menu itself) plus the usual suites.
+
+## 🧹 📸 A cleaner Ask panel and a screenshot switch (v1.241.0)
+
+Zhi Kai: the screenshot sometimes shows the answer; the instruction box should be obvious; the Ask panel and the
+toolbar were cluttered (the toolbar's ⋯ More menu is its own change).
+- **📸 Screenshot switch.** `prefs.aiSendShot` (default true, remembered). Off: `aiSendAsk(img, type, note, false)`
+  adds `shot: false`, the glue swaps `LIVE_SHOT_SENT` for `LIVE_SHOT_KEPT` in the design prompt (auto mode appends it),
+  and the composed question carries `imgHidden: true`. `cleanQuestion` keeps `img` + `imgHidden` (the teacher's board
+  still shows it, `.vcThumbPrivate` + "🙈 Only you see this picture"); `questionForStudent` drops a hidden `img`.
+  Every path that hands a picture to a student goes through `studentImageRef(q)`, and `onNeedImage` refuses refs in
+  `privateImageRefs(session)`. A hidden picture with no words is no question (null / refused with a message). The
+  manual composer has the same switch on its picture (`.vcShotSwitch`).
+- **🎯 Instruction box first.** `.vcAiNote` sits at the top of ✨ AI send, with `AI_SEND_PRESETS` chips that toggle a
+  phrase in or out (`aiSendNoteAdd` / `aiSendNoteDrop` / `aiSendNoteHas`, never touching the teacher's own words).
+- **🧹 Folded.** ✨ AI send's settings (check first, AI marks, marks count, 🔒 lock) are `<details class="vcAiOpts">`
+  with `aiSendSummary` saying them in one line; open state in `S.aiOptsOpen`. The manual composer is
+  `<details class="vcOwn">` ("✍ Write my own question"), open when `S.ownOpen` or `composeHasContent(c)` — a loaded
+  or half-written question is never hidden. In browser checks call `openFold(page, sel)` before using either.
+- `live-book.js` shares the live class version. Run `node --test tools/live-class-tests.mjs tools/live-book-tests.mjs`;
+  browser: `tools/live-class-check.mjs` (3b2).
 
 ## 🔤 Live class MCQ options wrap (v1.238.0)
 

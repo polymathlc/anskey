@@ -5,7 +5,7 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
-## ⋯ v1.240.0 — The buttons you rarely use are tucked into one "More" menu, and the worksheet gets the room
+## ⋯ v1.242.0 — The buttons you rarely use are tucked into one "More" menu, and the worksheet gets the room
 
 - Zhi Kai (11 Dec 2026): "numbers 1-18 all hide. dont remove just hide. then give more real estate to the worksheet
   so students can see more. make sure my live lesson etc still works as i have lessons tomorrow".
@@ -25,6 +25,21 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
   shows which of them is on).
 - Tested: `node --test tools/*-tests.mjs` and the browser checks (Live class with a real LiveKit server, Wheel,
   Battle, recording, command search, Read QR, install).
+
+## 📸 v1.241.0 — Keep the screenshot from the class, an instruction box you can't miss, a tidier Ask panel
+
+- Zhi Kai (11 Dec 2026): "sometimes the screenshot contains the answer which i dont want. i want additional
+  instruction field to be obvious so i can direct the generation of questions. make the interface a lot cleaner."
+- ✨ AI send has a **📸 Students see the screenshot** switch (remembered). Off: the AI is told the class will not see
+  the picture, so the question carries everything a child needs in words; the teacher still sees the picture on the
+  board, marked "🙈 Only you see this picture", and no student's device is ever sent it, by any request.
+- The same switch sits on the picture in "✍ Write my own question".
+- The **instruction box** is at the top of ✨ AI send, with one-tap phrases (Don't give the answer away, Harder,
+  Easier, Use the keywords, Ask why, Change the numbers) that add or take out a phrase and never
+  touch what the teacher typed.
+- Cleaner: ✨ AI send's settings fold into one "⚙ Settings" line that says what they are, and writing a question by
+  hand folds into "✍ Write my own question" (open whenever something is in it).
+- Tested: `node --test tools/live-class-tests.mjs tools/live-book-tests.mjs`, `node tools/live-class-check.mjs` (CI).
 
 ## 🛋 v1.239.0 — Students can always join early and wait: the live class opens a waiting room by itself
 
