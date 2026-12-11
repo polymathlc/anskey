@@ -18,6 +18,25 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## ⋯ The More menu: least-used buttons tucked away (v1.242.0)
+
+- Zhi Kai picked 18 groups to hide, "dont remove just hide". `#moreTools` > `#moreMenuBtn` + `#moreMenu` (a normal
+  `.toolbarMenuPanel`, so `initToolbarMenus`, Escape, arrows and command search's closed-panel rule all apply) at the
+  end of the toolbar, sections `.moreSection[data-more-section]`. **Each row is the ORIGINAL button, moved** (same
+  id, handler, `uiKeys` shortcut, `TEACHER_TOOLBAR_IDS` / module `style.display`). Never copy a button into it.
+- `moreMenuSync` (search `⋯ THE MORE MENU`) hides an empty section and the whole ⋯, lights it (`.moreOn`) while a row
+  is `.active`, dots it (`.moreHasNews`) while 🙋 is `.consultOn`; a MutationObserver on the panel re-runs it and it
+  writes only what changed (no loop). `moreItemShown` skips `.moreSection` so a hidden section can come back.
+- 🙋 `consultLogBtn` is the teacher's in the Admin section and goes back to `#consultLogHome` on the toolbar for
+  anyone else (it is a student's question box). `body.tbTeacher` hides the header's 📲 for the teacher only; their
+  install row is `#moreInstallBtn` (`data-pwa-hidden`), and the kit tag is `data-floating="never"`.
+- `renderAuthArea` builds Students / AI Engine / Syllabus into `#moreAccountItems` and 🖼️ Picture into
+  `#moreAiItems`, emptied at the top before any early return (a handover must not keep them).
+- Box / Pen select stay in the Tools menu: `#toolButtons [data-tool]` binds tools, restores `lastTool` and feeds
+  favourites, and the Tools button names the tool in hand.
+- Browser checks that press a moved button open `#moreMenuBtn` first (Playwright will not click a hidden one).
+- Run `node --test tools/toolbar-tests.mjs` (the menu itself) plus the usual suites.
+
 ## 🧹 📸 A cleaner Ask panel and a screenshot switch (v1.241.0)
 
 Zhi Kai: the screenshot sometimes shows the answer; the instruction box should be obvious; the Ask panel and the
