@@ -434,12 +434,16 @@ test('🚪 the lesson-time gate: Singapore time, early minutes, other days', () 
   assert.equal(lc.clockLabel(16 * 60 + 50), '4:50pm');
   assert.equal(lc.clockLabel(9 * 60), '9:00am');
   assert.equal(lc.joinGate('WED-2', WED_1655, 10).open, true, 'inside the ten minutes');
-  const early = lc.joinGate('WED-2', WED_1655, 4);
+  // 🛋 v1.239.0: always at least an hour early, whatever the saved setting.
+  assert.equal(lc.joinGate('WED-2', WED_1655, 4).open, true, 'a saved 4 minutes is lifted to an hour');
+  assert.equal(lc.earlyOf(4), lc.JOIN_EARLY_MIN);
+  assert.equal(lc.earlyOf(90), 90);
+  const early = lc.joinGate('WED-2', Date.UTC(2027, 0, 13, 7, 30), 4);
   assert.equal(early.open, false);
   assert.equal(early.reason, 'early');
   assert.equal(early.startsAt, Date.UTC(2027, 0, 13, 9, 0));
-  assert.equal(early.opensAt, Date.UTC(2027, 0, 13, 8, 56));
-  assert.match(early.message, /starts at 5:00pm\. You can join from 4:56pm/);
+  assert.equal(early.opensAt, Date.UTC(2027, 0, 13, 8, 0));
+  assert.match(early.message, /starts at 5:00pm\. You can join from 4:00pm/);
   assert.equal(lc.joinGate('WED-2', Date.UTC(2027, 0, 13, 13, 30), 10).open, true, 'a lesson running over is still open');
   const fri = lc.joinGate('FRI-2', WED_1655, 10);
   assert.equal(fri.reason, 'other_day');
@@ -450,7 +454,7 @@ test('🚪 the lesson-time gate: Singapore time, early minutes, other days', () 
   assert.equal(lc.cleanEarly(-5), 0);
   assert.equal(lc.cleanEarly(999), lc.EARLY_MAX);
   assert.equal(lc.cleanEarly('x'), lc.EARLY_DEFAULT);
-  assert.deepEqual(lc.cleanSettings(null), { earlyMin: 10, absentMode: 'auto', absentAfter: 10, catchUp: true, guestOn: true });
+  assert.deepEqual(lc.cleanSettings(null), { earlyMin: 60, absentMode: 'auto', absentAfter: 10, catchUp: true, guestOn: true });
   const later = lc.laterLessonToday({ slots: ['WED-3', 'SAT-1'] }, 'WED-2', WED_1655, 10, {});
   assert.equal(later.slot, 'WED-3');
   assert.match(later.message, /starts at 7:00pm/);
@@ -458,7 +462,7 @@ test('🚪 the lesson-time gate: Singapore time, early minutes, other days', () 
 });
 
 test('🚪 a student waits for the lesson time; the teacher can let them in', async () => {
-  const clock = { t: Date.UTC(2027, 0, 13, 8, 30) };   // 4:30pm Wednesday
+  const clock = { t: Date.UTC(2027, 0, 13, 7, 30) };   // 3:30pm Wednesday
   const db = fakeDb(ROSTER);
   const h = harness({ db, clock });
   await h.call(KEYS);
@@ -468,19 +472,19 @@ test('🚪 a student waits for the lesson time; the teacher can let them in', as
   assert.equal(roster.statusCode, 200);
   assert.equal(roster.body.gate.open, false);
   assert.equal(roster.body.students.length, 0, 'no names before the lesson time');
-  assert.equal(roster.body.gate.opensAt, Date.UTC(2027, 0, 13, 8, 50));
+  assert.equal(roster.body.gate.opensAt, Date.UTC(2027, 0, 13, 8, 0), 'an hour before the lesson');
   const st = await h.call({ action: 'status' }, { as: anonUser });
   assert.equal(st.body.gate.open, false);
   const tok = await h.call({ action: 'token', pick: { kind: 'roster', id: 'famA_sA1' } }, { as: anonUser });
   assert.equal(tok.statusCode, 403);
   assert.equal(tok.body.error.code, 'not_yet');
-  assert.match(tok.body.error.message, /4:50pm/);
-  // The teacher changes how early students may come in.
-  assert.equal((await h.call({ action: 'settings', earlyMin: 45 }, { as: anonUser })).body.error.code, 'teacher_only');
-  const set = await h.call({ action: 'settings', earlyMin: 45 }, { as: teacherUser });
-  assert.equal(set.body.settings.earlyMin, 45);
+  assert.match(tok.body.error.message, /4:00pm/);
+  // The teacher changes how early students may come in (never under an hour).
+  assert.equal((await h.call({ action: 'settings', earlyMin: 90 }, { as: anonUser })).body.error.code, 'teacher_only');
+  const set = await h.call({ action: 'settings', earlyMin: 90 }, { as: teacherUser });
+  assert.equal(set.body.settings.earlyMin, 90);
   assert.equal(set.body.gate.open, true);
-  assert.equal((await h.call({ action: 'status' }, { as: teacherUser })).body.settings.earlyMin, 45, 'kept for the next class');
+  assert.equal((await h.call({ action: 'status' }, { as: teacherUser })).body.settings.earlyMin, 90, 'kept for the next class');
   await h.call({ action: 'settings', earlyMin: 10 }, { as: teacherUser });
   assert.equal((await h.call({ action: 'token', pick: { kind: 'roster', id: 'famA_sA1' } }, { as: anonUser })).body.error.code, 'not_yet');
   // Let them in now.
@@ -633,7 +637,7 @@ test('🔗 a link from another class joins as a make-up, and the door still appl
   assert.equal(tok.statusCode, 200);
   assert.equal(tok.body.kind, 'makeup');
   // Too early for the Wednesday lesson: the link is right, the door is shut.
-  h.clock.t -= 40 * 60000;
+  h.clock.t -= 100 * 60000;
   const shut = await h.call({ action: 'pass', code: zoe.code }, { as: anonUser });
   assert.equal(shut.body.gate.open, false);
   assert.equal((await h.call({ action: 'token', pick: { kind: 'pass', code: zoe.code } }, { as: anonUser })).body.error.code, 'not_yet');
@@ -838,7 +842,7 @@ test('🙋 the lesson window: the slot\'s own times, or from when a moved lesson
   assert.equal(lc.absentDueAt(w, WED_1700 + 20 * 60000, 10), WED_1700 + 30 * 60000, 'a class opened late counts from when it opened');
   assert.equal(lc.cleanAbsentAfter(1), 3);
   assert.equal(lc.cleanAbsentAfter(99), 45);
-  assert.deepEqual(lc.cleanSettings(null), { earlyMin: 10, absentMode: 'auto', absentAfter: 10, catchUp: true, guestOn: true });
+  assert.deepEqual(lc.cleanSettings(null), { earlyMin: 60, absentMode: 'auto', absentAfter: 10, catchUp: true, guestOn: true });
   assert.equal(lc.cleanSettings({ absentMode: 'loud' }).absentMode, 'auto');
 });
 
@@ -1592,4 +1596,110 @@ test('🎟 a child /office has no level for is given the lesson\'s, so the profi
   assert.equal(row.level, 'P5');
   assert.equal(row.subject, 'science');
   assert.equal(row.tutorOnboard.students[0].level, 'P5');
+});
+
+/* ---------- 🛋 the waiting room: children come in before the teacher (v1.239.0) ---------- */
+test('🛋 lobbyFor: the lesson an early child waits for, the next one when too early, never one already taught', () => {
+  const taught = new Set(['WED-1', 'WED-2']);
+  const at1615 = Date.UTC(2027, 0, 13, 8, 15);
+  const pick = lc.lobbyFor(at1615, 10, taught, null, '');
+  assert.equal(pick.slot, 'WED-2', 'the 5pm lesson opens from 4pm (an hour, whatever the saved 10)');
+  assert.equal(pick.opensAt, Date.UTC(2027, 0, 13, 8, 0));
+  assert.ok(pick.until > Date.UTC(2027, 0, 13, 10, 45), 'kept until after the lesson ends');
+  const noon = lc.lobbyFor(Date.UTC(2027, 0, 13, 4, 0), 10, new Set(['WED-2']), null, '');
+  assert.equal(noon.slot, undefined);
+  assert.equal(noon.next.slot, 'WED-2');
+  assert.equal(noon.next.opensAt, Date.UTC(2027, 0, 13, 8, 0));
+  const ended = lc.lobbyFor(at1615, 10, taught, { slot: 'WED-2', startedAt: Date.UTC(2027, 0, 13, 8, 5), closedAt: Date.UTC(2027, 0, 13, 8, 10) }, '');
+  assert.equal(ended.slot, undefined, 'the teacher already opened and ended it');
+  assert.equal(lc.lobbyFor(Date.UTC(2027, 0, 13, 10, 0), 10, taught, null, '').slot, undefined, 'half an hour after the start the teacher is not coming');
+  assert.equal(lc.lobbyFor(at1615, 10, new Set(), null, 'WED-2').slot, 'WED-2', 'a trial booking names its own lesson');
+  assert.equal(lc.doorOpen({ lobby: true }), true);
+  assert.equal(lc.doorOpen({ waitRoom: true }), true);
+  assert.equal(lc.doorOpen({}), false);
+});
+
+test('🛋 a child arriving before the teacher opens the waiting room; the teacher walks into the same room', async () => {
+  const clock = { t: Date.UTC(2027, 0, 13, 8, 20) };   // 4:20pm, the 5pm class
+  const db = fakeDb(ROSTER);
+  const h = harness({ db, clock });
+  await h.call(KEYS);
+  assert.equal((await h.call({ action: 'status' }, { as: anonUser })).body.open, false);
+  const lob = await h.call({ action: 'lobby' }, { as: anonUser });
+  assert.equal(lob.statusCode, 200);
+  assert.equal(lob.body.lobbyOpened, true);
+  assert.equal(lob.body.open, true);
+  assert.equal(lob.body.lobby, true);
+  assert.equal(lob.body.slot, SLOT);
+  assert.equal(db.store.get('liveClassRooms/main').lobby, true, 'the mirror brings every waiting child in');
+  const again = await h.call({ action: 'lobby' }, { as: studentUser });
+  assert.equal(again.body.lobbyOpened, false);
+  assert.equal(again.body.epoch, lob.body.epoch, 'the second child finds the same room');
+  const st = await h.call({ action: 'status' }, { as: anonUser });
+  assert.equal(st.body.gate.open, true, 'no door to wait at: they are early on purpose');
+  const tok = await h.call({ action: 'token', pick: { kind: 'roster', id: 'famA_sA1' } }, { as: anonUser });
+  assert.equal(tok.statusCode, 200);
+  assert.equal(tok.body.lobby, true);
+  // A make-up child from another day's class still comes in only as a make-up would.
+  assert.equal((await h.call({ action: 'roster' }, { as: anonUser })).body.students.length >= 1, true);
+  // The teacher starts the class 10 minutes late, even pressing "new class".
+  clock.t = Date.UTC(2027, 0, 13, 9, 10);
+  const opened = await h.call({ action: 'open', slot: SLOT, fresh: true }, { as: teacherUser });
+  assert.equal(opened.body.epoch, lob.body.epoch, 'the same room: nobody waiting is thrown out');
+  assert.equal(opened.body.lobby, false);
+  assert.equal(opened.body.startedAt, clock.t, 'the lesson counts from when the teacher came');
+  assert.equal(opened.body.gate.open, true);
+  const state = db.store.get('ansKeyLiveClassState/main');
+  assert.equal(state.teacherUid, teacherUser.uid);
+  assert.equal(state.waitRoom, true);
+  assert.equal(db.store.get('liveClassRooms/main').lobby, false);
+  // Late children still come in.
+  assert.equal((await h.call({ action: 'token', pick: { kind: 'roster', id: 'famB_sB1' } }, { as: studentUser })).statusCode, 200);
+  // Ended: the taught lesson never reopens by itself.
+  await h.call({ action: 'close' }, { as: teacherUser });
+  const after = await h.call({ action: 'lobby' }, { as: anonUser });
+  assert.equal(after.body.open, false);
+  assert.equal(after.body.lobbyOpened, false);
+});
+
+test('🛋 too early: when the waiting room opens; an untaken one closes by itself without a register', async () => {
+  const clock = { t: Date.UTC(2027, 0, 13, 4, 0) };   // noon
+  const db = fakeDb(ROSTER);
+  const h = harness({ db, clock });
+  await h.call(KEYS);
+  const early = await h.call({ action: 'lobby' }, { as: anonUser });
+  assert.equal(early.body.open, false);
+  assert.equal(early.body.next.slot, SLOT);
+  assert.equal(early.body.next.opensAt, Date.UTC(2027, 0, 13, 8, 0));
+  assert.match(early.body.next.label, /\S/);
+  assert.equal((await h.call({ action: 'lobby' }, { as: teacherUser })).body.lobbyOpened, false, 'the teacher never opens a waiting room by visiting');
+  clock.t = Date.UTC(2027, 0, 13, 8, 30);
+  assert.equal((await h.call({ action: 'lobby' }, { as: anonUser })).body.lobbyOpened, true);
+  // Nobody came to teach: long after the lesson it is closed, mirror too.
+  clock.t = Date.UTC(2027, 0, 13, 12, 0);
+  const st = await h.call({ action: 'status' }, { as: anonUser });
+  assert.equal(st.body.open, false);
+  assert.equal(db.store.get('liveClassRooms/main').open, false);
+  // A teacher closing a waiting room by hand takes no register (no catch-up emails).
+  clock.t = Date.UTC(2027, 0, 13, 8, 30);
+  db.store.set('ansKeyLiveClassState/main', { ...db.store.get('ansKeyLiveClassState/main'), open: false, closedAt: 0, slot: '' });
+  assert.equal((await h.call({ action: 'lobby' }, { as: anonUser })).body.lobbyOpened, true);
+  const closed = await h.call({ action: 'close' }, { as: teacherUser });
+  assert.equal(closed.statusCode, 200);
+  assert.equal(closed.body.attendance, undefined);
+});
+
+test('🛋 a trial child arriving early opens the waiting room for their own lesson', async () => {
+  const db = trialDb();
+  const clock = { t: Date.UTC(2027, 0, 13, 8, 20) };
+  const h = harness({ db, clock });
+  await h.call(KEYS);
+  const code = 'ABC234.' + TRIAL_MAC;
+  const lob = await h.call({ action: 'lobby', trial: code }, { as: anonUser });
+  assert.equal(lob.body.lobbyOpened, true);
+  assert.equal(lob.body.slot, TRIAL_BOOKING.slot);
+  const tr = await h.call({ action: 'trial', code }, { as: anonUser });
+  assert.equal(tr.body.gate.open, true);
+  assert.equal(tr.body.wrongClass, '');
+  assert.equal((await h.call({ action: 'token', pick: { kind: 'trialpass', code } }, { as: anonUser })).statusCode, 200);
 });

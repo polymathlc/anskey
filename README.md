@@ -5,6 +5,29 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🛋 v1.239.0 — Students can always join early and wait: the live class opens a waiting room by itself
+
+- Zhi Kai (11 Dec 2026): "always allow students to join early to wait for the live lesson without me starting it".
+- A child who opens the live class (Ans Key `?live`, polymathlc.com.sg/live, the Live lesson button on /student, a
+  trial's own live link) before the teacher has started now walks straight into a **waiting room**: from an hour
+  before their lesson to 30 minutes after its start, their visit opens the class for the lesson on the timetable
+  (`lobby` action, `lobbyFor`). They see "👋 You're in! Your teacher's video appears here when the lesson starts".
+- Earlier than that, "You are early!" counts down to when the waiting room opens, then lets them in by itself.
+  Anyone waiting (count down, "not started yet", the lesson-time door) goes in by themselves: "You are Amy Tan"
+  presses its own Join after 1.5 s. No refresh, no tap.
+- The teacher's Start class walks into the SAME room (even "Start a new class"): nobody waiting is thrown out. The
+  start card says "👋 Students are waiting for you" and offers "Close waiting room" (closing one never sends
+  catch-up emails). The lesson's clock (late "not joined yet" check) still counts from when the teacher came.
+- The lesson-time door is never under an hour now (a saved 10 is lifted to 60; the setting reads 60–120), and a
+  class that began as a waiting room keeps its door open. Make-up children whose own lesson is later today, and
+  trial children of another class, still wait for their own lesson.
+- Attendance: early children are in the LiveKit room, so the register counts them from when they joined
+  (participants' joined_at), and the "not joined yet" email is never sent to a child who is waiting inside.
+- An untaken waiting room closes by itself 30 minutes after its lesson ends (the next visit settles it; no scheduler).
+- A lesson already opened and ended by the teacher today never reopens by itself.
+- Tested: `npm --prefix functions test`, `node --test tools/live-class-tests.mjs`.
+
+
 ## 🔤 v1.238.0 — Multiple-choice options wrap inside their boxes in the live class
 
 - A live class MCQ with sentence-long options drew each letter alone in the middle of its box and the option's words

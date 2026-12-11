@@ -26,7 +26,12 @@
 //                                    key derived (HKDF) from a server secret, so
 //                                    the document alone is not a credential.
 //   ansKeyLiveClassState/main      — {open, epoch, room, startedAt, closedAt,
-//                                    teacherUid, removed:{uid:at}, letIn}
+//                                    teacherUid, removed:{uid:at}, letIn,
+//                                    lobby, lobbyUntil, waitRoom}
+//                                    lobby: a waiting room opened by the
+//                                    first student before the teacher came
+//                                    (v1.239.0); waitRoom: the class began
+//                                    as one, so its door stays open.
 //   ansKeyLiveClassConfig/settings — {earlyMin} how early students may join
 //   liveClassRooms/main            — {open, epoch, room, startedAt, at}
 //                                    A public MIRROR the student's app listens
@@ -257,7 +262,7 @@ function alertMailId(kind, day, slotId, rosterId) {
   return (kind === 'catchup' ? CATCHUP_MAIL_PREFIX : ABSENT_MAIL_PREFIX) + day + '-' + String(slotId).replace(/[^A-Za-z0-9-]/g, '') + '-' + String(rosterId).replace(/[^A-Za-z0-9_-]/g, '');
 }
 
-const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'report', 'attendance', 'trial', 'demo', 'allow', 'learn']);
+const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'report', 'attendance', 'trial', 'lobby', 'demo', 'allow', 'learn']);
 const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'allow', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo', 'learn']);
 
 /* ---------- 🧪 Demo mode (v1.223.0) ----------
@@ -471,8 +476,20 @@ function monthOf(v) { const m = /^(\d{4})-(\d{2})/.exec(String(v || '')); return
    clock says. All of it is decided HERE: the browser only paints the wait. */
 const SG_OFFSET_MS = 8 * 3600000;
 const DAY_MS = 86400000;
-const EARLY_DEFAULT = 10;
+const EARLY_DEFAULT = 60;
 const EARLY_MAX = 120;
+// 🚪 v1.239.0 (Zhi Kai, 11 Dec 2026): "always allow students to join early to
+// wait for the live lesson, without me starting it". A child may come in up to
+// an hour before their lesson whatever the saved setting says (a saved 10 from
+// before is lifted to 60), and until the teacher arrives the class is a waiting
+// room that the first child's visit opens by itself (lobbyFor below).
+const JOIN_EARLY_MIN = 60;
+// How long after a lesson's start time a child can still open its waiting
+// room when the teacher is late, and how long after its end an untaken
+// waiting room closes by itself.
+const LOBBY_LATE_MIN = 30;
+const LOBBY_KEEP_AFTER_END_MIN = 30;
+function earlyOf(earlyMin) { return Math.max(JOIN_EARLY_MIN, cleanEarly(earlyMin)); }
 const DAY_CODES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 function cleanEarly(v) {
   const n = Math.round(Number(v));
@@ -528,7 +545,7 @@ function joinGate(slotId, nowMs, earlyMin, letIn) {
   if (letIn === true) return { open: true, reason: 'let_in' };
   const times = slotTimes(slotId);
   if (!times) return { open: true, reason: 'no_slot' };
-  const early = cleanEarly(earlyMin);
+  const early = earlyOf(earlyMin);
   const c = sgClock(nowMs);
   const target = DAY_CODES.indexOf(times.code);
   let ahead = (target - c.dayIndex + 7) % 7;
@@ -547,7 +564,7 @@ function joinGate(slotId, nowMs, earlyMin, letIn) {
 // not in this one. Null when nothing stands in the way.
 function laterLessonToday(student, currentSlot, nowMs, earlyMin, schedule) {
   const c = sgClock(nowMs);
-  const early = cleanEarly(earlyMin);
+  const early = earlyOf(earlyMin);
   for (const id of (student && student.slots) || []) {
     if (id === currentSlot) continue;
     const t = slotTimes(id);
@@ -559,6 +576,44 @@ function laterLessonToday(student, currentSlot, nowMs, earlyMin, schedule) {
   }
   return null;
 }
+// 🛋 The waiting room (v1.239.0). Which lesson a child arriving while no
+// class is open is waiting for: a lesson today (with children in it) whose
+// window runs from `early` minutes before its start to LOBBY_LATE_MIN after
+// it. `prefer` (a trial booking's own slot) wins when it is in its window.
+// A lesson the teacher already opened and ended today never reopens by
+// itself. Returns { slot, startsAt, opensAt, until } or, when it is too early,
+// { next: {slot, startsAt, opensAt} } (null when nothing is on today).
+function lobbyFor(nowMs, earlyMin, taught, prev, prefer) {
+  const c = sgClock(nowMs);
+  const day = DAYS.find(d => d.code === c.code);
+  if (!day) return { next: null };
+  const early = earlyOf(earlyMin);
+  const ids = day.times.map(time => day.code + '-' + time.n).filter(id => (taught && taught.has(id)) || id === prefer);
+  let best = null, next = null;
+  for (const id of ids) {
+    const t = slotTimes(id);
+    if (!t) continue;
+    const startsAt = c.midnight + t.start * 60000;
+    const opensAt = startsAt - early * 60000;
+    const lateTo = startsAt + LOBBY_LATE_MIN * 60000;
+    const until = c.midnight + Math.max(t.end, t.start + LOBBY_LATE_MIN) * 60000 + LOBBY_KEEP_AFTER_END_MIN * 60000;
+    // Already taught (opened, then ended) today: the teacher has been.
+    if (prev && prev.slot === id && Number(prev.closedAt) >= opensAt && Number(prev.startedAt) >= opensAt - 6 * 3600000) continue;
+    if (nowMs >= opensAt && nowMs <= lateTo) {
+      const cand = { slot: id, startsAt, opensAt, until };
+      // The trial's own lesson first; otherwise the soonest start still to come
+      // (back-to-back lessons: the next one, not the one that began earlier).
+      if (id === prefer) { best = cand; break; }
+      if (!best || Math.abs(startsAt - nowMs) < Math.abs(best.startsAt - nowMs)) best = cand;
+    } else if (nowMs < opensAt && (!next || opensAt < next.opensAt || id === prefer)) {
+      if (!next || next.slot !== prefer) next = { slot: id, startsAt, opensAt };
+    }
+  }
+  return best || { next };
+}
+// The teacher's "Let students in now", or a class that began as a waiting
+// room (its children are already inside; nobody else waits at the door).
+function doorOpen(state) { return !!state && (state.letIn === true || state.lobby === true || state.waitRoom === true); }
 // office-core's familyStateIn: is this family with the centre THIS month?
 function familyState(f, period) {
   let status = String(f && f.status || 'active');
@@ -1151,7 +1206,7 @@ function guestNextToday(nowMs, earlyMin, students, schedule) {
 }
 // The lesson a guest signs in to: the open class (door open) first, else the clock's.
 function guestLesson(state, nowMs, earlyMin, taught) {
-  if (state && state.open && state.slot && isSlotId(state.slot) && joinGate(state.slot, nowMs, earlyMin, state.letIn).open) return state.slot;
+  if (state && state.open && state.slot && isSlotId(state.slot) && joinGate(state.slot, nowMs, earlyMin, doorOpen(state)).open) return state.slot;
   return guestSlotNow(nowMs, earlyMin, taught);
 }
 // The level and subject of a lesson, in the profile's own words.
@@ -1550,6 +1605,9 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       teacherUid: typeof d.teacherUid === 'string' ? d.teacherUid : '',
       slot: typeof d.slot === 'string' ? d.slot : '',
       letIn: d.letIn === true,
+      lobby: d.lobby === true,
+      lobbyUntil: Number(d.lobbyUntil) || 0,
+      waitRoom: d.waitRoom === true,
       removed: d.removed && typeof d.removed === 'object' ? d.removed : {},
       // 🎛 v1.228.0: who may unmute / turn a camera on (permOut).
       perms: cleanPerms(d.perms),
@@ -1557,11 +1615,21 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     };
   }
   function publicState(state) {
-    return { open: state.open, epoch: state.epoch, room: state.open ? state.room : '', slot: state.open ? state.slot : '', startedAt: state.startedAt, closedAt: state.closedAt, letIn: state.open ? state.letIn === true : false };
+    return { open: state.open, epoch: state.epoch, room: state.open ? state.room : '', slot: state.open ? state.slot : '', startedAt: state.startedAt, closedAt: state.closedAt, letIn: state.open ? state.letIn === true : false, lobby: state.open ? state.lobby === true : false };
   }
+  // 🛋 A waiting room the teacher never came to closes by itself after its
+  // lesson (nothing runs on a timer: the next visit settles it).
+  function lobbyStale(state, t) { return !!(state && state.open && state.lobby === true && state.lobbyUntil && t > state.lobbyUntil); }
+  async function settleLobby(state, t) {
+    if (!lobbyStale(state, t)) return state;
+    const closed = { ...state, open: false, closedAt: state.lobbyUntil, lobby: false, lobbyUntil: 0, letIn: false };
+    try { await stateRef.set(closed); await writeMirror(closed); } catch (error) { report('live_class_lobby_settle', error); }
+    return closed;
+  }
+  async function readLiveState(t) { return settleLobby(await readState(), t); }
   async function writeMirror(state) {
     try {
-      await mirrorRef.set({ open: state.open, epoch: state.epoch, room: state.open ? state.room : '', slot: state.open ? state.slot : '', startedAt: state.startedAt, letIn: state.open ? state.letIn === true : false, at: now() });
+      await mirrorRef.set({ open: state.open, epoch: state.epoch, room: state.open ? state.room : '', slot: state.open ? state.slot : '', startedAt: state.startedAt, letIn: state.open ? state.letIn === true : false, lobby: state.open ? state.lobby === true : false, at: now() });
     } catch (error) {
       // The mirror only lights a badge; a refused write must not refuse the class.
       report('live_class_mirror_failed', error);
@@ -1976,10 +2044,10 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     const t = now();
 
     if (body.action === 'status') {
-      const state = await readState();
+      const state = await readLiveState(t);
       const out = { role: actor.isTeacher ? 'teacher' : 'student', ...publicState(state) };
       const settings = await readSettings();
-      if (state.open) out.gate = joinGate(state.slot, doorNow(), settings.earlyMin, state.letIn);
+      if (state.open) out.gate = joinGate(state.slot, doorNow(), settings.earlyMin, doorOpen(state));
       if (actor.isTeacher) {
         out.settings = settings;
         try { out.guestCode = guestCodePublic(await readGuestCodeDoc()); } catch (error) { report('live_class_guest_code_read', error); }
@@ -2019,26 +2087,35 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
 
     if (body.action === 'open') {
       const cfg = await requireConfig();
-      const prev = await readState();
+      const prev = await readLiveState(t);
       // Re-opening a class that is already open keeps its room: a teacher
       // whose tab reloaded must land back in the SAME lesson, with the same
       // students, not start an empty one beside it.
       const slot = cleanSlot(body.slot);
       let state = prev;
-      if (!prev.open || body.fresh === true) {
+      if (prev.open && prev.lobby === true) {
+        // 🛋 v1.239.0: children are already waiting in the room. The teacher
+        // walks into THAT room (never a new, empty one, even from "Start a new
+        // class"), the lesson's clock starts now (so a late teacher's "not
+        // joined yet" check still counts from here), and the door stays open.
+        state = { ...prev, slot: body.slot != null && slot ? slot : prev.slot, startedAt: t, teacherUid: actor.uid, lobby: false, lobbyUntil: 0, waitRoom: true, letIn: false };
+        await stateRef.set(state);
+        await writeMirror(state);
+      } else if (!prev.open || body.fresh === true) {
         const epoch = nextEpoch(prev.epoch, t);
         state = { open: true, epoch, room: roomFor(epoch), slot, startedAt: t, closedAt: 0, teacherUid: actor.uid, removed: {}, letIn: false };
         await stateRef.set(state);
         await writeMirror(state);
       } else if (body.slot != null && slot !== prev.slot) {
         // The teacher picked another lesson slot for the class that is
-        // running: only the "Who are you?" list changes.
-        state = { ...prev, slot, letIn: false };
+        // running: only the "Who are you?" list changes (and a waiting-room
+        // door does not carry over to another lesson's children).
+        state = { ...prev, slot, letIn: false, waitRoom: false };
         await stateRef.set(state);
         await writeMirror(state);
       }
       const settings = await readSettings();
-      return { ...publicState(state), gate: joinGate(state.slot, doorNow(), settings.earlyMin, state.letIn), settings, url: cfg.url, token: teacherToken(cfg, actor, state, t), identity: 't:' + actor.uid, ...permOut(state) };
+      return { ...publicState(state), gate: joinGate(state.slot, doorNow(), settings.earlyMin, doorOpen(state)), settings, url: cfg.url, token: teacherToken(cfg, actor, state, t), identity: 't:' + actor.uid, ...permOut(state) };
     }
 
     if (body.action === 'settings') {
@@ -2062,28 +2139,29 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       }
       const next = cleanSettings({ ...prev, ...change });
       if (Object.keys(change).length) await settingsRef.set({ ...next, at: t, by: actor.uid });
-      const state = await readState();
+      const state = await readLiveState(t);
       if (!codeDoc) { try { codeDoc = await readGuestCodeDoc(); } catch (error) { report('live_class_guest_code_read', error); } }
-      return { settings: next, guestCode: guestCodePublic(codeDoc), gate: state.open ? joinGate(state.slot, doorNow(), next.earlyMin, state.letIn) : null };
+      return { settings: next, guestCode: guestCodePublic(codeDoc), gate: state.open ? joinGate(state.slot, doorNow(), next.earlyMin, doorOpen(state)) : null };
     }
 
     if (body.action === 'letin') {
-      const prev = await readState();
+      const prev = await readLiveState(t);
       if (!prev.open) fail(409, 'class_closed', 'Start the class first.');
       const state = { ...prev, letIn: body.on !== false };
       await stateRef.set(state);
       await writeMirror(state);
       const settings = await readSettings();
-      return { ...publicState(state), gate: joinGate(state.slot, doorNow(), settings.earlyMin, state.letIn) };
+      return { ...publicState(state), gate: joinGate(state.slot, doorNow(), settings.earlyMin, doorOpen(state)) };
     }
 
     if (body.action === 'close') {
-      const prev = await readState();
-      const state = { ...prev, open: false, closedAt: t, letIn: false };
+      const prev = await readLiveState(t);
+      const state = { ...prev, open: false, closedAt: t, letIn: false, lobby: false, lobbyUntil: 0, waitRoom: false };
       // 🙋 The class's last attendance, with the room still listed, and the
       // catch-up emails for whoever never came. Never a reason not to close.
+      // A waiting room the teacher closed without teaching takes no register.
       let attendance = null;
-      if (prev.open && prev.slot) {
+      if (prev.open && prev.slot && prev.lobby !== true) {
         try { attendance = await attendanceRun(actor, { state: prev, joinedIn: body.joined, send: body.catchUp !== false, skip: body.skip, here: body.here, final: true, t }); }
         catch (error) { report('live_class_attend_close', error); }
       }
@@ -2102,7 +2180,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     // class list with who is here, and (send: true) the "not joined yet"
     // emails once the check is due. Teacher only (TEACHER_ACTIONS).
     if (body.action === 'attendance') {
-      const state = await readState();
+      const state = await readLiveState(t);
       const epoch = Math.floor(Number(body.epoch) || 0);
       if (!state.open || (epoch && epoch !== state.epoch)) fail(409, 'class_closed', 'This class is not running any more.');
       return attendanceRun(actor, { state, joinedIn: body.joined, send: body.send === true, skip: body.skip, here: body.here, final: false, t });
@@ -2133,10 +2211,10 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     }
 
     if (body.action === 'roster') {
-      const state = await readState();
+      const state = await readLiveState(t);
       if (!state.open) fail(409, 'class_closed', 'The live class has not started yet. It will open here when your teacher starts it.');
       const [{ students, schedule }, settings] = await Promise.all([enrolment(t), readSettings()]);
-      const gate = joinGate(state.slot, doorNow(), settings.earlyMin, state.letIn);
+      const gate = joinGate(state.slot, doorNow(), settings.earlyMin, doorOpen(state));
       const label = state.slot ? slotLabel(state.slot, schedule) : '';
       // Before the lesson's time a waiting child is told when, and is sent no
       // names: the list is for the people in the lesson.
@@ -2179,7 +2257,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     if (body.action === 'pass') {
       if (actor.isTeacher) fail(400, 'teacher_pass', 'This is a student\'s link. Open it on the student\'s device.');
       const kind = body.pin != null && body.code == null ? 'pin' : 'pass';
-      const state = await readState();
+      const state = await readLiveState(t);
       const passes = kind === 'pass' ? await readPasses() : null;
       // Before the class opens a link still says whose it is (a PIN does not:
       // it is only ever tried against an open class).
@@ -2194,7 +2272,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
         return { ...publicState(state), code: String(body.code), me: { id, name: student.name, level: student.level, kind: '' } };
       }
       const settings = await readSettings();
-      const gate = joinGate(state.slot, doorNow(), settings.earlyMin, state.letIn);
+      const gate = joinGate(state.slot, doorNow(), settings.earlyMin, doorOpen(state));
       const schedule = await readSchedule();
       const label = state.slot ? slotLabel(state.slot, schedule) : '';
       if (!gate.open) {
@@ -2210,16 +2288,50 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
         me: { id: who.rosterId, name: who.name, level: who.level, kind: who.kind, home: who.home } };
     }
 
+    // 🛋 v1.239.0: a child who arrives before the teacher opens the waiting
+    // room for their lesson (any child, any device: the room is only ever the
+    // lesson on the timetable now, and every token is still judged as before).
+    // Too early: when it opens. Never for the teacher, never a demo.
+    if (body.action === 'lobby') {
+      if (actor.isTeacher) return { ...publicState(await readLiveState(t)), lobbyOpened: false };
+      let prev = await readLiveState(t);
+      if (prev.open) return { ...publicState(prev), lobbyOpened: false };
+      let prefer = '';
+      if (body.trial != null) {
+        try { const booking = await resolveTrial(body.trial); if (isSlotId(String(booking.slot || ''))) prefer = String(booking.slot); }
+        catch (error) { if (!error || !/^trial_/.test(error.code || '')) throw error; }
+      }
+      const [{ students, schedule }, settings] = await Promise.all([enrolment(t), readSettings()]);
+      const taught = new Set();
+      for (const st of students) for (const id of st.slots) taught.add(id);
+      const pick = lobbyFor(doorNow(), settings.earlyMin, taught, prev, prefer);
+      if (!pick.slot) {
+        const n = pick.next;
+        return { ...publicState(prev), lobbyOpened: false,
+          next: n ? { slot: n.slot, label: slotLabel(n.slot, schedule), startsAt: n.startsAt, opensAt: n.opensAt, now: doorNow() } : null };
+      }
+      // Two children arriving together write the SAME room: the epoch comes
+      // from the lesson, not from whoever was first.
+      prev = await readLiveState(t);
+      if (prev.open) return { ...publicState(prev), lobbyOpened: false };
+      const epoch = nextEpoch(prev.epoch, pick.opensAt);
+      const state = { open: true, epoch, room: roomFor(epoch), slot: pick.slot, startedAt: t, closedAt: 0, teacherUid: '', removed: {}, letIn: false,
+        lobby: true, lobbyUntil: pick.until, waitRoom: false };
+      await stateRef.set(state);
+      await writeMirror(state);
+      return { ...publicState(state), slotLabel: slotLabel(pick.slot, schedule), lobbyOpened: true };
+    }
+
     // 🎟 A trial student's own live link: who it is for, and whether they may
     // come in now. Ans Key shows "Hi Bella!" and one Join button (or waits).
     if (body.action === 'trial') {
       if (actor.isTeacher) fail(400, 'teacher_pass', 'This is a trial student\'s link. Open it on the student\'s device.');
       const booking = await resolveTrial(body.code);
-      const state = await readState();
+      const state = await readLiveState(t);
       const me = trialMe(booking);
       if (!state.open) return { ...publicState(state), me };
       const settings = await readSettings();
-      const gate = joinGate(state.slot, doorNow(), settings.earlyMin, state.letIn);
+      const gate = joinGate(state.slot, doorNow(), settings.earlyMin, doorOpen(state));
       const schedule = await readSchedule();
       return { ...publicState(state), slotLabel: state.slot ? slotLabel(state.slot, schedule) : '', gate, me, wrongClass: trialWrongClass(booking, state) };
     }
@@ -2272,12 +2384,12 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     }
 
     if (body.action === 'token') {
-      const state = await readState();
+      const state = await readLiveState(t);
       if (!state.open || !state.room) fail(409, 'class_closed', actor.isTeacher ? 'Start the class first.' : 'The live class has not started yet. It will open here when your teacher starts it.');
       const cfg = await requireConfig();
       if (actor.isTeacher) return { ...publicState(state), url: cfg.url, token: teacherToken(cfg, actor, state, t), identity: 't:' + actor.uid, ...permOut(state) };
       const settings = await readSettings();
-      const gate = joinGate(state.slot, doorNow(), settings.earlyMin, state.letIn);
+      const gate = joinGate(state.slot, doorNow(), settings.earlyMin, doorOpen(state));
       if (!gate.open) fail(403, 'not_yet', gate.message);
       const who = await whoIs(actor, body.pick, state, settings);
       if (state.removed[who.identity]) fail(403, 'removed', 'Your teacher has taken you out of this class. Ask them to let you back in.');
@@ -2504,7 +2616,7 @@ module.exports = {
   REPORT_MAIL_COLLECTION, REPORT_MAIL_PREFIX, REPORT_FROM, REPORT_REPLY_TO, reportEmails, reportMail,
   LiveClassError, validateBody, createLiveClassService,
   signAccessToken, readAccessToken, b64url, b64urlDecode, cleanUrl, httpBase, cleanKey, cleanSecret, maskKey,
-  EARLY_DEFAULT, EARLY_MAX, cleanEarly, cleanSettings, ABSENT_MODES, ABSENT_AFTER_DEFAULT, cleanAbsentAfter,
+  EARLY_DEFAULT, EARLY_MAX, JOIN_EARLY_MIN, LOBBY_LATE_MIN, earlyOf, lobbyFor, doorOpen, cleanEarly, cleanSettings, ABSENT_MODES, ABSENT_AFTER_DEFAULT, cleanAbsentAfter,
   ATTEND_COLLECTION, ATTEND_KIND, ABSENT_MAIL_PREFIX, CATCHUP_MAIL_PREFIX, sgDayKey, attendDocId, attendKey, lessonWindow, absentDueAt,
   cleanJoined, attendanceSplit, absentEmail, catchUpEmail, alertMailId, classWords, sgClock, slotTimes, clockLabel, joinGate, laterLessonToday,
   PASS_LIMITS_PIN: PIN_LIMITS, STUDY_PIN_LIMITS, STUDY_UID_PREFIX, PROFILES_COLLECTION, LIVE_CLASS_ORIGINS,
