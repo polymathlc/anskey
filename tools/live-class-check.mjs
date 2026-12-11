@@ -283,6 +283,7 @@ window.lc = LiveClass.create({
     window.readAsked = ask && ask.img ? ask.img.slice(0, 22) : '';
     window.readTypes = (window.readTypes || []).concat([ask && ask.type]);
     window.readNote = ask && ask.note || '';
+    window.readShot = ask && ask.shot;
     // 🎯 v1.232.0: a designed question for each type the teacher picks.
     var reply = ask && ask.type === 'tf' ? { text: 'Mars is the largest planet.', answer: false, model: 'Jupiter is the largest.' }
       : ask && ask.type === 'cloze' ? { text: 'Complete the sentence about the planets.', model: 'Jupiter is the largest planet in the Solar System.', keywords: ['Jupiter', 'largest'] }
@@ -385,6 +386,9 @@ async function openPage(who, opts = {}) {
 }
 const win = page => page.locator('#vcWin');
 const mode = page => page.evaluate(() => { var w = document.getElementById('vcWin'); return w ? w.dataset.mode : ''; });
+// 🧹 v1.240.0: "✍ Write my own question" and ✨ AI send's "⚙ Settings" fold
+// away. Open one (if it is closed) before using what is inside it.
+const openFold = (page, sel) => page.evaluate(s => { const d = document.querySelector(s); if (d && !d.open) d.querySelector('summary').click(); }, sel);
 async function until(fn, ms = 15000, step = 150) {
   const end = Date.now() + ms;
   while (Date.now() < end) { try { if (await fn()) return true; } catch (e) {} await sleep(step); }
@@ -607,6 +611,11 @@ try {
   // These sections check the CONFIRM flow (the teacher confirms each mark),
   // so the automatic counting (v1.228.0, on by default) is switched off here
   // and checked on its own in 3d.
+  ok('🧹 "Write my own question" starts folded away', await T.evaluate(() => { var d = document.querySelector('.vcOwn'); return !!d && !d.open; }));
+  ok('🧹 …and so do ✨ AI send\'s settings, with what they are in one line', await T.evaluate(() => { var d = document.querySelector('.vcAiOpts'); return !!d && !d.open && /Goes straight out/.test(d.querySelector('.vcAiOptsNow').textContent); }));
+  ok('🎯 the instruction box is open and in plain sight', await T.locator('.vcAiNoteInput').isVisible());
+  await openFold(T, '.vcAiOpts');
+  await openFold(T, '.vcOwn');
   ok('✨ "Marks count by themselves" is on by default', await T.locator('.vcAutoCountPref input').isChecked());
   await T.locator('.vcAutoCountPref input').uncheck();
   await T.fill('.vcAsk .vcQText', 'Which of these conducts heat best?');
@@ -857,6 +866,30 @@ try {
   await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
   for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
   await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+
+  /* 📸 v1.240.0: the screenshot shows the answer, so the teacher keeps it back. */
+  ok('📸 the screenshot goes to the class unless switched off', (await T.locator('.vcAiShotBtn').getAttribute('aria-checked')) === 'true');
+  await T.locator('.vcAiShotBtn').click();
+  ok('🙈 one tap keeps it back, and the switch says so', (await T.locator('.vcAiShotBtn').getAttribute('aria-checked')) === 'false' && await T.locator('.vcAiShot.off').isVisible());
+  await T.fill('.vcAiNoteInput', '');
+  await T.locator('.vcAiPreset[data-preset="hide"]').click();
+  ok('🎯 a one-tap idea writes itself into the instruction box', /Do not give the answer away/.test(await T.locator('.vcAiNoteInput').inputValue()) && (await T.locator('.vcAiPreset[data-preset="hide"]').getAttribute('aria-pressed')) === 'true');
+  await T.locator('.vcAiType[data-ai-type="mcq"]').click();
+  await shot(T, '07f-ai-send-no-screenshot');
+  const rxBefore = await S1.evaluate(() => (window.rx || []).length);
+  await T.locator('.vcAiSendBtn').click();
+  ok('…the glue is told the class will not see it', await until(() => T.evaluate(() => window.readShot === false && /Do not give the answer away/.test(window.readNote)), 15000));
+  ok('…Amy gets the question in words, with NO screenshot', await until(() => S1.evaluate(() => /Which planet is the largest/.test((document.querySelector('.vcQ') || {}).textContent || '') && !document.querySelector('.vcQ .vcQImg')), 30000),
+    await S1.evaluate(() => (document.querySelector('.vcQ') || {}).outerHTML || ''));
+  ok('…and nothing she received since holds the picture', await S1.evaluate(n => { const got = (window.rx || []).slice(n).join('\n'); return /Which planet is the largest/.test(got) && !/"img"\s*:/.test(got); }, rxBefore),
+    await S1.evaluate(n => (window.rx || []).slice(n).join('\n').slice(0, 600), rxBefore));
+  ok('…the teacher\'s board still shows it, marked "only you see this picture"', await until(() => T.locator('.vcShotPrivate').isVisible(), 10000));
+  await shot(T, '07g-board-private-picture');
+  await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
+  for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
+  await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  await T.locator('.vcAiShotBtn').click();
+  ok('📸 …and one tap lets the class see screenshots again', (await T.locator('.vcAiShotBtn').getAttribute('aria-checked')) === 'true');
   await T.locator('.vcAiType[data-ai-type="auto"]').click();
   await T.fill('.vcAiNoteInput', '');
 
@@ -881,6 +914,8 @@ try {
   /* ---------- 3d. 🔒 10 seconds to change, marks that count by themselves, 🎛 each student's controls, 💬 messages (v1.228.0) ---------- */
   console.log('Answer lock, automatic marks, student controls, messages');
   await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  await openFold(T, '.vcAiOpts');
+  await openFold(T, '.vcOwn');
   await T.locator('.vcAutoCountPref input').check();
   ok('🔒 a sent answer can be changed for 10 seconds by default', (await T.locator('.vcLockSel').inputValue()) === '10');
   await T.locator('.vcSeg .vcSegBtn', { hasText: 'Multiple choice' }).click();

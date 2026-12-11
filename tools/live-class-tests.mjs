@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.233.0');
+  assert.equal(P.VERSION, '1.240.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.239\.0/);
+  assert.match(html, /live-class\.js\?v=1\.240\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -311,7 +311,7 @@ test('identities: teacher, roster child, trial guest — nothing else', () => {
   assert.equal(P.validIdentity('r:../../x'), false);
   assert.match(P.randomId('q'), /^q[A-Za-z0-9_-]+$/);
   assert.notEqual(P.randomId('q'), P.randomId('q'));
-  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, aiSendType: 'auto', aiSendNote: '', lockSecs: 10, autoCount: true, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34, view: 'speaker', camId: '', micId: '', spkId: '', ptt: true });
+  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, aiSendType: 'auto', aiSendNote: '', aiSendShot: true, lockSecs: 10, autoCount: true, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34, view: 'speaker', camId: '', micId: '', spkId: '', ptt: true });
   assert.equal(P.cleanPrefs({ record: false }).record, false, 'recording can be switched off');
 });
 
@@ -361,9 +361,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.233.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.240.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.238\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.240\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -752,16 +752,20 @@ test('🎯 AI send by type: auto reads as printed, the rest are designed, the ch
   assert.equal(P.cleanPrefs({}).aiSendType, 'auto');
 });
 
-test('🎯 the window: a type picker, an instruction box, and the screenshot always goes too', () => {
+test('🎯 the window: a type picker, an instruction box, and a screenshot switch', () => {
   const lc = fs.readFileSync(new URL('live-class.js', root), 'utf8');
   const start = lc.slice(lc.indexOf('    function aiSendStart() {'), lc.indexOf('    function paintAiSend(card) {'));
-  assert.match(start, /env\.readQuestion\(aiSendAsk\(img, type, note\)\)/, 'the type and instruction reach the glue');
+  assert.match(start, /env\.readQuestion\(aiSendAsk\(img, type, note, shot\)\)/, 'the type, instruction and screenshot choice reach the glue');
+  assert.match(start, /var shot = S\.prefs\.aiSendShot !== false;/, 'the screenshot goes unless the teacher switched it off');
   assert.match(start, /designedQuestion\(raw, type\)/, 'one door from the reply');
-  assert.match(start, /img: img, to: to, pick: pick, ai: true, photo: true/, 'the cropped picture goes with every type');
+  assert.match(start, /img: img, imgHidden: !shot, to: to, pick: pick, ai: true, photo: true/, 'the teacher keeps the picture; the switch says whether the class sees it');
   assert.match(start, /aiSendWaits\(type, S\.prefs\.aiReview\)/, 'fill in the blanks waits for the teacher');
-  const paint = lc.slice(lc.indexOf('    function paintAiSend(card) {'), lc.indexOf('    function paintAiSend(card) {') + 6000);
+  const paint = lc.slice(lc.indexOf('    function paintAiSend(card) {'), lc.indexOf('    function composeHasContent(c) {'));
   assert.match(paint, /AI_SEND_TYPES\.forEach/);
   assert.match(paint, /'vcAiNoteInput'/);
+  assert.match(paint, /AI_SEND_PRESETS\.forEach/, 'one-tap instructions sit under the box');
+  assert.match(paint, /vcAiShotBtn/, 'the screenshot switch is in the window');
+  assert.match(paint, /'vcAiOpts'/, 'the settings fold away');
   assert.doesNotMatch(paint, /innerHTML/);
   const read = html.slice(html.indexOf('async function liveClassReadQuestion'), html.indexOf('var LIVE_MARK_SYS'));
   assert.match(read, /LIVE_DESIGN_TYPE\[type\]/);
@@ -2352,4 +2356,90 @@ test('🔤 the option words wrap inside their box on every view of the card', ()
   assert.match(css, /\.vcPv\[style\*="520px"\] \.vcPvLayer \.vcQ \.vcOpts:not\(\.vcOptsTable\):not\(\.vcOptsLong\)/, 'the tablet Student view keeps long options in one column');
   // the fix must come AFTER the rules it beats only by specificity, never by order alone
   assert.ok(css.indexOf('.vcQ .vcBtn.vcOpt {') > css.indexOf('.vcBtn {'));
+});
+
+/* ================= 📸 v1.240.0: keep the screenshot from the class, an instruction box you can't miss ================= */
+test('📸 aiSendAsk carries "shot: false" only when the teacher kept the screenshot back', () => {
+  const img = 'data:image/jpeg;base64,AAAA';
+  assert.equal(P.aiSendAsk(img, 'mcq', '', true).shot, undefined, 'the usual ask is unchanged');
+  assert.equal(P.aiSendAsk(img, 'mcq', '').shot, undefined);
+  assert.equal(P.aiSendAsk(img, 'mcq', '', false).shot, false);
+  assert.equal(P.cleanPrefs({}).aiSendShot, true, 'the screenshot goes by default, as before');
+  assert.equal(P.cleanPrefs({ aiSendShot: false }).aiSendShot, false, 'the switch is remembered');
+  assert.equal(P.cleanPrefs({ aiSendShot: 'no' }).aiSendShot, true, 'only a real false keeps it back');
+});
+
+test('📸 a hidden picture stays with the teacher: cleanQuestion keeps it, questionForStudent drops it', () => {
+  const img = { ref: 'img1', n: 2 };
+  const q = P.cleanQuestion({ id: 'q1', kind: 'open', text: 'Why does the ice melt?', img, imgHidden: true });
+  assert.deepEqual(plain(q.img), img, 'the teacher still sees the worksheet picture on the board');
+  assert.equal(q.imgHidden, true);
+  const out = plain(P.questionForStudent(q));
+  assert.equal(out.img, undefined, 'the class never gets the picture');
+  assert.equal(out.text, 'Why does the ice melt?');
+  const shown = plain(P.questionForStudent(P.cleanQuestion({ id: 'q2', kind: 'open', text: 'Why?', img })));
+  assert.deepEqual(shown.img, img, 'a picture that is not hidden still goes, as before');
+  assert.equal(P.cleanQuestion({ id: 'q3', kind: 'open', text: '', img, imgHidden: true }), null, 'a hidden picture with no words is no question at all');
+  assert.ok(P.cleanQuestion({ id: 'q4', kind: 'open', text: '', img }), 'a picture-only question that the class sees still works');
+  assert.equal(P.cleanQuestion({ id: 'q5', kind: 'open', text: 'x', img, imgHidden: 'yes' }).imgHidden, undefined, 'only a real true hides it');
+});
+
+test('📸 privateImageRefs and studentImageRef never hand out a hidden picture', () => {
+  assert.equal(P.studentImageRef({ img: { ref: 'a1', n: 1 } }), 'a1');
+  assert.equal(P.studentImageRef({ img: { ref: 'a1', n: 1 }, imgHidden: true }), '');
+  assert.equal(P.studentImageRef(null), '');
+  const refs = plain(P.privateImageRefs({ questions: [{ img: { ref: 'a1', n: 1 }, imgHidden: true }, { img: { ref: 'b1', n: 1 } }] }));
+  assert.deepEqual(refs, { a1: true }, 'only the hidden one is private');
+  assert.deepEqual(plain(P.privateImageRefs(null)), {});
+});
+
+test('📸 the window: the board, rejoin and image requests all go through the student door', () => {
+  assert.match(src, /studentImageRef\(q\)/);
+  assert.match(src, /privateImageRefs\(S\.session\)/, 'a student asking for a hidden picture by name gets nothing');
+  assert.match(src, /vcShotPrivate/, 'the teacher sees which pictures the class did not get');
+  assert.match(src, /role', 'switch'/, 'the screenshot switch is a real switch for screen readers');
+});
+
+test('📸 the glue: a kept-back screenshot changes the prompt, a shown one leaves it as it was', () => {
+  const read = html.slice(html.indexOf('async function liveClassReadQuestion'), html.indexOf('var LIVE_MARK_SYS'));
+  assert.match(read, /var kept = !!\(ask && ask\.shot === false\);/);
+  assert.match(read, /LIVE_DESIGN_COMMON\.replace\(LIVE_SHOT_SENT, LIVE_SHOT_KEPT\)/);
+  assert.match(html, /var LIVE_DESIGN_COMMON = [\s\S]{0,200}' \+ LIVE_SHOT_SENT \+/, 'the replace has something to find');
+  assert.match(html, /var LIVE_SHOT_KEPT = [\s\S]{0,600}never copy, describe or hint at it/);
+});
+
+test('🎯 one-tap instructions add to the box, and tap again to take them out', () => {
+  assert.ok(P.AI_SEND_PRESETS.length >= 4);
+  P.AI_SEND_PRESETS.forEach(p => { assert.ok(p.id && p.label && p.text, 'every chip has words'); });
+  const hide = P.AI_SEND_PRESETS.find(p => p.id === 'hide').text;
+  const harder = P.AI_SEND_PRESETS.find(p => p.id === 'harder').text;
+  let n = P.aiSendNoteAdd('', hide);
+  assert.equal(n, hide);
+  assert.equal(P.aiSendNoteHas(n, hide.toUpperCase()), true, 'matching ignores case');
+  n = P.aiSendNoteAdd(n, harder);
+  assert.equal(n, hide + '. ' + harder);
+  assert.equal(P.aiSendNoteAdd(n, harder), n, 'never added twice');
+  n = P.aiSendNoteDrop(n, hide);
+  assert.equal(n, harder, 'taken out cleanly, the rest kept');
+  assert.equal(P.aiSendNoteDrop(n, harder), '');
+  assert.equal(P.aiSendNoteDrop('Use the word evaporation', harder), 'Use the word evaporation', 'the teacher\'s own words are never touched');
+  const long = 'x'.repeat(395);
+  assert.equal(P.aiSendNoteAdd(long, harder), long, 'never past the box limit');
+});
+
+test('⚙ aiSendSummary says the folded settings in one line', () => {
+  const s = P.aiSendSummary(P.cleanPrefs({}), 'Chung GPT');
+  assert.match(s, /Goes straight out/);
+  assert.match(s, /Chung GPT marks/);
+  assert.match(s, /10 s/);
+  assert.match(P.aiSendSummary(P.cleanPrefs({ aiReview: true }), 'Chung GPT'), /You check before it goes/);
+  assert.doesNotMatch(P.aiSendSummary(P.cleanPrefs({ aiMark: false }), 'Chung GPT'), /Chung GPT marks/);
+});
+
+test('✍ the composer folds away until it is needed, and the CSS has every new piece', () => {
+  assert.match(src, /'vcOwn'/);
+  assert.match(src, /S\.ownOpen \|\| composeHasContent\(c\)/, 'a half-written question is never hidden');
+  ['.vcAiNote', '.vcAiPreset', '.vcAiShot', '.vcSwitch', '.vcSwitchKnob', '.vcOwn', '.vcShotPrivate', '.vcThumbPrivate'].forEach(sel => {
+    assert.ok(css.includes(sel + ' ') || css.includes(sel + '{') || css.includes(sel + ','), 'css for ' + sel);
+  });
 });
