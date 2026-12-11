@@ -141,9 +141,10 @@ const USERS = {
   s6: { uid: 'anon-s6', firebase: { sign_in_provider: 'anonymous' } }
 };
 const reports = [];
-// The class is Wednesday 5pm (WED-2). The server's clock starts at 4:30pm
-// Singapore time, so the door is shut until the teacher lets them in.
-const CLOCK_BASE = Date.UTC(2027, 0, 13, 8, 30), CLOCK_T0 = Date.now();
+// The class is Wednesday 5pm (WED-2). The server's clock starts at 3:30pm
+// Singapore time, so the door (an hour early since v1.239.0) is shut until the
+// teacher lets them in, and the waiting room is not open yet.
+const CLOCK_BASE = Date.UTC(2027, 0, 13, 7, 30), CLOCK_T0 = Date.now();
 const clock = () => CLOCK_BASE + (Date.now() - CLOCK_T0);
 const service = lcServer.createLiveClassService({
   auth: { async verifyIdToken(tok) { const u = USERS[tok]; if (!u) throw new Error('bad token'); return u; },
@@ -414,13 +415,24 @@ try {
   ok('this lesson\'s slot is chosen', await T.locator('.vcStart select.vcSlotSel').inputValue() === 'WED-2');
   ok('the class link is shown with a Copy button', /\?live$/.test(await T.locator('.vcLink').textContent()));
   await shot(T, '01-teacher-start');
+
+  /* ---------- 0. 🛋 a child far too early: a count down to the waiting room (v1.239.0) ---------- */
+  const SE = await openPage('s1');
+  await SE.click('#liveClassBtn');
+  ok('🛋 a child at 3:30pm (no class open) is told they are early', await until(() => SE.locator('.vcWait').isVisible(), 10000)
+    && /You are early/.test(await SE.locator('.vcWait').textContent()), await SE.evaluate(() => (document.getElementById('vcWin') || document.body).innerText.slice(0, 300)));
+  ok('…with a count down to 4:00pm, when the waiting room opens', /Opening in \d+ min/.test(await SE.locator('.vcWait .vcCountdown').textContent()));
+  ok('…and no class was opened for them yet', !(store.get('ansKeyLiveClassState/main') || {}).open);
+  await shot(SE, '00-student-early');
+  await SE.ctx.close();
+
   await T.click('.vcGo');
   ok('the teacher is live', await until(async () => (await mode(T)) === 'live', 20000), lkLog.slice(-800));
   await until(() => T.evaluate(() => !!document.querySelector('.vcSelf video')), 10000);
   ok('the teacher\'s own camera shows', await T.evaluate(() => !!document.querySelector('.vcSelf video')));
   ok('the side panel opens on Ask', await T.locator('.vcSide .vcTab.on').textContent().then(t => /Ask/.test(t)));
   ok('the mirror says a class is on', !!(store.get('liveClassRooms/main') || {}).open);
-  ok('before 4:50pm the teacher is offered 🚪 Let students in now', await until(() => T.locator('.vcCtl.vcDoor').isVisible(), 5000));
+  ok('before 4:00pm the teacher is offered 🚪 Let students in now', await until(() => T.locator('.vcCtl.vcDoor').isVisible(), 5000));
   ok('the teacher\'s camera is ONE small tile', await T.evaluate(() => { var s = document.querySelector('.vcSelf'); var w = document.getElementById('vcWin'); return !!s && s.getBoundingClientRect().width <= 170 && document.querySelectorAll('#vcWin video').length <= 2 && w.getBoundingClientRect().width > 0; }));
   ok('the class is being recorded from the start', await until(() => T.evaluate(() => window.lc.state().recording), 10000));
   ok('…and the bar says so', await until(() => T.locator('.vcCtl.vcRecOn').isVisible(), 5000));
@@ -435,7 +447,7 @@ try {
   const SG = await openPage('s1');
   await SG.click('#liveClassBtn');
   await until(() => SG.locator('.vcGateCard').isVisible(), 10000);
-  ok('a student at 4:30pm is told the lesson starts at 5:00pm', /starts at 5:00pm/.test(await SG.locator('.vcGateCard').textContent()), await SG.evaluate(() => (document.getElementById('vcWin') || document.body).innerText.slice(0, 300)));
+  ok('a student at 3:30pm is told the lesson starts at 5:00pm', /starts at 5:00pm/.test(await SG.locator('.vcGateCard').textContent()), await SG.evaluate(() => (document.getElementById('vcWin') || document.body).innerText.slice(0, 300)));
   ok('…with no list of names to pick from yet', !(await SG.locator('.vcPick').isVisible()));
   await shot(SG, '01b-student-door');
   await T.locator('.vcCtl.vcDoor').click();
