@@ -885,6 +885,10 @@ try {
     await S1.evaluate(n => (window.rx || []).slice(n).join('\n').slice(0, 600), rxBefore));
   ok('…the teacher\'s board still shows it, marked "only you see this picture"', await until(() => T.locator('.vcShotPrivate').isVisible(), 10000));
   await shot(T, '07g-board-private-picture');
+  // Amy answers it, so her report and the record still count every question as answered.
+  await S1.locator('.vcQ .vcOpt', { hasText: 'Jupiter' }).click();
+  ok('…her answer is marked right without the picture', await until(() => T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return !!(a && a.classList.contains('ok')); }), 30000));
+  if (await T.locator('.vcConfirmAll').isVisible()) await T.locator('.vcConfirmAll').click();
   await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
   for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
   await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
@@ -1013,10 +1017,10 @@ try {
   ok('the teacher sees the reports', await until(() => T.locator('.vcEndedTop').isVisible(), 15000));
   ok('every student who came has a report (Ethan too, who came by his link and left)', await T.locator('.vcRep').count() === 4);
   ok('students are told the class ended', await until(() => S1.locator('.vcEnded').isVisible(), 15000));
-  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(8\), getting 7 of 8 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
+  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(9\), getting 8 of 9 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
   await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepHead').click();
   const reportText = await T.locator('.vcRepText').inputValue();
-  ok('the report lists her answers and time', /Questions answered: 8 of 8/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
+  ok('the report lists her answers and time', /Questions answered: 9 of 9/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
   await until(async () => (await T.locator('.vcRepBody input').nth(1).inputValue()) !== '');
   ok('the family\'s email is filled in', /^parent-famA_sA1@example\.com$/.test(await T.locator('.vcRepBody input').nth(1).inputValue()));
   await T.fill('.vcRepBody input >> nth=0', 'Great focus today.');
@@ -1026,7 +1030,7 @@ try {
   const mail = await T.evaluate(() => window.sentMail[0]);
   ok('the email has a subject, text and escaped HTML', /Live lesson report — Amy Tan/.test(mail.subject) && /Dear Parent/.test(mail.text) && /<div style=/.test(mail.html));
   ok('the report row says it was sent', await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcTag.ok').isVisible());
-  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 9 && Object.keys(s.answers).length === 9 && s.sent); }));
+  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 10 && Object.keys(s.answers).length === 10 && s.sent); }));
   await shot(T, '08-teacher-reports');
   ok('the mirror says the class is over', await until(() => !(store.get('liveClassRooms/main') || {}).open, 5000));
   await until(() => T.evaluate(() => window.recSaved[0]), 60000);
