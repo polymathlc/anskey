@@ -3228,7 +3228,10 @@
       var card = el('div', 'vcCard vcStart');
       card.appendChild(el('h3', null, '🎥 Start the live class'));
       var st = S.status || {};
-      if (st.open) {
+      if (st.open && st.lobby) {
+        // 🛋 v1.239.0: children came early and opened the waiting room.
+        card.appendChild(el('p', 'vcMsg', '👋 Students are waiting for you' + (st.slotLabel || st.slot ? ' — ' + (st.slotLabel || st.slot) : '') + '. The waiting room opened by itself at ' + new Date(st.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. Press Start class to join them.'));
+      } else if (st.open) {
         card.appendChild(el('p', 'vcMsg', 'A class is running now' + (st.slotLabel || st.slot ? ' — ' + (st.slotLabel || st.slot) : '') + ', started ' + new Date(st.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.'));
       } else {
         card.appendChild(el('p', 'vcMuted', 'Students join from the 🎥 Live class button in Ans Key, or from the class link. They choose their name from the lesson slot you pick here.'));
@@ -3251,9 +3254,11 @@
         card.appendChild(linkRow);
       }
       var row = el('div', 'vcRow');
-      var go = btn('vcPrimary vcGo', st.open ? '▶ Rejoin the class' : '▶ Start class', null, function () { startClass(sel.value, false); });
+      var go = btn('vcPrimary vcGo', st.open && !st.lobby ? '▶ Rejoin the class' : '▶ Start class', null, function () { startClass(sel.value, false); });
       row.appendChild(go);
-      if (st.open) {
+      if (st.open && st.lobby) {
+        row.appendChild(btn('vcDanger', 'Close waiting room', 'Send the waiting students away (no lesson today)', function () { endClass(); }));
+      } else if (st.open) {
         row.appendChild(btn('', 'Start a new class', 'End the running class and start a fresh one', function () {
           if (!root.confirm('Start a NEW class? Everyone in the running class is taken out of it.')) return;
           startClass(sel.value, true);
@@ -3267,14 +3272,15 @@
       // whether the class is recorded.
       var opts = el('div', 'vcOpts');
       var early = el('label', 'vcOpt');
-      early.appendChild(el('span', null, '🚪 Students can join'));
+      early.appendChild(el('span', null, '🚪 Students can join and wait'));
       var earlyIn = el('input');
-      earlyIn.type = 'number'; earlyIn.min = '0'; earlyIn.max = '120'; earlyIn.step = '5'; earlyIn.className = 'vcEarly';
-      earlyIn.value = String(st.settings && st.settings.earlyMin !== undefined ? st.settings.earlyMin : 10);
+      earlyIn.type = 'number'; earlyIn.min = '60'; earlyIn.max = '120'; earlyIn.step = '5'; earlyIn.className = 'vcEarly';
+      // 🛋 v1.239.0: never under an hour (the server lifts anything lower).
+      earlyIn.value = String(Math.max(60, st.settings && st.settings.earlyMin !== undefined ? st.settings.earlyMin : 60));
       early.appendChild(earlyIn);
       early.appendChild(el('span', null, 'minutes before their lesson starts'));
       earlyIn.addEventListener('change', function () {
-        var n = Math.max(0, Math.min(120, Math.round(Number(earlyIn.value) || 0)));
+        var n = Math.max(60, Math.min(120, Math.round(Number(earlyIn.value) || 0)));
         earlyIn.value = String(n);
         call('settings', { earlyMin: n }).then(function (r) {
           S.status = Object.assign({}, S.status || {}, { settings: r.settings });
@@ -3791,7 +3797,7 @@
         // is: no list to search, one Join button.
         var code = passNow();
         if (code) return checkPassCode(code, st);
-        if (!st.open) return paintWait();
+        if (!st.open) return tryLobby();
         loadRoster();
       }, function (e) { if (seq === S.seq) paintError(e, openStudent); });
     }
@@ -3807,7 +3813,7 @@
         // 🎟 A trial child waiting for THEIR class: any change may be it.
         if (S.role === 'student' && S.mode === 'trialwait') openStudent();
         // The teacher pressed "Let students in now", or started another class.
-        if (S.role === 'student' && S.mode === 'gate' && (!open || m.letIn || Number(m.epoch) !== Number(S.gateEpoch))) openStudent();
+        if (S.role === 'student' && S.mode === 'gate' && (!open || m.letIn || m.lobby || Number(m.epoch) !== Number(S.gateEpoch))) openStudent();
       });
     }
     // 🚪 Too early for this lesson: when it starts, when the door opens, and
@@ -3815,6 +3821,7 @@
     function paintGate(res) {
       var g = res.gate || {};
       S.mode = 'gate';
+      S.autoJoin = true;
       S.gateEpoch = res.epoch;
       placeWindow();
       clear(S.body);
@@ -3841,19 +3848,69 @@
       };
       tick();
     }
-    function paintWait() {
+    /* 🛋 THE WAITING ROOM (v1.239.0, Zhi Kai: "always allow students to join
+       early to wait for the live lesson, without me starting it"). No class
+       open? The child's visit asks the server to open the waiting room for
+       the lesson on the timetable now (from an hour before it starts). Then
+       they go straight in and wait there for the teacher, who walks into the
+       same room. Too early: a count down to when it opens, and the page lets
+       them in by itself, no refresh, no tap. The server decides everything. */
+    function tryLobby(trialCode) {
+      // Just came back from the lobby and the class is still shut: wait.
+      if (S.lobbyAt && now() - S.lobbyAt < 8000) return paintWait(S.lobbyNext || null);
+      if (S.demoAs || S.demo) return paintWait(null);
+      paintBusy('Opening the waiting room…');
+      var seq = ++S.seq;
+      var body = {};
+      var tcode = trialCode || trialNow();
+      if (tcode) body.trial = tcode;
+      call('lobby', body).then(function (res) {
+        if (seq !== S.seq || S.role !== 'student') return;
+        S.lobbyAt = now();
+        S.lobbyNext = res && res.next ? res.next : null;
+        if (res && res.open) { S.autoJoin = true; return openStudent(); }
+        paintWait(S.lobbyNext);
+      }, function () {
+        if (seq !== S.seq) return;
+        // An older server (or a hiccup): the plain wait, which still opens by itself.
+        paintWait(null);
+      });
+    }
+    function paintWait(next) {
       S.mode = 'wait';
+      S.autoJoin = true;
       placeWindow();
       clear(S.body);
       var box = el('div', 'vcCenter vcWait');
       box.appendChild(el('div', 'vcBig', '⏳'));
       if (S.me && S.me.name && (passNow() || trialNow())) box.appendChild(el('p', 'vcHello', 'Hi ' + S.me.name + '!'));
-      box.appendChild(el('h3', null, 'The class has not started yet'));
-      box.appendChild(el('p', 'vcMuted', 'Keep this window open. The class opens here by itself when your teacher starts it.'));
-      box.appendChild(btn('', 'Check again', null, openStudent));
+      var n = next && Number(next.opensAt) ? next : null;
+      box.appendChild(el('h3', null, n ? 'You are early!' : 'The class has not started yet'));
+      if (n && n.label) box.appendChild(el('p', 'vcMsg', n.label));
+      box.appendChild(el('p', 'vcMuted', n
+        ? 'The waiting room opens an hour before the lesson. Keep this page open: it lets you in by itself.'
+        : 'Keep this window open. It lets you in by itself as soon as the waiting room opens or your teacher starts the class.'));
+      var count = el('p', 'vcCountdown');
+      box.appendChild(count);
+      box.appendChild(btn('', 'Check again', null, function () { S.lobbyAt = 0; openStudent(); }));
       S.body.appendChild(box);
       clearTimeout(S.waitTimer);
-      S.waitTimer = setTimeout(function () { if (S.mode === 'wait' && !S.win.hidden) openStudent(); }, 20000);
+      if (n) {
+        // Counted on the SERVER's clock (a device clock can be wrong by hours).
+        var skew = Number(n.now) ? Number(n.now) - now() : 0;
+        var tick = function () {
+          if (S.mode !== 'wait') return;
+          var left = Number(n.opensAt) - (now() + skew);
+          if (left <= 0) { S.lobbyAt = 0; openStudent(); return; }
+          var mins = Math.ceil(left / 60000);
+          count.textContent = left < 120000 ? 'Opening in ' + Math.ceil(left / 1000) + ' s'
+            : mins < 120 ? 'Opening in ' + mins + ' min' : 'Opening at ' + new Date(Number(n.opensAt)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          S.waitTimer = setTimeout(tick, left < 120000 ? 1000 : 20000);
+        };
+        tick();
+      } else {
+        S.waitTimer = setTimeout(function () { if (S.mode === 'wait' && !S.win.hidden) { S.lobbyAt = 0; openStudent(); } }, 30000);
+      }
     }
     function loadRoster() {
       paintBusy('Getting the class list…');
@@ -3881,7 +3938,7 @@
         paintPick();
       }, function (e) {
         if (seq !== S.seq) return;
-        if (e && e.code === 'class_closed') return paintWait();
+        if (e && e.code === 'class_closed') return tryLobby();
         paintError(e, openStudent);
       });
     }
@@ -4074,7 +4131,7 @@
       call('trial', { code: code }).then(function (res) {
         if (seq !== S.seq || S.role !== 'student') return;
         S.me = res.me || null;
-        if (!res.open) return paintWait();
+        if (!res.open) return tryLobby(code);
         if (res.gate && res.gate.open === false) return paintGate(res);
         if (res.wrongClass) return paintTrialWait(res);
         paintTrialMe(res, code);
@@ -4084,6 +4141,16 @@
         if (e && /^trial_/.test(e.code || '')) return paintTrialStop(e.message);
         paintError(e, openStudent);
       });
+    }
+    // 🛋 v1.239.0: a child who was waiting (count down, "not started yet", the
+    // waiting room opening) goes in by themselves: the Join button presses
+    // itself after a moment, unless they tap "Not me" or Join first.
+    function autoGo(card, go) {
+      if (!S.autoJoin || S.demoAs) return;
+      S.autoJoin = false;
+      var mode = S.mode, seq = S.seq;
+      card.appendChild(el('p', 'vcMuted vcAutoGo', 'Taking you in…'));
+      setTimeout(function () { if (S.mode === mode && S.seq === seq && go.isConnected) go.click(); }, 1500);
     }
     // "Hi Bella!" — one Join button for the trial lesson.
     function paintTrialMe(res, code) {
@@ -4104,6 +4171,7 @@
         joinAsStudent({ kind: 'trialpass', code: code, name: me.name || '', label: me.name || '' }, false);
       });
       card.appendChild(go);
+      autoGo(card, go);
       card.appendChild(btn('vcLinkBtn', 'Not me — choose my name', 'This is not your trial link', function () {
         S.trialOff = true; S.me = null; openStudent();
       }));
@@ -4113,6 +4181,7 @@
     // Another class is on: their own lesson lets them in when it starts.
     function paintTrialWait(res) {
       S.mode = 'trialwait';
+      S.autoJoin = true;
       placeWindow();
       clear(S.body);
       var box = el('div', 'vcCenter vcWait');
@@ -4175,7 +4244,7 @@
         if (seq !== S.seq || S.role !== 'student') return;
         S.me = res.me || null;
         if (res.me && res.me.name) rememberPass(res.code || code, res.me.name);
-        if (!res.open) return paintWait();
+        if (!res.open) return tryLobby();
         if (res.gate && res.gate.open === false) return paintGate(res);
         paintMe(res);
       }, function (e) {
@@ -4184,9 +4253,9 @@
           forgetPass();
           S.passOff = true;
           S.passNote = e.message;
-          return st && st.open === false ? paintWait() : loadRoster();
+          return st && st.open === false ? tryLobby() : loadRoster();
         }
-        if (e && e.code === 'class_closed') return paintWait();
+        if (e && e.code === 'class_closed') return tryLobby();
         if (e && e.code === 'teacher_pass') { S.passOff = true; return paintError(e, null); }
         paintError(e, openStudent);
       });
@@ -4213,6 +4282,7 @@
         joinAsStudent({ kind: 'pass', code: code, name: me.name || '', label: me.name || '' }, false);
       });
       card.appendChild(go);
+      autoGo(card, go);
       card.appendChild(btn('vcLinkBtn', 'Not me — choose my name', 'This is not your device or not your name', function () {
         forgetPass(); S.passOff = true; S.passNote = ''; loadRoster();
       }));
@@ -4783,7 +4853,7 @@
       var live = el('div', 'vcLive');
       S.stage = el('div', 'vcStage');
       S.main = el('div', 'vcMain');
-      S.mainEmpty = el('div', 'vcMainEmpty', S.role === 'teacher' ? (S.demo ? '🧪 Press 👤 + Student to join your own demo as a student.' : 'Waiting for students…') : 'Waiting for your teacher’s video…');
+      S.mainEmpty = el('div', 'vcMainEmpty', S.role === 'teacher' ? (S.demo ? '🧪 Press 👤 + Student to join your own demo as a student.' : 'Waiting for students…') : '👋 You’re in! Your teacher’s video appears here when the lesson starts. Stay on this page.');
       S.main.appendChild(S.mainEmpty);
       S.grid = el('div', 'vcGrid');
       S.pip = el('div', 'vcPip');
