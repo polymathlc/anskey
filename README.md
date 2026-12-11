@@ -5,6 +5,27 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## ⋯ v1.240.0 — The buttons you rarely use are tucked into one "More" menu, and the worksheet gets the room
+
+- Zhi Kai (11 Dec 2026): "numbers 1-18 all hide. dont remove just hide. then give more real estate to the worksheet
+  so students can see more. make sure my live lesson etc still works as i have lessons tomorrow".
+- A **⋯ More** dropdown now sits at the end of the toolbar. Into it went, as the very same buttons (same shortcut,
+  same Ctrl+K search, same role rules): Rune door, Reward, Battle, Hero claims, Live cams, Code window, Delete page,
+  Question bank, Read QR, Mindmap, Practice worksheet, Zoom out / in, Hide banner, AI focus, Share view, Answer key
+  PDF, Download PDF, Put answer key online, QR code on page 1, Separate classes, Receipts, Consults, and the header's
+  Students, 🖼️ Picture, AI Engine and 📚 Syllabus. Nothing was removed.
+- Sections with nothing in them for you are hidden, and the ⋯ disappears when nothing inside is for this person.
+  The ⋯ is outlined while something inside is on (banner hidden, practice running) and shows a red dot while a
+  consult is waiting.
+- 🙋 Consults stay on the toolbar for a **student** (their own question box). 📲 Install leaves the **teacher's**
+  header only; students still install from the header.
+- The header is one slim line now (smaller logo, no subtitle), and the toolbar wraps onto fewer rows, so the
+  worksheet is taller on every screen, including the shared one the class watches.
+- Box select and Pen select stay inside the Tools menu (they were never on the toolbar, and the Tools button
+  shows which of them is on).
+- Tested: `node --test tools/*-tests.mjs` and the browser checks (Live class with a real LiveKit server, Wheel,
+  Battle, recording, command search, Read QR, install).
+
 ## 🛋 v1.239.0 — Students can always join early and wait: the live class opens a waiting room by itself
 
 - Zhi Kai (11 Dec 2026): "always allow students to join early to wait for the live lesson without me starting it".

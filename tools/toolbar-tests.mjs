@@ -134,8 +134,13 @@ function harness(saved = []) {
 test('related controls live in labelled dropdowns with their original action identities', () => {
   const { document, $ } = harness();
   for (const kind of ['line', 'arrow', 'brace', 'rect', 'ellipse']) assert(document.querySelector('#shapeMenu [data-tool="' + kind + '"]'));
-  for (const id of ['printQBtn', 'printABtn', 'downloadBtn', 'keyPdfBtn']) assert($('printMenu').contains($(id)));
-  for (const id of ['notesBtn', 'quickNoteBtn', 'mmBtn', 'practiceMenuBtn']) assert($('lessonMenu').contains($(id)));
+  for (const id of ['printQBtn', 'printABtn']) assert($('printMenu').contains($(id)));
+  for (const id of ['notesBtn', 'quickNoteBtn']) assert($('lessonMenu').contains($(id)));
+  // ⋯ v1.240.0: the least-used buttons moved, as themselves, into the More menu.
+  for (const id of ['downloadBtn', 'keyPdfBtn', 'akoPublishBtn', 'classSeparateBtn', 'printQrBtn', 'mmBtn', 'practiceMenuBtn',
+    'runeDoorBtn', 'rewardBtn', 'classroomBattleBtn', 'heroClaimsBtn', 'liveCamBtn', 'codeWinBtn', 'deletePageBtn', 'bankQBtn',
+    'qrReadBtn', 'zoomOutBtn', 'zoomInBtn', 'focusBtn', 'aiQuestionFocusBtn', 'aiShareViewBtn', 'receiptBtn', 'consultLogBtn'])
+    assert($('moreMenu').contains($(id)), id + ' is in the More menu');
   assert.equal(document.querySelectorAll('#colorMenu button.colorChip').length, 5);
   assert.equal($('strokeVal').getAttribute('type'), 'number');
   assert.equal($('strokeRange').getAttribute('step'), 'any');
@@ -280,4 +285,59 @@ test('dropdown placement stays within a narrow viewport', () => {
   assert.equal($('printMenu').style.left, '64px');
   assert(Number.parseFloat($('printMenu').style.top) >= 8);
   assert(Number.parseFloat($('printMenu').style.top) + $('printMenu').offsetHeight <= window.innerHeight - 8);
+});
+
+// ⋯ v1.240.0 — the More menu. The buttons moved into it are the originals,
+// so the old checks above still drive them by id; these check the menu itself.
+test('the More menu hides an empty section, hides itself when empty, and keeps 🙋 on the toolbar for a student', () => {
+  const { c, $ } = harness();
+  let teacher = true;
+  c.isAdmin = () => teacher; c.isStudent = () => !teacher; c.currentUser = {};
+  vm.runInContext(cut('/* ================= ⋯ THE MORE MENU (v1.240.0)', '/* ================= End the More menu'), c);
+  const panel = $('moreMenu'), wrap = $('moreTools'), btn = $('moreMenuBtn');
+  const section = k => panel.querySelector('[data-more-section="' + k + '"]');
+  // The teacher: the modules show their buttons; the consults button joins the admin section.
+  for (const id of ['runeDoorBtn', 'rewardBtn', 'receiptBtn', 'consultLogBtn']) $(id).style.display = '';
+  c.moreMenuSync();
+  assert.equal(wrap.style.display, '', 'the ⋯ shows');
+  assert(panel.contains($('consultLogBtn')), 'the teacher\'s 🙋 is in the menu');
+  assert.equal(section('lesson').hidden, false);
+  // A lesson section whose buttons are all hidden hides its caption too.
+  for (const id of ['runeDoorBtn', 'rewardBtn', 'classroomBattleBtn', 'heroClaimsBtn', 'liveCamBtn', 'codeWinBtn']) $(id).style.display = 'none';
+  c.moreMenuSync();
+  assert.equal(section('lesson').hidden, true, 'an empty section is hidden');
+  $('rewardBtn').style.display = '';
+  c.moreMenuSync();
+  assert.equal(section('lesson').hidden, false, 'and comes back when a button in it does');
+  // Something inside is on: the ⋯ says so.
+  $('focusBtn').classList.toggle('active', true);
+  $('consultLogBtn').classList.toggle('consultOn', true);
+  c.moreMenuSync();
+  assert(btn.classList.contains('moreOn'), 'the ⋯ is lit while something inside is on');
+  assert(btn.classList.contains('moreHasNews'), 'and dotted while a consult waits');
+  // A student: 🙋 goes back to its place on the toolbar, outside the menu.
+  teacher = false;
+  c.moreMenuSync();
+  assert(!panel.contains($('consultLogBtn')), 'a student\'s 🙋 is on the toolbar');
+  assert.equal($('consultLogBtn').parentElement, $('consultLogHome').parentElement, 'in its old place');
+  assert(!btn.classList.contains('moreHasNews'), 'a student\'s consult count is on their own button, not the ⋯');
+  // Nothing in the menu for this person: no ⋯ at all.
+  for (const b of panel.querySelectorAll('button')) b.style.display = 'none';
+  c.moreMenuSync();
+  assert.equal(wrap.style.display, 'none', 'an empty More menu is not offered');
+  // And back for the teacher.
+  teacher = true; $('zoomInBtn').style.display = '';
+  c.moreMenuSync();
+  assert.equal(wrap.style.display, '');
+  assert(panel.contains($('consultLogBtn')));
+});
+
+test('every moved button keeps its shortcut and the header buttons are built into the menu', () => {
+  for (const [key, id] of [['j', 'codeWinBtn'], ['b', 'rewardBtn'], ['y', 'mmBtn']]) assert(html.includes(key + ": '" + id + "'"), id + ' keeps its key');
+  const auth = cut('function renderAuthArea() {', 'auth.onAuthStateChanged(');
+  for (const name of ['stuBtn', 'engBtn', 'sylBtn']) assert(auth.includes('accountSlot.appendChild(moreItem(' + name + '))'), name + ' goes into the menu');
+  assert(auth.includes('aiSlot.appendChild(moreItem(picBtn))'), 'Picture goes into the AI section');
+  assert(auth.indexOf("moreAccount.innerHTML = ''") < auth.indexOf('if (actingStudent)'), 'the menu slots are emptied before any early return');
+  assert(/data-floating="never"/.test(html), 'no floating install button for a teacher whose install row is in the menu');
+  assert(/body\.tbTeacher \.polymath-header \.headerInstallBtn \{ display: none !important; \}/.test(html), 'only the teacher loses the header install button');
 });

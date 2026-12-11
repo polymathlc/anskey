@@ -144,9 +144,10 @@ async function readAt(n, x0, y0, x1, y1) {
 console.log('\n🔳 The button and the layer');
 const btn = await page.evaluate(() => {
   const b = $('qrReadBtn'); const r = b.getBoundingClientRect();
-  return { shown: r.width > 0 && getComputedStyle(b).display !== 'none', key: b.getAttribute('data-key'), icon: !!b.querySelector('svg') };
+  // ⋯ v1.240.0: it lives in the toolbar's More menu, so it is laid out only while that is open.
+  return { shown: !!b.closest('#moreMenu') && getComputedStyle(b).display !== 'none', key: b.getAttribute('data-key'), icon: !!b.querySelector('svg') };
 });
-ok('a Read QR button with a QR icon is on the toolbar (Shift+Q)', btn.shown && btn.key === 'Shift+Q' && btn.icon, JSON.stringify(btn));
+ok('a Read QR button with a QR icon is in the toolbar\'s More menu (Shift+Q)', btn.shown && btn.key === 'Shift+Q' && btn.icon, JSON.stringify(btn));
 await page.evaluate(() => $('qrReadBtn').click());
 ok('pressing it puts up the drag layer', await layerUp());
 ok('…and the button shows it is on', await page.evaluate(() => $('qrReadBtn').classList.contains('active')));

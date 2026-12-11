@@ -308,7 +308,7 @@ test('index.html loads the module, its stylesheet and initialises it after it', 
 });
 
 test('the Live cams button is the teacher’s: hidden by default, shown with the wheel', () => {
-  const btn = HTML.match(/<button class="btn" id="liveCamBtn"[^>]*>/);
+  const btn = HTML.match(/<button class="btn(?: toolbarMenuItem)?" id="liveCamBtn"[^>]*>/);
   assert.ok(btn, 'button exists');
   assert.ok(btn[0].includes('style="display:none"'), 'hidden until the role says otherwise');
   const fn = HTML.slice(HTML.indexOf('function applyRewardVisibility()'), HTML.indexOf('function applyRewardVisibility()') + 1600);
