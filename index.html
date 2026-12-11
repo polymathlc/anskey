@@ -4071,7 +4071,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.238.0">
+<link rel="stylesheet" href="live-class.css?v=1.241.0">
 <link rel="stylesheet" href="question-bank.css">
 <link rel="stylesheet" href="living-apps.css">
 <link rel="stylesheet" href="living-library.css">
@@ -4094,7 +4094,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="consult-alert.css">
 <link rel="stylesheet" href="consult-answer.css">
 <link rel="stylesheet" href="gap-view.css">
-<link rel="stylesheet" href="live-book.css?v=1.233.0">
+<link rel="stylesheet" href="live-book.css?v=1.241.0">
 <link rel="stylesheet" href="lo-marks.css?v=1.188.0">
 <link rel="stylesheet" href="lo-view.css">
 <link rel="stylesheet" href="lo-practice.css?v=1.188.0">
@@ -6024,7 +6024,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
-<script src="live-book.js?v=1.233.0"></script>
+<script src="live-book.js?v=1.241.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6094,7 +6094,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.239.0';
+var APP_VERSION = 'v1.241.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -34798,8 +34798,15 @@ var LIVE_READ_SYS = 'You read ONE question off a cropped picture of a primary sc
    door from the reply. The teacher's optional instruction is DATA that
    directs the design: it can never ask for the answer to be shown to the class,
    because questionForStudent strips every answer whatever the reply says. */
+var LIVE_SHOT_SENT = 'The picture is sent to the students WITH your question, so you may refer to it ("in the diagram", "in the table above"). ';
+/* 📸 v1.241.0: the teacher kept the screenshot back (it shows the answer).
+   The class sees ONLY the words, so they must carry the whole question, and
+   nothing the picture gives away may be copied into them. */
+var LIVE_SHOT_KEPT = 'The students will NOT see the picture: they get ONLY the words you write. Put everything they need into "text" (and the options) in words — ' +
+  'describe any diagram, table, graph, set-up or numbers the question depends on, and never write "in the diagram" or "in the picture". ' +
+  'The picture may show the answer (a worked answer, a ticked or circled option, a filled-in blank, handwriting, a model answer): never copy, describe or hint at it in the question or the options. ';
 var LIVE_DESIGN_COMMON = 'You design ONE question for a live online class of Singapore primary school students (MOE syllabus), from a cropped picture ' +
-  'of part of their worksheet. The picture is sent to the students WITH your question, so you may refer to it ("in the diagram", "in the table above"). ' +
+  'of part of their worksheet. ' + LIVE_SHOT_SENT +
   'Test the important idea the picture shows, at the level of the worksheet, in clear simple English a child reads in a few seconds. ' +
   'Never copy a printed question word for word when it would not fit the type asked for: design one that does. ' +
   'If an answer key for this page is given, your answer must agree with it. If the picture is cut off or unclear, still design the best question you can and say so in "note". ' +
@@ -34832,15 +34839,16 @@ async function liveClassReadQuestion(ask) {
   var key = liveClassKeyContext();
   var type = ask && Object.prototype.hasOwnProperty.call(LIVE_DESIGN_TYPE, ask.type) ? ask.type : 'auto';
   var note = liveClassDesignNote(ask);
+  var kept = !!(ask && ask.shot === false);
   if (type === 'auto') {
     var out = await window.askGemini('Read the question in the picture and reply with the JSON described.' + (key ? '\n' + key : '') + note, {
-      system: LIVE_READ_SYS + (aiGrounding('answer', { q: '' }) || ''),
+      system: LIVE_READ_SYS + (kept ? ' ' + LIVE_SHOT_KEPT + 'Copy the printed question words, then add in words what the students need from the picture. ' : '') + (aiGrounding('answer', { q: '' }) || ''),
       images: [img], json: true, maxOutputTokens: 1800, temperature: 0.1, timeoutMs: 60000
     });
     return liveClassJson(out);
   }
   var made = await window.askGemini('Design the question from the picture and reply with the JSON described.' + (key ? '\n' + key : '') + note, {
-    system: LIVE_DESIGN_COMMON + LIVE_DESIGN_TYPE[type] + ' ' + (type === 'mcq' ? LIVE_OPTION_TABLE_RULE + ' ' : '') + (aiGrounding('answer', { q: '' }) || ''),
+    system: (kept ? LIVE_DESIGN_COMMON.replace(LIVE_SHOT_SENT, LIVE_SHOT_KEPT) : LIVE_DESIGN_COMMON) + LIVE_DESIGN_TYPE[type] + ' ' + (type === 'mcq' ? LIVE_OPTION_TABLE_RULE + ' ' : '') + (aiGrounding('answer', { q: '' }) || ''),
     images: [img], json: true, maxOutputTokens: 2000, temperature: 0.4, timeoutMs: 60000
   });
   return liveClassJson(made);
@@ -48344,7 +48352,7 @@ loadAiNotePrefs();
 <script>liveCamsInit();</script>
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
-<script src="live-class.js?v=1.239.0"></script>
+<script src="live-class.js?v=1.241.0"></script>
 <script>liveClassInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
 <script src="question-apps.js"></script>
