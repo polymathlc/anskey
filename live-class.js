@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.233.0';
+  var VERSION = '1.240.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -1922,6 +1922,32 @@
   //     cameras stay ON; only the teacher receives them.
   //   - voices at the speech preset (24 kbps, with DTX: silence costs nothing).
   var SCREEN = { fps: 5, bps: 1400000, low: { w: 1280, h: 720, fps: 3, bps: 350000 } };
+  /* 🌐 v1.240.0 — a web page, or another tab or window, shown to the class.
+     A page in Ans Key's own web window moves (a simulation, a video), so it
+     goes at WEB.fps rather than the worksheet's 5; a whole other tab or
+     window (`WINDOW_SHARE`) carries its own sound to the class. */
+  var WEB = { fps: 15, bps: 2200000 };
+  var WINDOW_SHARE = { fps: 15, bps: 2500000, audioBps: 64000, name: 'window', audioName: 'windowsound' };
+  // What the browser is asked for when the teacher shares ANOTHER tab or a
+  // window: never this tab (the class's own sound and the answers are in it),
+  // the system's sound never (it carries every child's voice back to them),
+  // and the teacher may switch to another tab from Chrome's own bar.
+  function windowShareConstraints() {
+    return { video: { frameRate: { ideal: WINDOW_SHARE.fps, max: WINDOW_SHARE.fps } },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
+      preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: 'exclude',
+      monitorTypeSurfaces: 'include', windowAudio: 'window' };
+  }
+  // The words on the teacher's share button, and the state the page's own
+  // big share button shows (one place, so the two never disagree).
+  //   kind: '' (not sharing) | 'worksheet' | 'web' | 'window'
+  function shareWords(kind, live) {
+    if (!live) return { label: '🖥 Share screen', title: 'Start the live class first, then share your screen with the class', state: 'off' };
+    if (kind === 'web') return { label: '🔴 Students see: web page', title: 'The class sees the web page open in Ans Key. Press to stop sharing.', state: 'web' };
+    if (kind === 'window') return { label: '🔴 Students see: another tab', title: 'The class sees the tab or window you chose (with its sound). Press to stop sharing.', state: 'window' };
+    if (kind === 'worksheet') return { label: '🔴 Students see: worksheet', title: 'The class sees the worksheet (only the worksheet). Press to stop sharing.', state: 'worksheet' };
+    return { label: '🖥 Share screen', title: 'Show the worksheet to the class — only the worksheet, never this window or the toolbars (choose “This tab”)', state: 'ready' };
+  }
   function publishPlan(role, lowData) {
     if (role === 'teacher') return { camera: { w: 320, h: 180, fps: 15, bps: 150000 }, screen: SCREEN, audioBps: 24000 };
     return { camera: lowData ? { w: 160, h: 120, fps: 8, bps: 45000 } : { w: 320, h: 240, fps: 12, bps: 110000 }, screen: null, audioBps: 24000 };
@@ -2115,7 +2141,24 @@
       // devices they chose, push-to-talk.
       view: cleanView(p.view),
       camId: cleanDeviceId(p.camId), micId: cleanDeviceId(p.micId), spkId: cleanDeviceId(p.spkId),
-      ptt: p.ptt !== false };
+      ptt: p.ptt !== false,
+      // 🌐 v1.240.0: the teacher's side panel width (dragged, remembered) and
+      // whether the students' videos show in their tiles (names only when off).
+      sideW: cleanSideW(p.sideW), tileVideo: p.tileVideo !== false };
+  }
+  // The side panel's width in pixels, or 0 = the stylesheet's own (380).
+  var SIDE_W = { min: 260, max: 760 };
+  function cleanSideW(v) {
+    var n = Math.round(Number(v));
+    if (!isFinite(n) || n <= 0) return 0;
+    return Math.max(SIDE_W.min, Math.min(SIDE_W.max, n));
+  }
+  // A drag of the splitter: the side panel grows as the pointer moves LEFT,
+  // and never takes more than `share` of the window (the class stays seen).
+  function sideDrag(startW, dx, winW, share) {
+    var cap = Math.max(SIDE_W.min, Math.floor((Number(winW) || 1000) * (share || 0.6)));
+    var w = Math.round((Number(startW) || 380) - (Number(dx) || 0));
+    return Math.max(SIDE_W.min, Math.min(Math.min(SIDE_W.max, cap), w));
   }
 
   /* 🔗 Personal links and PINs (v1.210.0). The server makes and checks the
@@ -2855,7 +2898,8 @@
     reportCardHtml: reportCardHtml, FOCUS_PREFIX: FOCUS_PREFIX, PROGRESS_KEEP: PROGRESS_KEEP,
     LEAVE_MIN_MS: LEAVE_MIN_MS, cleanLeaves: cleanLeaves, personLeave: personLeave, isAwayNow: isAwayNow, cleanOut: cleanOut, outForAnswer: outForAnswer, outWords: outWords, leaveSummary: leaveSummary,
     gridFor: gridFor, clampBox: clampBox, qualityWord: qualityWord, publishPlan: publishPlan, minuteMB: minuteMB, SCREEN: SCREEN, wantTrack: wantTrack,
-    shareConstraints: shareConstraints,
+    cleanSideW: cleanSideW, sideDrag: sideDrag, SIDE_W: SIDE_W,
+    shareConstraints: shareConstraints, windowShareConstraints: windowShareConstraints, shareWords: shareWords, WEB: WEB, WINDOW_SHARE: WINDOW_SHARE,
     filterNames: filterNames, cleanPrefs: cleanPrefs,
     cleanTrialCode: cleanTrialCode, trialFromSearch: trialFromSearch,
     cleanPassCode: cleanPassCode, passFromSearch: passFromSearch, cleanPinInput: cleanPinInput, passLink: passLink, studyLink: studyLink, studyBase: studyBase,
@@ -4809,6 +4853,7 @@
       stopShareTrack();
       stopZoom(true);
       stopTimers();
+      setTimeout(tellShare, 0);
       var r = S.room; S.room = null;
       if (r) { try { r.disconnect(); } catch (e) {} }
       releaseMedia();
@@ -4897,8 +4942,18 @@
         S.pvBox = el('div', 'vcPv');
         S.pvBox.hidden = true;
         S.stage.appendChild(S.pvBox);
+        // 🌐 v1.240.0: the splitter between the class and the side panel —
+        // drag it to give either more room; remembered on this device,
+        // double-tap puts it back.
+        S.sideGrip = el('div', 'vcSideGrip');
+        S.sideGrip.setAttribute('role', 'separator');
+        S.sideGrip.setAttribute('aria-orientation', 'vertical');
+        S.sideGrip.title = 'Drag to make the side panel wider or narrower (double-tap to reset)';
+        S.body.appendChild(S.sideGrip);
         S.side = el('div', 'vcSide');
         S.body.appendChild(S.side);
+        applySideW();
+        wireSideGrip(S.sideGrip);
         paintSide();
       }
       paintControls();
@@ -4908,12 +4963,44 @@
       else paintAttBanner();
     }
 
+    function applySideW() {
+      if (!S.side) return;
+      var w = S.prefs.sideW;
+      S.side.style.flexBasis = w ? w + 'px' : '';
+      S.side.style.width = w ? w + 'px' : '';
+      S.side.style.maxWidth = w ? '62%' : '';
+    }
+    function wireSideGrip(g) {
+      var drag = null;
+      g.addEventListener('pointerdown', function (e) {
+        if (e.button > 0 || !S.side) return;
+        e.preventDefault(); e.stopPropagation();
+        drag = { x: e.clientX, w: S.side.getBoundingClientRect().width, id: e.pointerId };
+        try { g.setPointerCapture(e.pointerId); } catch (x) {}
+        g.classList.add('on');
+      });
+      g.addEventListener('pointermove', function (e) {
+        if (!drag || e.pointerId !== drag.id) return;
+        var winW = S.win ? S.win.getBoundingClientRect().width : 1000;
+        S.prefs.sideW = sideDrag(drag.w, e.clientX - drag.x, winW, 0.62);
+        applySideW(); layout();
+      });
+      var end = function (e) {
+        if (!drag || (e && e.pointerId !== drag.id)) return;
+        drag = null; g.classList.remove('on'); savePrefs(); layout();
+      };
+      g.addEventListener('pointerup', end);
+      g.addEventListener('pointercancel', end);
+      g.addEventListener('lostpointercapture', end);
+      g.addEventListener('dblclick', function () { S.prefs.sideW = 0; savePrefs(); applySideW(); layout(); });
+    }
     function ctl(cls, text, title, on, onClick) {
       var b = btn('vcCtl' + (cls ? ' ' + cls : '') + (on ? ' on' : ''), text, title, onClick);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       return b;
     }
     function paintControls() {
+      tellShare();
       if (!S.bar || !S.room) return;
       clear(S.bar);
       var lp = S.room.localParticipant;
@@ -4940,9 +5027,27 @@
       }
       if (S.role === 'teacher') {
         var canShare = !!(root.navigator && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
-        if (canShare) S.bar.appendChild(ctl('vcShare', shareOn ? '🛑 Stop sharing' : '🖥 Share worksheet', shareOn ? 'Stop sharing the worksheet' : 'Share the worksheet with the class — only the worksheet, never this window or the toolbars (choose “This tab”)', shareOn, function () {
-          if (shareOn) stopShare(); else startShare();
+        var sw = shareWords(shareKind(), true);
+        if (canShare) S.bar.appendChild(ctl('vcShare' + (S.shareTrack ? ' vcShareLive' : ''), S.shareTrack ? '🔴 Sharing' : '🖥 Share worksheet', sw.title, !!(shareOn || S.shareTrack), function () {
+          if (S.shareTrack || shareOn) stopShare(); else startShare();
         }));
+        // 🌐 v1.240.0: ▾ beside it opens the other things to show — a web
+        // page inside Ans Key (the class sees it through the same share), and
+        // 🪟 another tab or window for a site that will not open inside
+        // another page. Folded behind ▾ so the bar keeps its rows.
+        if (canShare) S.bar.appendChild(ctl('vcShareMore' + (S.shareMore ? ' on' : ''), S.shareMore ? '▴' : '▾', 'More to share: a web page, or another tab or window', !!S.shareMore, function () {
+          S.shareMore = !S.shareMore; paintControls(); layout();
+        }));
+        if (canShare && (S.shareMore || S.shareKind === 'window')) {
+          if (typeof env.openWeb === 'function') S.bar.appendChild(ctl('vcWebCtl', '🌐 Web page', 'Open a website inside Ans Key — while you share, the class sees it', false, function () { S.shareMore = false; paintControls(); env.openWeb(); }));
+          S.bar.appendChild(ctl('vcWinShare' + (S.shareKind === 'window' ? ' on' : ''), S.shareKind === 'window' ? '🖥 Back to worksheet' : '🪟 Share a tab',
+            S.shareKind === 'window' ? 'Stop sharing the other tab and share the worksheet again' : 'Share another tab or window (with its sound) — for a site that will not open inside Ans Key',
+            S.shareKind === 'window', function () {
+              S.shareMore = false;
+              if (S.shareKind === 'window') { stopShareTrack(); startShare(); paintControls(); }
+              else { startWindowShare(); paintControls(); }
+            }));
+        }
         var rec = S.rec ? S.rec.info() : null;
         S.bar.appendChild(ctl(rec ? 'vcRecOn' : '', rec ? '⏺ ' + fmtRecClock(rec.elapsed) + (rec.pieces ? ' · ☁ ' + rec.sent + '/' + rec.pieces : '') : '⏺ Record',
           rec ? 'Recording the class to Ans Key — each half minute goes up as you teach. Press to stop recording.' : 'Record the class: it is saved to Ans Key\'s cloud and put on the worksheet', !!rec, function () {
@@ -4982,6 +5087,12 @@
           }));
         var hands = Object.keys(S.hands).length;
         S.bar.appendChild(ctl(hands ? 'vcHands' : '', '✋ ' + hands, hands ? hands + ' hand' + (hands === 1 ? '' : 's') + ' up' : 'No hands up', !!hands, function () { S.tab = 'people'; paintSide(); }));
+        // 🔳 v1.240.0: the students' videos in their tiles, on or off (names,
+        // marks, mute and message stay either way).
+        var tv = S.prefs.tileVideo !== false;
+        S.bar.appendChild(ctl('vcTileVidCtl', tv ? '🔳' : '🔲', tv ? 'Students’ videos are showing. Press to show names only.' : 'Showing names only. Press to see every student’s video.', tv, function () {
+          S.prefs.tileVideo = !tv; savePrefs(); layout(); paintControls();
+        }));
         var pvOn = S.prefs.studentView !== false;
         S.bar.appendChild(ctl('vcPvCtl', '👁 Student view', pvOn ? 'Hide what your students see' : 'See each question as your students see it', pvOn, function () { setStudentView(!pvOn); }));
         if (S.demo) {
@@ -5123,22 +5234,32 @@
       var room = S.room, LK = S.LK;
       var target = typeof env.shareTarget === 'function' ? env.shareTarget() : null;
       if (target && root.document) document.body.classList.add('vcShareArea');
+      if (target && target.style && target.getAttribute && target.getAttribute('data-share') === 'web') { try { target.style.isolation = 'isolate'; } catch (e) {} }
       // Asked inside the tap: the browser only allows a share from a press.
       md.getDisplayMedia(shareConstraints()).then(function (stream) {
         var track = stream.getVideoTracks()[0];
         if (!track) throw new Error('No picture came back from the share.');
-        if (S.room !== room || !isTeacher()) { track.stop(); return; }
+        if (S.room !== room || !isTeacher() || S.shareTrack) { track.stop(); return; }
         try { track.contentHint = 'text'; } catch (e) {}
         return limitShare(track, target).then(function (how) {
           if (S.room !== room || !isTeacher()) { track.stop(); return; }
-          S.shareHow = how;
+          S.shareHow = how; S.shareTarget = target; S.shareKind = 'page';
+          var web = !!(target && target.getAttribute && target.getAttribute('data-share') === 'web');
           var opts = { source: LK.Track.Source.ScreenShare, name: 'worksheet', videoCodec: 'vp8', simulcast: true,
             degradationPreference: 'maintain-resolution', screenShareEncoding: { maxBitrate: SCREEN.bps, maxFramerate: SCREEN.fps } };
           if (LK.VideoPreset) opts.screenShareSimulcastLayers = [new LK.VideoPreset(SCREEN.low.w, SCREEN.low.h, SCREEN.low.bps, SCREEN.low.fps)];
           return room.localParticipant.publishTrack(track, opts).then(function () {
             S.shareTrack = track;
             S.sharing = true;
+            S.shareFps = SCREEN.fps;
             track.addEventListener('ended', function () { if (S.shareTrack === track) stopShare(); });
+            syncRecorder();
+            if (web) setShareFps(WEB.fps);
+            tellShare();
+            // The page may have opened or closed the 🌐 web window while the
+            // chooser was up: narrow to whatever is showing NOW.
+            var nowTarget = typeof env.shareTarget === 'function' ? env.shareTarget() : null;
+            if (nowTarget !== target) retargetShare();
             if (how === 'crop') say('Sharing the worksheet. This browser also shares whatever is moved over it, so keep this window to one side.');
             else if (how === 'whole') say(target ? 'Sharing the whole tab: choose “This tab” in Chrome or Edge to share only the worksheet.' : 'Sharing the screen.');
             paintControls(); layout();
@@ -5150,14 +5271,123 @@
       });
     }
     function stopShareTrack() {
-      var t = S.shareTrack;
-      S.shareTrack = null; S.sharing = false; S.shareHow = '';
+      var t = S.shareTrack, a = S.shareAudio;
+      S.shareTrack = null; S.shareAudio = null; S.sharing = false; S.shareHow = ''; S.shareKind = ''; S.shareFps = 0;
+      S.shareSeq = (S.shareSeq || 0) + 1;
       if (root.document) document.body.classList.remove('vcShareArea');
-      if (!t) return;
-      try { if (S.room && S.room.localParticipant) S.room.localParticipant.unpublishTrack(t); } catch (e) {}
-      try { t.stop(); } catch (e) {}
+      [a, t].forEach(function (x) {
+        if (!x) return;
+        try { if (S.room && S.room.localParticipant) S.room.localParticipant.unpublishTrack(x); } catch (e) {}
+        try { x.stop(); } catch (e) {}
+      });
+      syncRecorder();
+      tellShare();
     }
     function stopShare() { stopShareTrack(); paintControls(); layout(); }
+
+    /* ---------- 🌐 v1.240.0: what the class sees, said everywhere ----------
+       The share used to be one button deep inside this window, and the
+       teacher could not tell from the page whether the class was seeing
+       anything. `shareKind()` is the ONE answer — '' | 'worksheet' | 'web' |
+       'window' — and `tellShare()` hands it to the page (env.shareChanged),
+       which paints its own big button from `shareWords`. */
+    function shareKind() {
+      if (!S.shareTrack) return '';
+      if (S.shareKind === 'window') return 'window';
+      return S.shareTarget && S.shareTarget.getAttribute && S.shareTarget.getAttribute('data-share') === 'web' ? 'web' : 'worksheet';
+    }
+    function tellShare() {
+      if (typeof env.shareChanged !== 'function') return;
+      try { env.shareChanged({ live: S.mode === 'live' && !!S.room && isTeacher(), kind: shareKind(), how: S.shareHow || '' }); } catch (e) {}
+    }
+    // The frame rate the class is sent: a still worksheet at 5, a moving web
+    // page at WEB.fps. The capture AND the encoder's ceiling are both moved,
+    // or one of them quietly holds the other down.
+    function setShareFps(fps) {
+      var t = S.shareTrack;
+      if (!t || S.shareFps === fps) return;
+      S.shareFps = fps;
+      try { if (t.applyConstraints) t.applyConstraints({ frameRate: { ideal: fps, max: fps } }).catch(function () {}); } catch (e) {}
+      try {
+        var lp = S.room && S.room.localParticipant;
+        var pub = lp && S.LK && lp.getTrackPublication(S.LK.Track.Source.ScreenShare);
+        var sender = pub && pub.track && pub.track.sender;
+        if (sender && sender.getParameters && sender.setParameters) {
+          var prm = sender.getParameters();
+          (prm.encodings || []).forEach(function (enc, i) {
+            if (i === 0 || prm.encodings.length === 1) { enc.maxFramerate = fps; enc.maxBitrate = fps > SCREEN.fps ? WEB.bps : SCREEN.bps; }
+          });
+          sender.setParameters(prm).catch(function () {});
+        }
+      } catch (e) {}
+    }
+    // The page moved what is to be shown (the 🌐 web window opened, or went
+    // back to the worksheet): the SAME track is narrowed afresh — Element
+    // Capture and Region Capture both take a new target on a live track — so
+    // the class never sees a gap, and never the whole tab in between.
+    function retargetShare() {
+      var t = S.shareTrack;
+      if (!t || S.shareKind === 'window') { tellShare(); paintControls(); return Promise.resolve(S.shareHow || ''); }
+      var target = typeof env.shareTarget === 'function' ? env.shareTarget() : null;
+      if (target === S.shareTarget) { tellShare(); return Promise.resolve(S.shareHow || ''); }
+      var seq = S.shareSeq = (S.shareSeq || 0) + 1;
+      if (target && target.style) { try { target.style.isolation = 'isolate'; } catch (e) {} }
+      return limitShare(t, target).then(function (how) {
+        if (seq !== S.shareSeq || S.shareTrack !== t) return how;
+        S.shareHow = how; S.shareTarget = target;
+        setShareFps(shareKind() === 'web' ? WEB.fps : SCREEN.fps);
+        if (how === 'whole' && shareKind() === 'web') say('This browser shares the whole tab, so the class sees this window too. Chrome or Edge share only the web page.');
+        tellShare(); paintControls(); layout();
+        return how;
+      });
+    }
+    // The page's own big button: share / stop, in the tap (the browser only
+    // allows a share from a press).
+    function toggleShare() {
+      if (!isTeacher()) return false;
+      if (!S.room || S.mode !== 'live') { say('Start the live class first, then share your screen.'); return false; }
+      if (S.shareTrack) { stopShare(); return true; }
+      startShare();
+      return true;
+    }
+    /* 🪟 Another tab or a window, with its sound — for a site that will not
+       open inside Ans Key, or an app that is not a web page. Asked inside the
+       tap. The worksheet share, if any, is replaced only once the new one is
+       granted, so a cancelled chooser leaves the class seeing what it saw. */
+    function startWindowShare() {
+      if (!isTeacher()) return false;
+      if (!S.room || S.mode !== 'live') { say('Start the live class first, then share a tab.'); return false; }
+      var md = root.navigator && navigator.mediaDevices;
+      if (!md || !md.getDisplayMedia) { say('This browser cannot share a tab or window — use Chrome or Edge on a computer. On an iPad, open the site in 🌐 Web page instead.'); return false; }
+      var room = S.room, LK = S.LK;
+      md.getDisplayMedia(windowShareConstraints()).then(function (stream) {
+        var video = stream.getVideoTracks()[0], audio = stream.getAudioTracks()[0] || null;
+        var drop = function () { stream.getTracks().forEach(function (x) { try { x.stop(); } catch (e) {} }); };
+        if (!video) { drop(); throw new Error('No picture came back from the share.'); }
+        if (S.room !== room || !isTeacher()) { drop(); return; }
+        try { video.contentHint = 'detail'; } catch (e) {}
+        stopShareTrack();
+        var opts = { source: LK.Track.Source.ScreenShare, name: WINDOW_SHARE.name, videoCodec: 'vp8', simulcast: true,
+          degradationPreference: 'maintain-resolution', screenShareEncoding: { maxBitrate: WINDOW_SHARE.bps, maxFramerate: WINDOW_SHARE.fps } };
+        if (LK.VideoPreset) opts.screenShareSimulcastLayers = [new LK.VideoPreset(SCREEN.low.w, SCREEN.low.h, SCREEN.low.bps, SCREEN.low.fps)];
+        return room.localParticipant.publishTrack(video, opts).then(function () {
+          if (S.room !== room) { drop(); return; }
+          S.shareTrack = video; S.shareKind = 'window'; S.shareHow = 'window'; S.shareTarget = null; S.sharing = true; S.shareFps = WINDOW_SHARE.fps;
+          video.addEventListener('ended', function () { if (S.shareTrack === video) { stopShare(); say('Stopped sharing the tab.'); } });
+          var sound = audio ? room.localParticipant.publishTrack(audio, { source: LK.Track.Source.ScreenShareAudio, name: WINDOW_SHARE.audioName, dtx: false, red: false, audioPreset: { maxBitrate: WINDOW_SHARE.audioBps } }).then(function () {
+            if (S.shareTrack === video) S.shareAudio = audio; else { try { audio.stop(); } catch (e) {} }
+          }, function () { try { audio.stop(); } catch (e) {} }) : Promise.resolve();
+          return sound.then(function () {
+            syncRecorder();
+            say('🪟 The class sees the ' + (audio ? 'tab you chose, with its sound' : 'window you chose (no sound came with it — tick “Also share tab audio” for a video)') + '. Press “🔴 Students see” to stop.');
+            tellShare(); paintControls(); layout();
+          });
+        }).catch(function (e) { drop(); throw e; });
+      }).catch(function (e) {
+        if (!/permission|notallowed|abort/i.test((e && (e.name + e.message)) || '')) say('Sharing a tab: ' + ((e && e.message) || e));
+      });
+      return true;
+    }
 
     /* ---------- 📞 the Zoom room's sound (v1.212.0) ----------
        The teacher picks where Zoom's sound is: the Zoom WINDOW (Chrome asks
@@ -5729,7 +5959,7 @@
           var v = media(id, 'camera');
           var pub = null;
           try { var rp = S.room.getParticipantByIdentity ? S.room.getParticipantByIdentity(id) : null; pub = rp && S.LK ? rp.getTrackPublication(S.LK.Track.Source.Camera) : null; } catch (e) {}
-          var showVideo = v && !(pub && pub.isMuted);
+          var showVideo = v && !(pub && pub.isMuted) && S.prefs.tileVideo !== false;
           if (v) { if (showVideo) put(t.media, v); else if (v.parentNode) v.remove(); }
           t.initials.hidden = !!showVideo;
           var stt = S.statuses && S.statuses[id] ? cleanStatus(S.statuses[id].s) : '';
@@ -10185,13 +10415,18 @@
       roleChanged: roleChanged,
       isOpen: function () { return S.mode !== 'closed'; },
       isLive: function () { return S.mode === 'live'; },
+      // 🌐 v1.240.0: the page's big share button, the web window and 🪟.
+      toggleShare: toggleShare,
+      shareWindow: startWindowShare,
+      retargetShare: retargetShare,
+      shareKind: shareKind,
       // 🧪 demo mode
       demoHere: demoHere,
       addDemoStudent: addDemoStudent,
       isDemo: function () { return !!S.demo; },
       demoSeat: function () { return S.demoAs ? S.demoAs.n : 0; },
       demoKids: function () { return liveKids().length; },
-      state: function () { return { mode: S.mode, role: S.role, identity: S.identity, demo: !!S.demo, demoSeat: S.demoAs ? S.demoAs.n : 0, kids: liveKids().length, slot: S.slot, epoch: S.epoch, sharing: !!S.shareTrack, shareHow: S.shareHow || '', recording: !!S.rec, session: S.session ? JSON.parse(JSON.stringify(S.session)) : null }; }
+      state: function () { return { mode: S.mode, role: S.role, identity: S.identity, demo: !!S.demo, demoSeat: S.demoAs ? S.demoAs.n : 0, kids: liveKids().length, slot: S.slot, epoch: S.epoch, sharing: !!S.shareTrack, shareHow: S.shareHow || '', shareKind: shareKind(), recording: !!S.rec, session: S.session ? JSON.parse(JSON.stringify(S.session)) : null }; }
     };
   }
 

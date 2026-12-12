@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.233.0');
+  assert.equal(P.VERSION, '1.240.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.239\.0/);
+  assert.match(html, /live-class\.js\?v=1\.240\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -311,7 +311,7 @@ test('identities: teacher, roster child, trial guest — nothing else', () => {
   assert.equal(P.validIdentity('r:../../x'), false);
   assert.match(P.randomId('q'), /^q[A-Za-z0-9_-]+$/);
   assert.notEqual(P.randomId('q'), P.randomId('q'));
-  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, aiSendType: 'auto', aiSendNote: '', lockSecs: 10, autoCount: true, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34, view: 'speaker', camId: '', micId: '', spkId: '', ptt: true });
+  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, aiSendType: 'auto', aiSendNote: '', lockSecs: 10, autoCount: true, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34, view: 'speaker', camId: '', micId: '', spkId: '', ptt: true, sideW: 0, tileVideo: true });
   assert.equal(P.cleanPrefs({ record: false }).record, false, 'recording can be switched off');
 });
 
@@ -361,9 +361,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.233.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.240.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.238\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.240\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 

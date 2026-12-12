@@ -506,7 +506,11 @@
 .vcWin[data-view="mini"] .vcStrip { display: none; }
 .vcWin[data-view="mini"] .vcBar { padding: 6px 8px; gap: 6px; }
 .vcWin[data-view="mini"] .vcCtl { min-height: 34px; min-width: 36px; padding: 3px 8px; font-size: 13px; }
-.vcWin[data-view="mini"] .vcShare, .vcWin[data-view="mini"] .vcBarGap { display: none; }
+.vcWin[data-view="mini"] .vcBarGap { display: none; }
+/* 🌐 v1.240.0: the share button stays in the small window — it is the one
+   control a teacher must always find. */
+.vcWin[data-view="mini"] .vcShare { display: inline-flex; }
+.vcWin[data-view="mini"] .vcSideGrip { display: none; }
 .vcWin[data-view="mini"] .vcQ { padding: 10px 12px; gap: 8px; }
 .vcWin[data-view="mini"] .vcQText { font-size: 14px; }
 .vcGrip {
@@ -1411,3 +1415,19 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 }
 /* "👀 Left the lesson" steps down below the 💬 button on the teacher's tiles. */
 .vcWin[data-role="teacher"] .vcTile.vcOutNow::before { top: 44px; }
+
+/* ---------- 🌐 v1.240.0: what the class sees, said loudly ---------- */
+.vcCtl.vcShare { font-weight: 700; background: #e8f3ff; border-color: #9cc7f0; color: #0f4c81; }
+.vcCtl.vcShare.vcShareLive { background: #fde8e8; border-color: #e57373; color: #a12020; }
+.vcCtl.vcShare.vcShareLive { animation: vcSharePulse 2s ease-in-out infinite; }
+@keyframes vcSharePulse { 50% { box-shadow: 0 0 0 4px rgba(229, 57, 53, .18); } }
+.vcCtl.vcShareMore { min-width: 34px; padding: 6px 8px; margin-left: -4px; }
+.vcWin[data-view="mini"] .vcShareMore { display: none; }
+.vcCtl.vcWebCtl, .vcCtl.vcWinShare { white-space: nowrap; }
+.vcCtl.vcWinShare.on { background: #fff4e0; border-color: var(--accent-deep, #e8a54b); }
+/* The splitter between the class and the side panel. */
+.vcSideGrip { flex: 0 0 8px; width: 8px; cursor: col-resize; touch-action: none; position: relative; background: transparent; margin: 0 -4px; z-index: 6; }
+.vcSideGrip::after { content: ''; position: absolute; top: 50%; left: 2px; width: 4px; height: 44px; margin-top: -22px; border-radius: 3px; background: var(--line, #d9d7d2); transition: background .15s; }
+.vcSideGrip:hover::after, .vcSideGrip.on::after { background: var(--accent-deep, #e8a54b); }
+@media (max-width: 760px) { .vcSideGrip { display: none; } }
+@media (prefers-reduced-motion: reduce) { .vcCtl.vcShare.vcShareLive { animation: none; } }

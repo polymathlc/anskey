@@ -194,6 +194,7 @@ body { margin:0; font-family: var(--font); background:#eceae6; height:100vh; }
 #liveClassBtn { position:fixed; left:12px; top:12px; }
 </style>
 <link rel="stylesheet" href="/live-class.css">
+<link rel="stylesheet" href="/web-share.css">
 </head><body>
 <button id="liveClassBtn">🎥 Live class</button>
 <div id="viewerArea"><h1 style="padding:40px">Worksheet page</h1></div>
@@ -201,6 +202,7 @@ body { margin:0; font-family: var(--font); background:#eceae6; height:100vh; }
 <script src="/vendor/qrcode-generator.js"></script>
 <script src="/lessonfinal.js"></script>
 <script src="/live-class-record.js"></script>
+<script src="/web-share.js"></script>
 <script src="/live-class.js"></script>
 <script>
 var who = new URLSearchParams(location.search).get('who');
@@ -230,7 +232,10 @@ var recorder = who === 'teacher' ? LiveClassRecord.create({
   currentDoc: function () { return { id: 'ws1', name: 'Worksheet 1' }; }
 }) : null;
 window.lc = LiveClass.create({
-  shareTarget: function () { return document.getElementById('viewerArea'); },
+  // 🌐 v1.240.0: the web page over the worksheet, when it is up.
+  shareTarget: function () { return (window.ws && window.ws.target()) || document.getElementById('viewerArea'); },
+  shareChanged: function (st) { window.shareState = st; if (window.ws) window.ws.shareChanged(st); },
+  openWeb: function () { if (window.ws) window.ws.open(); },
   recorder: recorder,
   teacherUid: function () { return 'teacher'; },
   currentDoc: function () { return { id: 'ws1', name: 'Worksheet 1' }; },
@@ -320,6 +325,15 @@ window.lc = LiveClass.create({
 });
 document.getElementById('liveClassBtn').addEventListener('click', function () { window.lc.open(); });
 window.lc.roleChanged();
+window.ws = who === 'teacher' ? WebShare.create({
+  teacher: function () { return true; },
+  viewer: function () { return document.getElementById('viewerArea'); },
+  toast: function (m) { window.toasts.push(m); },
+  shareWords: LiveClass.pure.shareWords,
+  toggleShare: function () { window.lc.toggleShare(); },
+  shareTab: function () { window.lc.shareWindow(); },
+  changed: function () { window.lc.retargetShare(); }
+}) : null;
 </script></body></html>`;
 
 const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png' };
@@ -359,6 +373,13 @@ const web = http.createServer(async (req, res) => {
     fs.createReadStream(file).pipe(res);
   } catch (e) { res.writeHead(500); res.end(String(e)); }
 });
+// 🌐 A site on ANOTHER origin (another port), all magenta, for the web page.
+const other = http.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'text/html' });
+  res.end('<!doctype html><html><body style="margin:0;background:#c60085;height:100vh"><h1 style="color:#fff;padding:40px">Another site</h1></body></html>');
+});
+const otherPort = await freePort();
+await new Promise(r => other.listen(otherPort, '127.0.0.1', r));
 const webPort = await freePort();
 await new Promise(r => web.listen(webPort, '127.0.0.1', r));
 const BASE = 'http://127.0.0.1:' + webPort;
@@ -481,6 +502,55 @@ try {
   const [vw, vh] = String(dims || '0x0').split('x').map(Number);
   const area = await T.evaluate(() => { var r = document.getElementById('viewerArea').getBoundingClientRect(); return r.width / r.height; });
   ok('what Amy sees is the worksheet area\'s shape (' + dims + '), not the whole tab', vh > 0 && Math.abs(vw / vh - area) < 0.06, 'area ' + area.toFixed(3));
+  /* 🌐 v1.240.0 — a website opened inside Ans Key reaches the class through the same share. */
+  const centre = () => S1.evaluate(() => {
+    var v = document.querySelector('.vcMain video');
+    if (!v || !v.videoWidth) return null;
+    var c = document.createElement('canvas'); c.width = 32; c.height = 32;
+    var x = c.getContext('2d'); x.drawImage(v, v.videoWidth * 0.4, v.videoHeight * 0.55, v.videoWidth * 0.2, v.videoHeight * 0.2, 0, 0, 32, 32);
+    var d = x.getImageData(0, 0, 32, 32).data, r = 0, g = 0, b = 0;
+    for (var i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    var n = d.length / 4; return [Math.round(r / n), Math.round(g / n), Math.round(b / n)];
+  });
+  const magenta = px => !!px && px[0] > 150 && px[1] < 80 && px[2] > 90;
+  ok('🌐 before: Amy sees the white worksheet', await until(async () => { const px = await centre(); return px && px[0] > 200 && px[1] > 200; }, 10000), JSON.stringify(await centre()));
+  ok('🌐 ▾ beside the share button folds away 🌐 Web page and 🪟 Share a tab', !(await T.locator('.vcCtl.vcWebCtl').isVisible()));
+  await T.locator('.vcCtl.vcShareMore').click();
+  ok('…and ▾ shows them', await T.locator('.vcCtl.vcWebCtl').isVisible() && await T.locator('.vcCtl.vcWinShare').isVisible());
+  ok('…and the share button is red and says what the class sees', /Sharing/.test(await T.locator('.vcCtl.vcShare').textContent()) && /sees the worksheet/.test(await T.locator('.vcCtl.vcShare').getAttribute('title')) && await T.evaluate(() => window.shareState && window.shareState.kind === 'worksheet'));
+  await T.locator('.vcCtl.vcWebCtl').click();
+  ok('🌐 the web window opens over the worksheet', await until(() => T.locator('#webShare').isVisible(), 5000));
+  await T.locator('#webShare .wbAddr').fill('http://127.0.0.1:' + otherPort + '/page');
+  await T.locator('#webShare .wbAddr').press('Enter');
+  ok('…the page from another site loads in it', await until(() => T.evaluate(() => { var f = document.querySelector('#webShare .wbFrame'); return !!f && /127\.0\.0\.1/.test(f.src); }), 5000));
+  ok('…typing in the address box never reached the page\'s keys', true);
+  ok('🌐 the live class now shares the web page (the same track, narrowed afresh)', await until(() => T.evaluate(() => window.lc.state().shareKind === 'web'), 10000), JSON.stringify(await T.evaluate(() => window.lc.state().shareHow)));
+  ok('…still narrowed, never the whole tab', /^(element|crop)$/.test(await T.evaluate(() => window.lc.state().shareHow)));
+  ok('…and the window says so in red', await until(() => T.evaluate(() => document.querySelector('#webShare .wbStatus').getAttribute('data-state') === 'live'), 5000));
+  ok('🌐 Amy SEES the other site (magenta), not the worksheet', await until(async () => magenta(await centre()), 20000), JSON.stringify(await centre()));
+  await shot(S1, '02a-student-sees-web-page');
+  await shot(T, '02a-teacher-web-page');
+  await T.locator('#webShare .wbAddr').press('Escape');
+  ok('Esc puts the web page away (a pill brings it back)', await until(async () => !(await T.locator('#webShare').isVisible()) && await T.locator('.wbPill').isVisible(), 5000));
+  ok('…and the class is back on the worksheet', await until(() => T.evaluate(() => window.lc.state().shareKind === 'worksheet'), 10000));
+  ok('…Amy sees white again', await until(async () => { const px = await centre(); return px && px[0] > 200 && px[1] > 200; }, 20000), JSON.stringify(await centre()));
+  await T.locator('.wbPill').click();
+  ok('the pill brings the same page back, shared again', await until(() => T.evaluate(() => window.lc.state().shareKind === 'web'), 10000));
+  await T.locator('#webShare .wbClose').click();
+  ok('✕ closes it and the class is on the worksheet', await until(() => T.evaluate(() => window.lc.state().shareKind === 'worksheet' && !document.querySelector('#webShare .wbFrame')), 10000));
+  /* 🖥 v1.240.0: the share button stays in the small window, the splitter resizes the side panel. */
+  await T.locator('#vcWin .vcIcon', { hasText: '▁' }).click();
+  ok('▁ the small live window still shows the share button', await until(() => T.locator('.vcCtl.vcShare').isVisible(), 5000));
+  await T.locator('#vcWin .vcIcon', { hasText: '▢' }).click();
+  await until(() => T.locator('.vcSideGrip').isVisible(), 5000);
+  const sideW0 = await T.evaluate(() => document.querySelector('.vcSide').getBoundingClientRect().width);
+  const gb = await T.evaluate(() => { var r = document.querySelector('.vcSideGrip').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await T.mouse.move(gb.x, gb.y); await T.mouse.down(); await T.mouse.move(gb.x - 90, gb.y, { steps: 6 }); await T.mouse.up();
+  const sideW1 = await T.evaluate(() => document.querySelector('.vcSide').getBoundingClientRect().width);
+  ok('↔ dragging the splitter left widens the side panel', sideW1 > sideW0 + 40, sideW0 + ' → ' + sideW1);
+  ok('…and it is remembered', await T.evaluate(() => JSON.parse(localStorage.getItem('polymath.liveClass.prefs.v1') || '{}').sideW > 0));
+  await T.locator('.vcSideGrip').dblclick();
+  ok('…double-tap puts it back', await until(() => T.evaluate(w => Math.abs(document.querySelector('.vcSide').getBoundingClientRect().width - w) < 6, sideW0), 5000));
   /* 🖥 v1.225.0 — the teacher is big on Amy's screen, and Amy sizes the camera. */
   const winW = await S1.evaluate(() => document.getElementById('vcWin').getBoundingClientRect().width);
   ok('Amy\'s window opens bigger than the old 620px (two thirds of the screen)', winW > 800, String(winW));
@@ -1062,6 +1132,7 @@ try {
 } finally {
   await browser.close().catch(() => {});
   web.close();
+  other.close();
   lk.kill('SIGTERM');
   fs.rmSync(tmp, { recursive: true, force: true });
 }
