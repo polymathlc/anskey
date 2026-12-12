@@ -218,7 +218,7 @@ test('the glue: present, teacher-gated, wired to the live class', () => {
   assert.equal((glue.match(/if \(!webShareTeacher\(\)\) return;/g) || []).length, 3, 'both buttons and webShareOpen ask again');
   assert.match(glue, /liveClass\.toggleShare\(\);   \/\/ in the tap/);
   assert.match(html, /if \(typeof webShareRoleChanged === 'function'\) webShareRoleChanged\(\);/);
-  assert.match(html, /var APP_VERSION = 'v1\.247\.0'/);
+  assert.match(html, /var APP_VERSION = 'v1\.248\.0'/);
 });
 
 /* ---------- 🖥 v1.244.0: the share button is always there and impossible to miss ---------- */

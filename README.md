@@ -5,6 +5,13 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🖥 v1.248.0 — In a live lesson, the reminder is "share your worksheet"
+
+- Zhi Kai (12 Dec 2026): he forgot to share his worksheet in a live lesson for a long time, and the live lesson is recorded anyway, so the "Not recording" reminder is the wrong one there.
+- While a live lesson is open on the teacher's device and the worksheet is not shared, a large blue card comes up over the page a minute after the lesson starts (or a minute after a share stops): **Worksheet not shared — Your class can’t see your worksheet.** It pulses so it is hard to miss.
+- **🖥 Share worksheet** on the card starts the same share as the header's Share button. **Hide** puts it away for three minutes. **☐ Ignore for this lesson** stops it until the next lesson.
+- Outside a live lesson the "Not recording" reminder works exactly as before.
+
 ## 🪪 v1.247.0 — A student's live class name is their own account's name
 
 - Zhi Kai (12 Dec 2026): a student called Javen joined the live class as "Jayven Lim Zhi Qiang". The name came from the /office list, and whichever name on that list got confirmed (a name the device remembered, a suggestion, a personal link left on a shared iPad, or a wrong tap) became the name in class.
