@@ -18,6 +18,30 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🌐 Web pages in the live class, and the share you can't miss (v1.243.0)
+
+- `web-share.js` / `.css` (`window.WebShare`: `pure`, `create(env)`) own the 🌐 window, laid over `#viewerArea`. Glue
+  between `🌐 Web pages in Ans Key — glue` and `End web pages in Ans Key glue` (`webShareTeacher` = `wheelTeacher`,
+  `webShareTarget`, `webShareInit`, `webShareOpen`, `webShareLiveChanged`, `webSharePaintButton`,
+  `webShareRoleChanged` from `liveClassRoleChanged`), `#classShareBtn` + `#webShareBtn` after `#liveClassBtn`.
+- **`pure.plan(raw, here)` is the ONE door** (http(s) only, no credentials, words → a search in a NEW tab, known
+  frame-refusing sites (`REFUSES` via `refusesFrame`, run on the `embedFor` address) → the 🪟 tab route). The frame
+  is sandboxed (`sandboxFor`: a page of this origin loses allow-same-origin; never allow-top-navigation). The
+  stage `.wbStage[data-share="web"]` (isolation:isolate) holds ONLY the page; `target()` is it only while a FRAME is
+  up and shown, and `tellPage` calls `env.changed` once per change of target.
+- **live-class.js**: `env.shareTarget()` = the web stage or `#viewerArea`; `retargetShare()` re-narrows the SAME
+  track with `limitShare` (never publishes or asks again; `shareSeq` drops a late answer), `setShareFps` (WEB 15 /
+  SCREEN 5). `startWindowShare` (🪟, `windowShareConstraints`: selfBrowserSurface + systemAudio EXCLUDE — the
+  class's own voices must never go back to them) publishes video `window` + audio `windowsound`; it replaces the
+  worksheet share only once granted. `shareKind()` ('' | worksheet | web | window) is the one answer;
+  `tellShare()` (top of `paintControls`, every stop) → `env.shareChanged`; `shareWords` words every share button.
+  Instance: `toggleShare`, `shareWindow`, `retargetShare`, `shareKind`. ▾ (`S.shareMore`) folds 🌐 / 🪟 so the
+  bar keeps three rows (a fourth row pushed the Student view over the tiles' buttons). `.vcShare` stays in the mini
+  view. Prefs `sideW` (`cleanSideW`, `sideDrag`, `.vcSideGrip`) and `tileVideo`.
+- Run `node --test tools/web-share-tests.mjs tools/live-class-tests.mjs` and `node tools/live-class-check.mjs` (a
+  page from another origin opened in 🌐 reaches Amy's screen as its pixels, Esc / pill / ✕ return the worksheet,
+  ▁ keeps the share button, the splitter).
+
 ## ⋯ The More menu: least-used buttons tucked away (v1.242.0)
 
 - Zhi Kai picked 18 groups to hide, "dont remove just hide". `#moreTools` > `#moreMenuBtn` + `#moreMenu` (a normal

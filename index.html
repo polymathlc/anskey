@@ -4100,7 +4100,9 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.241.0">
+<link rel="stylesheet" href="live-class.css?v=1.243.0">
+<!-- 🌐 Web pages in Ans Key, shown to the live class (web-share.js). -->
+<link rel="stylesheet" href="web-share.css?v=1.243.0">
 <link rel="stylesheet" href="question-bank.css">
 <link rel="stylesheet" href="living-apps.css">
 <link rel="stylesheet" href="living-library.css">
@@ -4123,7 +4125,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="consult-alert.css">
 <link rel="stylesheet" href="consult-answer.css">
 <link rel="stylesheet" href="gap-view.css">
-<link rel="stylesheet" href="live-book.css?v=1.241.0">
+<link rel="stylesheet" href="live-book.css?v=1.243.0">
 <link rel="stylesheet" href="lo-marks.css?v=1.188.0">
 <link rel="stylesheet" href="lo-view.css">
 <link rel="stylesheet" href="lo-practice.css?v=1.188.0">
@@ -4468,6 +4470,8 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
     <button class="btn" id="lessonSplashBtn" type="button" title="Lesson start — flash today's quest rules to the class: a cover, the castle gate, then the rules" style="display:none">🏰 <span class="btnLabel">Lesson start</span></button>
     <span id="consultLogHome" hidden></span>
     <button class="btn" id="liveClassBtn" type="button" title="Live class — the video lesson inside Ans Key: see and hear the class, push questions that pop up on every screen, and see every answer in one place" style="display:none">🎥 <span class="btnLabel">Live class</span></button>
+    <button class="btn" id="classShareBtn" type="button" title="Share your screen with the live class" style="display:none">🖥 <span class="btnLabel">Share screen</span></button>
+    <button class="btn" id="webShareBtn" type="button" title="Web page — open a website inside Ans Key, over the worksheet; while you share your screen the class sees it" style="display:none">🌐 <span class="btnLabel">Web page</span></button>
     <button class="btn" id="myHeroBtn" title="Choose your class, skills and treasure" style="display:none">✦ <span class="btnLabel">My Hero</span></button>
   <div class="toolbarMenu" id="lessonTools">
     <button class="btn toolbarMenuBtn" id="lessonMenuBtn" type="button" data-toolbar-menu="lessonMenu" aria-expanded="false" aria-controls="lessonMenu" title="Notes &amp; practice">
@@ -6095,7 +6099,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
-<script src="live-book.js?v=1.241.0"></script>
+<script src="live-book.js?v=1.243.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6165,7 +6169,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.242.0';
+var APP_VERSION = 'v1.243.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -34403,6 +34407,90 @@ function liveCamsRoleChanged() {
   if (liveCams) liveCams.roleChanged();
 }
 
+/* ================= 🌐 Web pages in Ans Key — glue (the feature itself is web-share.js) =================
+   Zhi Kai: "If I want to visit another site that is outside the /anskey then
+   students cannot see my screen share anymore during live lessons." The live
+   class shares THIS tab narrowed to the worksheet, so a site opened anywhere
+   else never reached the class. 🌐 Web page opens the site inside Ans Key,
+   over the worksheet, and the share is narrowed to it instead
+   (`liveClass.retargetShare`); 🪟 Share a tab shares any other tab or window,
+   with its sound, for a site that refuses to be shown inside another page.
+   #classShareBtn is the page's own, unmissable share button: it says what
+   the class sees (`LiveClass.pure.shareWords`) and starts or stops the share
+   in the tap. All of it is the teacher's (`wheelTeacher()` in every handler). */
+var webShare = null;
+var webShareLive = { live: false, kind: '', how: '' };
+
+function webShareTeacher() { return typeof wheelTeacher === 'function' && wheelTeacher(); }
+function webShareTarget() { return webShare ? webShare.target() : null; }
+
+function webShareInit() {
+  if (webShare || !window.WebShare || !window.WebShare.create) return webShare;
+  webShare = window.WebShare.create({
+    teacher: webShareTeacher,
+    viewer: function () { return $('viewerArea'); },
+    toast: function (m) { toast(m); },
+    shareWords: function (kind, live) { return window.LiveClass && LiveClass.pure.shareWords ? LiveClass.pure.shareWords(kind, live) : null; },
+    toggleShare: function () { if (liveClass && liveClass.toggleShare) liveClass.toggleShare(); else toast('Start the live class first, then share your screen.'); },
+    shareTab: function () { if (liveClass && liveClass.shareWindow) liveClass.shareWindow(); else toast('Start the live class first, then share a tab.'); },
+    // The page came up or went away: the class's picture follows it.
+    changed: function () { if (liveClass && liveClass.retargetShare) liveClass.retargetShare(); }
+  });
+  $('webShareBtn').addEventListener('click', function () {
+    if (!webShareTeacher()) return;
+    webShare.toggle();
+  });
+  $('classShareBtn').addEventListener('click', function () {
+    if (!webShareTeacher()) return;
+    if (!liveClass || !liveClass.isLive || !liveClass.isLive()) {
+      toast('Start the live class first (🎥 Live class), then share your screen.');
+      if (liveClass) liveClass.open();
+      return;
+    }
+    liveClass.toggleShare();   // in the tap: the browser only allows a share from a press
+  });
+  webShareRoleChanged();
+  return webShare;
+}
+function webShareOpen(url) {
+  if (!webShareTeacher()) return;
+  if (!webShare) webShareInit();
+  if (webShare) webShare.open(url);
+}
+// What the live class says the class sees → the page's big share button.
+function webShareLiveChanged(st) {
+  webShareLive = { live: !!(st && st.live), kind: (st && st.kind) || '', how: (st && st.how) || '' };
+  if (webShare) webShare.shareChanged(webShareLive);
+  webSharePaintButton();
+}
+function webSharePaintButton() {
+  var b = $('classShareBtn');
+  if (!b) return;
+  var teacher = webShareTeacher();
+  b.style.display = teacher && webShareLive.live ? '' : 'none';
+  var w = window.LiveClass && LiveClass.pure.shareWords ? LiveClass.pure.shareWords(webShareLive.kind, webShareLive.live) : null;
+  var label = b.querySelector('.btnLabel');
+  if (w) {
+    // The icon stays outside the label (a narrow header shows icons only):
+    // 🖥 while ready, 🔴 while the class is watching.
+    var parts = /^(\S+)\s+(.*)$/.exec(w.label) || ['', '🖥', w.label];
+    if (b.firstChild && b.firstChild.nodeType === 3) b.firstChild.nodeValue = parts[1] + ' ';
+    if (label) label.textContent = parts[2];
+    b.title = w.title;
+    b.setAttribute('data-tip', w.title);
+  }
+  b.classList.toggle('live', !!webShareLive.kind);
+  b.setAttribute('aria-pressed', webShareLive.kind ? 'true' : 'false');
+}
+function webShareRoleChanged() {
+  var teacher = webShareTeacher();
+  var b = $('webShareBtn');
+  if (b) b.style.display = teacher ? '' : 'none';
+  if (webShare) webShare.roleChanged();
+  webSharePaintButton();
+}
+/* ================= End web pages in Ans Key glue ================= */
+
 /* ================= 🎥 Live class — glue (the feature itself is live-class.js) =================
    A video lesson inside Ans Key on LiveKit, so a student follows the class
    and the worksheet in ONE window instead of Zoom beside it. live-class.js
@@ -35468,7 +35556,11 @@ function liveClassInit() {
     hiddenKey: liveHiddenKey,
     aiName: function () { return typeof aiEngineName === 'function' ? aiEngineName() : 'Chung GPT'; },
     // 🖥 The share is only ever the worksheet (live-class.js narrows the tab to it).
-    shareTarget: function () { return $('viewerArea'); },
+    // 🌐 v1.243.0: …or the web page open over it (web-share.js), whichever
+    // the teacher is looking at.
+    shareTarget: function () { return webShareTarget() || $('viewerArea'); },
+    shareChanged: webShareLiveChanged,
+    openWeb: function () { webShareOpen(); },
     recorder: liveClassRecInit(),
     teacherUid: liveClassRecTeacherUid,
     currentDoc: function () { return currentDocId ? { id: currentDocId, name: docName || '' } : null; },
@@ -35489,6 +35581,7 @@ function liveClassRoleChanged() {
   var b = $('liveClassBtn');
   var r = liveClassRole();
   if (b) b.style.display = r === 'none' && !LIVE_OPEN ? 'none' : '';
+  if (typeof webShareRoleChanged === 'function') webShareRoleChanged();
   if (liveClass) liveClass.roleChanged();
   // A recording still on its way up finishes once the teacher is back.
   if (r === 'teacher') liveClassRecBoot();
@@ -48551,8 +48644,10 @@ loadAiNotePrefs();
 <script>liveCamsInit();</script>
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
-<script src="live-class.js?v=1.241.0"></script>
+<script src="web-share.js?v=1.243.0"></script>
+<script src="live-class.js?v=1.243.0"></script>
 <script>liveClassInit();</script>
+<script>webShareInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
 <script src="question-apps.js"></script>
 <script src="question-bank.js"></script>

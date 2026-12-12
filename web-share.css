@@ -1,0 +1,98 @@
+/* 🌐 Web pages in Ans Key, shown to the live class (v1.243.0) — web-share.js.
+   The window lies exactly over the worksheet area (placed by script). Its
+   stage (.wbStage) is what the live class shares: it forms its own stacking
+   context (Element Capture needs one) and holds ONLY the page. */
+.wbPanel {
+  position: fixed; left: 0; top: 60px; width: 100vw; height: calc(100vh - 60px);
+  z-index: 92;
+  display: flex; flex-direction: column;
+  background: var(--bg, #fff);
+  border-top: 3px solid #4a90d9;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .18);
+  font-family: var(--font, system-ui, sans-serif);
+  color: var(--ink, #1a1a1a);
+}
+.wbPanel[hidden] { display: none; }
+.wbHead {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 14px; background: #f6f9fd; border-bottom: 1px solid #dde7f2;
+}
+.wbNav, .wbActs { display: flex; gap: 6px; align-items: center; }
+.wbActs { flex-wrap: wrap; }
+.wbForm { flex: 1 1 280px; display: flex; gap: 6px; min-width: 200px; }
+.wbAddr {
+  flex: 1 1 auto; min-width: 0; height: 38px; padding: 0 14px;
+  border: 1px solid #c9d6e4; border-radius: 19px; background: #fff;
+  font: inherit; font-size: 15px; color: inherit; user-select: text; -webkit-user-select: text;
+}
+.wbAddr:focus { outline: 2px solid #4a90d9; outline-offset: 1px; border-color: #4a90d9; }
+.wbBtn {
+  height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid #c9d6e4; background: #fff;
+  font: inherit; font-size: 14px; color: inherit; cursor: pointer; white-space: nowrap;
+}
+.wbBtn:hover:not(:disabled) { background: #eef4fb; }
+.wbBtn:disabled { opacity: .4; cursor: default; }
+.wbBtn[hidden] { display: none; }
+.wbIcon { width: 38px; padding: 0; font-size: 16px; }
+.wbGo { background: #4a90d9; border-color: #3a7fc8; color: #fff; font-weight: 600; }
+.wbGo:hover { background: #3a7fc8 !important; }
+.wbShare { font-weight: 700; background: #e8f3ff; border-color: #9cc7f0; color: #0f4c81; }
+.wbShare.on { background: #fde8e8; border-color: #e57373; color: #a12020; }
+.wbTab { background: #fff4e0; border-color: var(--accent-deep, #e8a54b); }
+.wbClose { color: var(--ink-soft, #55554f); }
+.wbStatus {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 7px 16px; font-size: 13.5px; line-height: 1.4; border-bottom: 1px solid #eef0f3; background: #fbfcfd;
+}
+.wbStatus[data-state="live"] { background: #fff1f1; color: #a12020; font-weight: 600; }
+.wbStatus[data-state="ready"] { background: #f1f7ff; color: #0f4c81; }
+.wbStatus[data-state="other"] { background: #fff8ec; color: #7a4b00; }
+.wbStatus[data-state="off"] { color: var(--ink-soft, #55554f); }
+.wbHint { color: var(--ink-soft, #55554f); font-weight: 400; }
+.wbHint:empty { display: none; }
+.wbStage {
+  position: relative; flex: 1 1 auto; min-height: 0;
+  isolation: isolate; transform-style: flat;
+  background: #fff; overflow: hidden;
+}
+.wbFrame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+.wbHome, .wbCard {
+  max-width: 640px; margin: 48px auto; padding: 28px 30px 30px;
+  border: 1px solid var(--line, #ececea); border-radius: var(--radius, 14px); background: #fff;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, .05);
+  overflow: auto; max-height: calc(100% - 96px); box-sizing: border-box;
+}
+.wbHome[hidden] { display: none; }
+.wbHomeTitle, .wbCardTitle { margin: 0 0 10px; font-size: 22px; }
+.wbHomeText, .wbCardText, .wbHomeTip { margin: 0 0 18px; line-height: 1.55; color: var(--ink-soft, #55554f); }
+.wbHomeTip { margin: 22px 0 0; font-size: 13.5px; }
+.wbHomeHead { margin: 18px 0 8px; font-size: 12.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint, #8a8a84); }
+.wbChips { display: flex; flex-wrap: wrap; gap: 8px; }
+.wbChip { height: 34px; border-radius: 17px; font-size: 13.5px; }
+.wbRecent { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.wbCardRow { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 16px; }
+.wbPrimary { height: 44px; font-weight: 600; background: #4a90d9; border-color: #3a7fc8; color: #fff; }
+.wbPrimary:hover { background: #3a7fc8 !important; }
+.wbLink { border: 0; background: none; color: #2f6fb5; text-decoration: underline; padding: 0; height: auto; }
+.wbPill {
+  position: fixed; left: 16px; bottom: 18px; z-index: 92;
+  height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid #9cc7f0;
+  background: #e8f3ff; color: #0f4c81; font: inherit; font-weight: 600; cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .12);
+}
+.wbPill[hidden] { display: none; }
+
+/* The page's own big share button, beside 🎥 Live class (index.html). */
+#classShareBtn { font-weight: 700; background: #e8f3ff; border-color: #9cc7f0; color: #0f4c81; }
+#classShareBtn.live { background: #fde8e8; border-color: #e57373; color: #a12020; }
+#classShareBtn.live::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e53935; margin-right: 6px; vertical-align: middle; animation: wbPulse 1.6s ease-in-out infinite; }
+@keyframes wbPulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { #classShareBtn.live::before { animation: none; } }
+
+@media (max-width: 640px) {
+  .wbHead { padding: 8px 10px; gap: 8px; }
+  .wbAddr { font-size: 16px; }   /* iOS zooms into a smaller field */
+  .wbActs { width: 100%; }
+  .wbHome, .wbCard { margin: 16px; padding: 20px; }
+}
+@media print { .wbPanel, .wbPill { display: none !important; } }

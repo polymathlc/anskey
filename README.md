@@ -5,6 +5,31 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🌐 v1.243.0 — Show any website to the live class, and a share button you can't miss
+
+- Zhi Kai (11 Dec 2026): "If I want to visit another site that is outside the /anskey then students cannot see my
+  screen share anymore during live lessons." The live class shares THIS tab, narrowed to the worksheet, so a site
+  in another tab never reached the class.
+- **🌐 Web page** (header button, and ▾ beside the share button in the live class bar) opens a website INSIDE Ans
+  Key, over the worksheet. While you share, the class sees that page — only the page, never the address bar, the
+  buttons or the answers — through the SAME share (no new prompt, no gap). 📄 Worksheet or Esc puts it away (a
+  🌐 pill brings it back) and the class is back on the worksheet. YouTube, Vimeo and Google Docs/Slides/Drive links
+  open in their embed / preview player. Quick buttons: PhET, Desmos, GeoGebra, Polypad, Wikipedia, Maths is Fun,
+  plus your recent sites on this device. Moving pages go to the class at 15 frames a second (the worksheet stays 5).
+- **🪟 Share a tab** is for sites that refuse to open inside another page (Google search, YouTube's own pages,
+  Facebook, ChatGPT, news sites). Those are recognised and the window says so with two steps: open it in a new tab,
+  then share that tab. It carries the tab's sound to the class (tick "Also share tab audio"), never this tab and
+  never the whole system's sound, so the class never hears itself. 🖥 Back to worksheet returns.
+- **The share button is obvious**: a 🖥 Share screen button sits in the page header beside 🎥 Live class whenever
+  your class is live, and turns red, "🔴 Students see: worksheet / web page / another tab". The live window's own
+  button says 🔴 Sharing, and stays even when the live window is made small (▁).
+- **The live window**: drag the divider between the class and the side panel to resize it (remembered on this
+  device, double-tap to reset); 🔳 / 🔲 on the bar shows or hides the students' videos in their tiles (names,
+  mute, unmute and 💬 message stay). Already there: ▁ minimise, ⤢ full screen, the corner grip, every student's
+  🔇 / 🔓 / 📷 and 💬 on their tile, 💬 Message to one or everyone, 🔇 All.
+- Zoom's own screen share is a separate app and is not affected; with Zoom sharing your whole screen, the Zoom
+  room sees the web page too. Sharing needs Chrome or Edge on a computer (an iPad browser cannot share a screen).
+
 ## ⋯ v1.242.0 — The buttons you rarely use are tucked into one "More" menu, and the worksheet gets the room
 
 - Zhi Kai (11 Dec 2026): "numbers 1-18 all hide. dont remove just hide. then give more real estate to the worksheet
