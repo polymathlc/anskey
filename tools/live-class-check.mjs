@@ -232,7 +232,7 @@ var recorder = who === 'teacher' ? LiveClassRecord.create({
   currentDoc: function () { return { id: 'ws1', name: 'Worksheet 1' }; }
 }) : null;
 window.lc = LiveClass.create({
-  // 🌐 v1.240.0: the web page over the worksheet, when it is up.
+  // 🌐 v1.243.0: the web page over the worksheet, when it is up.
   shareTarget: function () { return (window.ws && window.ws.target()) || document.getElementById('viewerArea'); },
   shareChanged: function (st) { window.shareState = st; if (window.ws) window.ws.shareChanged(st); },
   openWeb: function () { if (window.ws) window.ws.open(); },
@@ -288,6 +288,7 @@ window.lc = LiveClass.create({
     window.readAsked = ask && ask.img ? ask.img.slice(0, 22) : '';
     window.readTypes = (window.readTypes || []).concat([ask && ask.type]);
     window.readNote = ask && ask.note || '';
+    window.readShot = ask && ask.shot;
     // 🎯 v1.232.0: a designed question for each type the teacher picks.
     var reply = ask && ask.type === 'tf' ? { text: 'Mars is the largest planet.', answer: false, model: 'Jupiter is the largest.' }
       : ask && ask.type === 'cloze' ? { text: 'Complete the sentence about the planets.', model: 'Jupiter is the largest planet in the Solar System.', keywords: ['Jupiter', 'largest'] }
@@ -406,6 +407,9 @@ async function openPage(who, opts = {}) {
 }
 const win = page => page.locator('#vcWin');
 const mode = page => page.evaluate(() => { var w = document.getElementById('vcWin'); return w ? w.dataset.mode : ''; });
+// 🧹 v1.241.0: "✍ Write my own question" and ✨ AI send's "⚙ Settings" fold
+// away. Open one (if it is closed) before using what is inside it.
+const openFold = (page, sel) => page.evaluate(s => { const d = document.querySelector(s); if (d && !d.open) d.querySelector('summary').click(); }, sel);
 async function until(fn, ms = 15000, step = 150) {
   const end = Date.now() + ms;
   while (Date.now() < end) { try { if (await fn()) return true; } catch (e) {} await sleep(step); }
@@ -502,7 +506,7 @@ try {
   const [vw, vh] = String(dims || '0x0').split('x').map(Number);
   const area = await T.evaluate(() => { var r = document.getElementById('viewerArea').getBoundingClientRect(); return r.width / r.height; });
   ok('what Amy sees is the worksheet area\'s shape (' + dims + '), not the whole tab', vh > 0 && Math.abs(vw / vh - area) < 0.06, 'area ' + area.toFixed(3));
-  /* 🌐 v1.240.0 — a website opened inside Ans Key reaches the class through the same share. */
+  /* 🌐 v1.243.0 — a website opened inside Ans Key reaches the class through the same share. */
   const centre = () => S1.evaluate(() => {
     var v = document.querySelector('.vcMain video');
     if (!v || !v.videoWidth) return null;
@@ -538,7 +542,7 @@ try {
   ok('the pill brings the same page back, shared again', await until(() => T.evaluate(() => window.lc.state().shareKind === 'web'), 10000));
   await T.locator('#webShare .wbClose').click();
   ok('✕ closes it and the class is on the worksheet', await until(() => T.evaluate(() => window.lc.state().shareKind === 'worksheet' && !document.querySelector('#webShare .wbFrame')), 10000));
-  /* 🖥 v1.240.0: the share button stays in the small window, the splitter resizes the side panel. */
+  /* 🖥 v1.243.0: the share button stays in the small window, the splitter resizes the side panel. */
   await T.locator('#vcWin .vcIcon', { hasText: '▁' }).click();
   ok('▁ the small live window still shows the share button', await until(() => T.locator('.vcCtl.vcShare').isVisible(), 5000));
   await T.locator('#vcWin .vcIcon', { hasText: '▢' }).click();
@@ -677,6 +681,11 @@ try {
   // These sections check the CONFIRM flow (the teacher confirms each mark),
   // so the automatic counting (v1.228.0, on by default) is switched off here
   // and checked on its own in 3d.
+  ok('🧹 "Write my own question" starts folded away', await T.evaluate(() => { var d = document.querySelector('.vcOwn'); return !!d && !d.open; }));
+  ok('🧹 …and so do ✨ AI send\'s settings, with what they are in one line', await T.evaluate(() => { var d = document.querySelector('.vcAiOpts'); return !!d && !d.open && /Goes straight out/.test(d.querySelector('.vcAiOptsNow').textContent); }));
+  ok('🎯 the instruction box is open and in plain sight', await T.locator('.vcAiNoteInput').isVisible());
+  await openFold(T, '.vcAiOpts');
+  await openFold(T, '.vcOwn');
   ok('✨ "Marks count by themselves" is on by default', await T.locator('.vcAutoCountPref input').isChecked());
   await T.locator('.vcAutoCountPref input').uncheck();
   await T.fill('.vcAsk .vcQText', 'Which of these conducts heat best?');
@@ -927,6 +936,34 @@ try {
   await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
   for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
   await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+
+  /* 📸 v1.241.0: the screenshot shows the answer, so the teacher keeps it back. */
+  ok('📸 the screenshot goes to the class unless switched off', (await T.locator('.vcAiShotBtn').getAttribute('aria-checked')) === 'true');
+  await T.locator('.vcAiShotBtn').click();
+  ok('🙈 one tap keeps it back, and the switch says so', (await T.locator('.vcAiShotBtn').getAttribute('aria-checked')) === 'false' && await T.locator('.vcAiShot.off').isVisible());
+  await T.fill('.vcAiNoteInput', '');
+  await T.locator('.vcAiPreset[data-preset="hide"]').click();
+  ok('🎯 a one-tap idea writes itself into the instruction box', /Do not give the answer away/.test(await T.locator('.vcAiNoteInput').inputValue()) && (await T.locator('.vcAiPreset[data-preset="hide"]').getAttribute('aria-pressed')) === 'true');
+  await T.locator('.vcAiType[data-ai-type="mcq"]').click();
+  await shot(T, '07f-ai-send-no-screenshot');
+  const rxBefore = await S1.evaluate(() => (window.rx || []).length);
+  await T.locator('.vcAiSendBtn').click();
+  ok('…the glue is told the class will not see it', await until(() => T.evaluate(() => window.readShot === false && /Do not give the answer away/.test(window.readNote)), 15000));
+  ok('…Amy gets the question in words, with NO screenshot', await until(() => S1.evaluate(() => /Which planet is the largest/.test((document.querySelector('.vcQ') || {}).textContent || '') && !document.querySelector('.vcQ .vcQImg')), 30000),
+    await S1.evaluate(() => (document.querySelector('.vcQ') || {}).outerHTML || ''));
+  ok('…and nothing she received since holds the picture', await S1.evaluate(n => { const got = (window.rx || []).slice(n).join('\n'); return /Which planet is the largest/.test(got) && !/"img"\s*:/.test(got); }, rxBefore),
+    await S1.evaluate(n => (window.rx || []).slice(n).join('\n').slice(0, 600), rxBefore));
+  ok('…the teacher\'s board still shows it, marked "only you see this picture"', await until(() => T.locator('.vcShotPrivate').isVisible(), 10000));
+  await shot(T, '07g-board-private-picture');
+  // Amy answers it, so her report and the record still count every question as answered.
+  await S1.locator('.vcQ .vcOpt', { hasText: 'Jupiter' }).click();
+  ok('…her answer is marked right without the picture', await until(() => T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return !!(a && a.classList.contains('ok')); }), 30000));
+  if (await T.locator('.vcConfirmAll').isVisible()) await T.locator('.vcConfirmAll').click();
+  await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
+  for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
+  await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  await T.locator('.vcAiShotBtn').click();
+  ok('📸 …and one tap lets the class see screenshots again', (await T.locator('.vcAiShotBtn').getAttribute('aria-checked')) === 'true');
   await T.locator('.vcAiType[data-ai-type="auto"]').click();
   await T.fill('.vcAiNoteInput', '');
 
@@ -951,6 +988,8 @@ try {
   /* ---------- 3d. 🔒 10 seconds to change, marks that count by themselves, 🎛 each student's controls, 💬 messages (v1.228.0) ---------- */
   console.log('Answer lock, automatic marks, student controls, messages');
   await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  await openFold(T, '.vcAiOpts');
+  await openFold(T, '.vcOwn');
   await T.locator('.vcAutoCountPref input').check();
   ok('🔒 a sent answer can be changed for 10 seconds by default', (await T.locator('.vcLockSel').inputValue()) === '10');
   await T.locator('.vcSeg .vcSegBtn', { hasText: 'Multiple choice' }).click();
@@ -1048,10 +1087,10 @@ try {
   ok('the teacher sees the reports', await until(() => T.locator('.vcEndedTop').isVisible(), 15000));
   ok('every student who came has a report (Ethan too, who came by his link and left)', await T.locator('.vcRep').count() === 4);
   ok('students are told the class ended', await until(() => S1.locator('.vcEnded').isVisible(), 15000));
-  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(8\), getting 7 of 8 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
+  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(9\), getting 8 of 9 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
   await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepHead').click();
   const reportText = await T.locator('.vcRepText').inputValue();
-  ok('the report lists her answers and time', /Questions answered: 8 of 8/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
+  ok('the report lists her answers and time', /Questions answered: 9 of 9/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
   await until(async () => (await T.locator('.vcRepBody input').nth(1).inputValue()) !== '');
   ok('the family\'s email is filled in', /^parent-famA_sA1@example\.com$/.test(await T.locator('.vcRepBody input').nth(1).inputValue()));
   await T.fill('.vcRepBody input >> nth=0', 'Great focus today.');
@@ -1061,7 +1100,7 @@ try {
   const mail = await T.evaluate(() => window.sentMail[0]);
   ok('the email has a subject, text and escaped HTML', /Live lesson report — Amy Tan/.test(mail.subject) && /Dear Parent/.test(mail.text) && /<div style=/.test(mail.html));
   ok('the report row says it was sent', await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcTag.ok').isVisible());
-  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 9 && Object.keys(s.answers).length === 9 && s.sent); }));
+  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 10 && Object.keys(s.answers).length === 10 && s.sent); }));
   await shot(T, '08-teacher-reports');
   ok('the mirror says the class is over', await until(() => !(store.get('liveClassRooms/main') || {}).open, 5000));
   await until(() => T.evaluate(() => window.recSaved[0]), 60000);

@@ -40,7 +40,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function (root) {
   'use strict';
 
-  var VERSION = '1.240.0';
+  var VERSION = '1.243.0';
   var MARKS = ['correct', 'partial', 'wrong', 'none'];
   var MARK_ICON = { correct: '✓', partial: '◐', wrong: '✗', none: '–' };
   var MARK_WORD = { correct: 'Right', partial: 'Part right', wrong: 'Wrong', none: 'No answer' };

@@ -5,7 +5,7 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
-## 🌐 v1.240.0 — Show any website to the live class, and a share button you can't miss
+## 🌐 v1.243.0 — Show any website to the live class, and a share button you can't miss
 
 - Zhi Kai (11 Dec 2026): "If I want to visit another site that is outside the /anskey then students cannot see my
   screen share anymore during live lessons." The live class shares THIS tab, narrowed to the worksheet, so a site
@@ -29,6 +29,42 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
   🔇 / 🔓 / 📷 and 💬 on their tile, 💬 Message to one or everyone, 🔇 All.
 - Zoom's own screen share is a separate app and is not affected; with Zoom sharing your whole screen, the Zoom
   room sees the web page too. Sharing needs Chrome or Edge on a computer (an iPad browser cannot share a screen).
+
+## ⋯ v1.242.0 — The buttons you rarely use are tucked into one "More" menu, and the worksheet gets the room
+
+- Zhi Kai (11 Dec 2026): "numbers 1-18 all hide. dont remove just hide. then give more real estate to the worksheet
+  so students can see more. make sure my live lesson etc still works as i have lessons tomorrow".
+- A **⋯ More** dropdown now sits at the end of the toolbar. Into it went, as the very same buttons (same shortcut,
+  same Ctrl+K search, same role rules): Rune door, Reward, Battle, Hero claims, Live cams, Code window, Delete page,
+  Question bank, Read QR, Mindmap, Practice worksheet, Zoom out / in, Hide banner, AI focus, Share view, Answer key
+  PDF, Download PDF, Put answer key online, QR code on page 1, Separate classes, Receipts, Consults, and the header's
+  Students, 🖼️ Picture, AI Engine and 📚 Syllabus. Nothing was removed.
+- Sections with nothing in them for you are hidden, and the ⋯ disappears when nothing inside is for this person.
+  The ⋯ is outlined while something inside is on (banner hidden, practice running) and shows a red dot while a
+  consult is waiting.
+- 🙋 Consults stay on the toolbar for a **student** (their own question box). 📲 Install leaves the **teacher's**
+  header only; students still install from the header.
+- The header is one slim line now (smaller logo, no subtitle), and the toolbar wraps onto fewer rows, so the
+  worksheet is taller on every screen, including the shared one the class watches.
+- Box select and Pen select stay inside the Tools menu (they were never on the toolbar, and the Tools button
+  shows which of them is on).
+- Tested: `node --test tools/*-tests.mjs` and the browser checks (Live class with a real LiveKit server, Wheel,
+  Battle, recording, command search, Read QR, install).
+
+## 📸 v1.241.0 — Keep the screenshot from the class, an instruction box you can't miss, a tidier Ask panel
+
+- Zhi Kai (11 Dec 2026): "sometimes the screenshot contains the answer which i dont want. i want additional
+  instruction field to be obvious so i can direct the generation of questions. make the interface a lot cleaner."
+- ✨ AI send has a **📸 Students see the screenshot** switch (remembered). Off: the AI is told the class will not see
+  the picture, so the question carries everything a child needs in words; the teacher still sees the picture on the
+  board, marked "🙈 Only you see this picture", and no student's device is ever sent it, by any request.
+- The same switch sits on the picture in "✍ Write my own question".
+- The **instruction box** is at the top of ✨ AI send, with one-tap phrases (Don't give the answer away, Harder,
+  Easier, Use the keywords, Ask why, Change the numbers) that add or take out a phrase and never
+  touch what the teacher typed.
+- Cleaner: ✨ AI send's settings fold into one "⚙ Settings" line that says what they are, and writing a question by
+  hand folds into "✍ Write my own question" (open whenever something is in it).
+- Tested: `node --test tools/live-class-tests.mjs tools/live-book-tests.mjs`, `node tools/live-class-check.mjs` (CI).
 
 ## 🛋 v1.239.0 — Students can always join early and wait: the live class opens a waiting room by itself
 

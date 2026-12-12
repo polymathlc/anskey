@@ -507,7 +507,7 @@
 .vcWin[data-view="mini"] .vcBar { padding: 6px 8px; gap: 6px; }
 .vcWin[data-view="mini"] .vcCtl { min-height: 34px; min-width: 36px; padding: 3px 8px; font-size: 13px; }
 .vcWin[data-view="mini"] .vcBarGap { display: none; }
-/* 🌐 v1.240.0: the share button stays in the small window — it is the one
+/* 🌐 v1.243.0: the share button stays in the small window — it is the one
    control a teacher must always find. */
 .vcWin[data-view="mini"] .vcShare { display: inline-flex; }
 .vcWin[data-view="mini"] .vcSideGrip { display: none; }
@@ -1416,7 +1416,77 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 /* "👀 Left the lesson" steps down below the 💬 button on the teacher's tiles. */
 .vcWin[data-role="teacher"] .vcTile.vcOutNow::before { top: 44px; }
 
-/* ---------- 🌐 v1.240.0: what the class sees, said loudly ---------- */
+/* ---------- 🧹 v1.240.0: a cleaner Ask panel — the instruction first, 📸 the screenshot switch, ⚙ settings folded ---------- */
+.vcAiHead { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink, #1a1a1a); }
+/* The instruction is the first decision, so it is the loudest thing in the panel. */
+.vcAiNote { gap: 8px; padding: 12px 12px 10px; border-radius: 12px; background: var(--bg, #fff);
+  border: 2px solid rgba(124, 77, 255, .35); box-shadow: 0 2px 10px rgba(124, 77, 255, .08); color: var(--ink, #1a1a1a); }
+.vcAiNote.has { border-color: #7c4dff; box-shadow: 0 0 0 3px rgba(124, 77, 255, .14); }
+.vcAiNoteLabel { display: flex; flex-direction: column; gap: 6px; }
+.vcAiNoteTitle { font-size: 15px; font-weight: 700; color: #5b35c9; }
+.vcAiNoteSub { font-size: 12px; font-weight: 400; color: var(--ink-soft, #55554f); }
+.vcAiNote .vcAiNoteInput { min-height: 70px; font-size: 15px; border-color: rgba(124, 77, 255, .3); }
+.vcAiPresets { display: flex; flex-wrap: wrap; gap: 6px; }
+.vcAiPreset { min-height: 30px; padding: 4px 10px; font-size: 12.5px; font-weight: 600; }
+.vcAiPreset.on { background: #ede7ff; border-color: #7c4dff; color: #4527a0; }
+.vcAiNoteClear { margin-left: auto; min-height: 30px; padding: 4px 10px; font-size: 12.5px; }
+.vcAiNoteClear[hidden] { display: none; }
+.vcAiTypeRow { display: flex; flex-direction: column; gap: 4px; }
+.vcAiRowLabel { font-size: 12px; font-weight: 700; letter-spacing: .02em; color: var(--ink-soft, #55554f); }
+
+/* 📸 The switch: on = the class sees the screenshot. */
+.vcAiShot { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; cursor: pointer;
+  background: var(--bg, #fff); border: 1px solid rgba(0, 0, 0, .1); }
+.vcAiShot.off { background: #fff4e5; border-color: #ffb74d; }
+.vcAiShotWords { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; line-height: 1.35; }
+.vcAiShotHint { font-size: 12.5px; color: var(--ink-soft, #55554f); }
+.vcSwitch { position: relative; flex: 0 0 auto; width: 46px; height: 26px; min-height: 0; padding: 0; border-radius: 999px; border: 0;
+  background: #b9b6b0; cursor: pointer; transition: background .15s ease; }
+.vcSwitch.on { background: #2e7d32; }
+.vcSwitchKnob { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .15s ease; }
+.vcSwitch.on .vcSwitchKnob { transform: translateX(20px); }
+.vcSwitch:focus-visible { outline: 2px solid rgba(124, 77, 255, .6); outline-offset: 2px; }
+.vcSwitch:disabled { opacity: .6; cursor: progress; }
+@media (prefers-reduced-motion: reduce) { .vcSwitch, .vcSwitchKnob { transition: none; } }
+
+/* ⚙ Settings set once a term: folded, with what they are set to on the fold. */
+.vcAiOpts { display: block; padding: 8px 0 0; border-top: 1px solid rgba(0, 0, 0, .08); }
+.vcAiOpts > .vcCheck { margin-top: 10px; }
+.vcAiOptsSum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; cursor: pointer; list-style: none; padding: 4px 0; }
+.vcAiOptsSum::-webkit-details-marker { display: none; }
+.vcAiOptsSum::after { content: '▾'; margin-left: auto; font-size: 11px; color: var(--ink-soft, #55554f); }
+.vcAiOpts[open] > .vcAiOptsSum::after { content: '▴'; }
+.vcAiOptsTitle { font-size: 13px; font-weight: 700; color: var(--ink, #1a1a1a); }
+.vcAiOptsNow { font-size: 12px; color: var(--ink-soft, #55554f); }
+
+/* ✍ Writing a question by hand: folded until it is wanted. */
+.vcOwn { margin-top: 12px; border-radius: 12px; border: 1px solid rgba(0, 0, 0, .1); background: var(--bg, #fff); }
+.vcOwnSum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 12px 14px; cursor: pointer; list-style: none; }
+.vcOwnSum::-webkit-details-marker { display: none; }
+.vcOwnSum::after { content: '▾'; margin-left: auto; font-size: 11px; color: var(--ink-soft, #55554f); }
+.vcOwn[open] > .vcOwnSum::after { content: '▴'; }
+.vcOwnTitle { font-size: 14px; font-weight: 700; }
+.vcOwnSub { font-size: 12px; color: var(--ink-soft, #55554f); }
+.vcOwnBody { display: flex; flex-direction: column; gap: 12px; padding: 4px 14px 14px; }
+.vcQuick { margin: 2px 0; }
+
+/* 🙈 A picture only the teacher sees. */
+.vcThumbPrivate { opacity: .55; outline: 2px dashed #ff9800; outline-offset: 2px; }
+.vcShotLabel { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.vcShotPrivate { display: inline-block; margin: 4px 0; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  background: #fff4e5; color: #8a4b00; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .vcAiNoteTitle { color: #c3a6f5; }
+  :root:not([data-theme="light"]) .vcAiPreset.on { background: #2a2140; color: #dcccff; }
+  :root:not([data-theme="light"]) .vcAiShot.off, :root:not([data-theme="light"]) .vcShotPrivate { background: #3a2a10; color: #ffe6bf; }
+}
+:root[data-theme="dark"] .vcAiNoteTitle { color: #c3a6f5; }
+:root[data-theme="dark"] .vcAiPreset.on { background: #2a2140; color: #dcccff; }
+:root[data-theme="dark"] .vcAiShot.off, :root[data-theme="dark"] .vcShotPrivate { background: #3a2a10; color: #ffe6bf; }
+
+/* ---------- 🌐 v1.243.0: what the class sees, said loudly ---------- */
 .vcCtl.vcShare { font-weight: 700; background: #e8f3ff; border-color: #9cc7f0; color: #0f4c81; }
 .vcCtl.vcShare.vcShareLive { background: #fde8e8; border-color: #e57373; color: #a12020; }
 .vcCtl.vcShare.vcShareLive { animation: vcSharePulse 2s ease-in-out infinite; }

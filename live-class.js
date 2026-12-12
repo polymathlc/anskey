@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.240.0';
+  var VERSION = '1.243.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -160,8 +160,14 @@
       var model = clean(q.model, LIMITS.answer);
       if (model) out.model = model;
     }
-    if (!text && !q.img && kind !== 'cloze') return null;
-    if (q.img && typeof q.img === 'object' && validId(q.img.ref)) out.img = { ref: q.img.ref, n: Math.max(1, Math.min(200, Number(q.img.n) || 1)) };
+    // 📸 v1.241.0: a picture only the teacher sees (it shows the answer) is
+    // no question by itself: the words must carry it.
+    var imgHidden = q.imgHidden === true;
+    if (!text && (!q.img || imgHidden) && kind !== 'cloze') return null;
+    if (q.img && typeof q.img === 'object' && validId(q.img.ref)) {
+      out.img = { ref: q.img.ref, n: Math.max(1, Math.min(200, Number(q.img.n) || 1)) };
+      if (imgHidden) out.imgHidden = true;
+    }
     var to = q.to;
     if (Array.isArray(to)) {
       out.to = to.filter(validIdentity).filter(function (id) { return roleOfIdentity(id) === 'student'; }).slice(0, 200);
@@ -198,12 +204,28 @@
     // that fill them (keys) and the full answer (model) never leave the
     // teacher's device until the teacher shows the answer.
     if (c.kind === 'cloze') out.parts = c.parts.slice();
-    if (c.img) out.img = { ref: c.img.ref, n: c.img.n };
+    // 📸 v1.241.0: a picture the teacher kept back never reaches a student,
+    // not even its ref (so it cannot be asked for by name).
+    if (c.img && !c.imgHidden) out.img = { ref: c.img.ref, n: c.img.n };
     // 🔮 A prediction and its second round travel as flags only: never the answer.
     if (c.predict) out.predict = true;
     if (c.again) out.again = c.again;
     if (c.lock != null) out.lock = c.lock;
     return out;
+  }
+
+  // 📸 v1.241.0: the question pictures the class must never be sent (kept
+  // for the teacher's marking only). A student's "needimg" for one is refused.
+  function privateImageRefs(session) {
+    var out = {};
+    ((session && session.questions) || []).forEach(function (q) {
+      if (q && q.img && q.imgHidden === true && validId(q.img.ref)) out[q.img.ref] = true;
+    });
+    return out;
+  }
+  // The ref of the picture a student is sent with this question, or ''.
+  function studentImageRef(q) {
+    return q && q.img && q.imgHidden !== true && validId(q.img.ref) ? q.img.ref : '';
   }
 
   /* ---------- 🔤 Fill in the keywords (v1.215.0) ----------
@@ -1096,12 +1118,58 @@
   // The optional instruction: plain words, one paragraph, capped.
   function aiSendNoteClean(s) { return clean(str(s).replace(/\s+/g, ' '), AI_SEND_NOTE_MAX); }
   // What goes to the glue's env.readQuestion: plain data, capped.
-  function aiSendAsk(img, type, note) {
+  // 📸 v1.241.0: `shot` false = the class will NOT see the screenshot (it
+  // shows the answer, say), so the glue tells Chung GPT to write everything
+  // the question needs into words and never to give the answer away.
+  function aiSendAsk(img, type, note, shot) {
     type = aiSendTypeClean(type);
     var out = { img: img, type: type };
     var n = aiSendNoteClean(note);
     if (n) out.note = n;
+    if (shot === false) out.shot = false;
     return out;
+  }
+  /* 🎯 v1.241.0: one-tap phrases that direct the design. A tap ADDS the
+     phrase to the instruction (never replaces what the teacher typed), once. */
+  var AI_SEND_PRESETS = [
+    { id: 'hide', label: '🙈 Don’t give the answer away', text: 'Do not give the answer away in the question or the options' },
+    { id: 'harder', label: '⬆ Harder', text: 'Make it harder' },
+    { id: 'easier', label: '⬇ Easier', text: 'Make it easier' },
+    { id: 'keywords', label: '🔑 Use the keywords', text: 'Use the scientific keywords the answer needs' },
+    { id: 'why', label: '❓ Ask why', text: 'Ask the students to explain why' },
+    { id: 'numbers', label: '🔢 Change the numbers', text: 'Use different numbers from the printed question' }
+  ];
+  function aiSendNoteHas(note, phrase) {
+    var a = aiSendNoteClean(note).toLowerCase(), b = aiSendNoteClean(phrase).toLowerCase();
+    return !!b && a.indexOf(b) !== -1;
+  }
+  // The instruction with `phrase` added at the end (". " between), unless it
+  // is already there or would not fit: then the instruction is unchanged.
+  function aiSendNoteAdd(note, phrase) {
+    var a = aiSendNoteClean(note), b = aiSendNoteClean(phrase);
+    if (!b || aiSendNoteHas(a, b)) return a;
+    var out = a ? a.replace(/[\s.;,]+$/, '') + '. ' + b : b;
+    return out.length <= AI_SEND_NOTE_MAX ? out : a;
+  }
+  // The instruction with `phrase` taken out again (a second tap on its chip).
+  function aiSendNoteDrop(note, phrase) {
+    var a = aiSendNoteClean(note), b = aiSendNoteClean(phrase);
+    if (!b) return a;
+    var i = a.toLowerCase().indexOf(b.toLowerCase());
+    if (i === -1) return a;
+    var out = (a.slice(0, i) + a.slice(i + b.length)).replace(/^[\s.;,]+/, '').replace(/\s*[.;,]\s*[.;,](\s*[.;,])*/g, '. ').replace(/[\s.;,]+$/, '');
+    return aiSendNoteClean(out);
+  }
+  // ⚙ v1.241.0: the folded settings in one line, so they need not be open to be known.
+  function aiSendSummary(prefs, name) {
+    var p = prefs || {};
+    var who = oneLine(name, 30) || 'Chung GPT';
+    var parts = [p.aiReview ? 'You check before it goes' : 'Goes straight out'];
+    if (p.aiMark !== false) parts.push(who + ' marks');
+    parts.push(p.autoCount !== false ? 'marks count by themselves' : 'you confirm marks');
+    var lock = cleanLockSecs(p.lockSecs == null ? LOCK_DEFAULT : p.lockSecs);
+    parts.push(lock ? '🔒 ' + lock + ' s to change' : 'answers open until closed');
+    return parts.join(' · ');
   }
   // "True" / "false" / "T" / 0 / 1 / "(2)" → 0 (True) or 1 (False); else -1.
   function tfIndex(a) {
@@ -1922,7 +1990,7 @@
   //     cameras stay ON; only the teacher receives them.
   //   - voices at the speech preset (24 kbps, with DTX: silence costs nothing).
   var SCREEN = { fps: 5, bps: 1400000, low: { w: 1280, h: 720, fps: 3, bps: 350000 } };
-  /* 🌐 v1.240.0 — a web page, or another tab or window, shown to the class.
+  /* 🌐 v1.243.0 — a web page, or another tab or window, shown to the class.
      A page in Ans Key's own web window moves (a simulation, a video), so it
      goes at WEB.fps rather than the worksheet's 5; a whole other tab or
      window (`WINDOW_SHARE`) carries its own sound to the class. */
@@ -2117,6 +2185,8 @@
       aiMark: p.aiMark !== false, aiReview: p.aiReview === true,
       // 🎯 v1.232.0: what ✨ AI send makes of a screenshot, and the teacher's standing instruction for it.
       aiSendType: aiSendTypeClean(p.aiSendType), aiSendNote: aiSendNoteClean(p.aiSendNote),
+      // 📸 v1.241.0: does ✨ AI send's screenshot go to the class? Off when it shows the answer.
+      aiSendShot: p.aiSendShot !== false,
       // 🔒 ✨ v1.228.0: the answer lock, and marks that count by themselves.
       lockSecs: p.lockSecs == null ? LOCK_DEFAULT : cleanLockSecs(p.lockSecs), autoCount: p.autoCount !== false, answerOnly: p.answerOnly === true, keyAuto: p.keyAuto !== false,
       zoomGain: isFinite(Number(p.zoomGain)) ? Math.max(0, Math.min(2, Number(p.zoomGain))) : 1, zoomDuck: p.zoomDuck !== false,
@@ -2142,7 +2212,7 @@
       view: cleanView(p.view),
       camId: cleanDeviceId(p.camId), micId: cleanDeviceId(p.micId), spkId: cleanDeviceId(p.spkId),
       ptt: p.ptt !== false,
-      // 🌐 v1.240.0: the teacher's side panel width (dragged, remembered) and
+      // 🌐 v1.243.0: the teacher's side panel width (dragged, remembered) and
       // whether the students' videos show in their tiles (names only when off).
       sideW: cleanSideW(p.sideW), tileVideo: p.tileVideo !== false };
   }
@@ -2701,7 +2771,7 @@
       var ai = e && e.ai ? cleanVerdict(e.ai) : null;
       var row = {
         id: ep + '-' + q.id, ep: ep, qid: q.id, at: Number(q.at) || ep, n: q.n || 0,
-        k: q.kind, q: oneLine(questionWords(q), LEARN.q) || (q.img ? '(picture question)' : ''),
+        k: q.kind, q: oneLine(questionWords(q), LEARN.q) || (studentImageRef(q) ? '(picture question)' : ''),
         ans: oneLine(keyWords(q), LEARN.ans),
         mine: e ? oneLine(answerText(q, e.v), LEARN.mine) : '',
         ph: !!(e && e.ph),
@@ -2710,7 +2780,7 @@
         why: ai && by === 'ai' ? oneLine(ai.why, LEARN.why) : '',
         kq: learnQuestion(q)
       };
-      if (q.img) row.img = 1;
+      if (studentImageRef(q)) row.img = 1;
       if (q.predict) row.pred = 1;
       if (q.again) row.again = q.again;
       if (e && e.sure) row.sure = e.sure;
@@ -2889,7 +2959,8 @@
     CHAT: CHAT, CHAT_ALL: CHAT_ALL, cleanChatLine: cleanChatLine, cleanChat: cleanChat, chatAdd: chatAdd, chatFor: chatFor, chatUnread: chatUnread,
     QUICK_MSGS: QUICK_MSGS, msgDestinations: msgDestinations, hearsFrom: hearsFrom, quickMsgPlace: quickMsgPlace, msgPillWords: msgPillWords,
     permAllowedHere: permAllowedHere, choosersOf: choosersOf, questionFromAi: questionFromAi,
-    AI_SEND_TYPES: AI_SEND_TYPES, AI_SEND_LABEL: AI_SEND_LABEL, aiSendTypeClean: aiSendTypeClean, aiSendNoteClean: aiSendNoteClean, aiSendAsk: aiSendAsk, tfIndex: tfIndex, designedQuestion: designedQuestion, aiSendWaits: aiSendWaits,
+    AI_SEND_TYPES: AI_SEND_TYPES, AI_SEND_LABEL: AI_SEND_LABEL, aiSendTypeClean: aiSendTypeClean, aiSendNoteClean: aiSendNoteClean, aiSendAsk: aiSendAsk, AI_SEND_PRESETS: AI_SEND_PRESETS, aiSendNoteHas: aiSendNoteHas, aiSendNoteAdd: aiSendNoteAdd, aiSendNoteDrop: aiSendNoteDrop,
+    privateImageRefs: privateImageRefs, studentImageRef: studentImageRef, aiSendSummary: aiSendSummary, tfIndex: tfIndex, designedQuestion: designedQuestion, aiSendWaits: aiSendWaits,
     participation: participation, participationLine: participationLine, reportText: reportText, reportHtml: reportHtml,
     personFocus: personFocus, presentMs: presentMs, performance: performance, levelWord: levelWord, sgClock: sgClock, sgDay: sgDay, secondsWords: secondsWords,
     officeUidOf: officeUidOf, bookDocIds: bookDocIds, booksMerge: booksMerge,
@@ -4942,7 +5013,7 @@
         S.pvBox = el('div', 'vcPv');
         S.pvBox.hidden = true;
         S.stage.appendChild(S.pvBox);
-        // 🌐 v1.240.0: the splitter between the class and the side panel —
+        // 🌐 v1.243.0: the splitter between the class and the side panel —
         // drag it to give either more room; remembered on this device,
         // double-tap puts it back.
         S.sideGrip = el('div', 'vcSideGrip');
@@ -5031,7 +5102,7 @@
         if (canShare) S.bar.appendChild(ctl('vcShare' + (S.shareTrack ? ' vcShareLive' : ''), S.shareTrack ? '🔴 Sharing' : '🖥 Share worksheet', sw.title, !!(shareOn || S.shareTrack), function () {
           if (S.shareTrack || shareOn) stopShare(); else startShare();
         }));
-        // 🌐 v1.240.0: ▾ beside it opens the other things to show — a web
+        // 🌐 v1.243.0: ▾ beside it opens the other things to show — a web
         // page inside Ans Key (the class sees it through the same share), and
         // 🪟 another tab or window for a site that will not open inside
         // another page. Folded behind ▾ so the bar keeps its rows.
@@ -5087,7 +5158,7 @@
           }));
         var hands = Object.keys(S.hands).length;
         S.bar.appendChild(ctl(hands ? 'vcHands' : '', '✋ ' + hands, hands ? hands + ' hand' + (hands === 1 ? '' : 's') + ' up' : 'No hands up', !!hands, function () { S.tab = 'people'; paintSide(); }));
-        // 🔳 v1.240.0: the students' videos in their tiles, on or off (names,
+        // 🔳 v1.243.0: the students' videos in their tiles, on or off (names,
         // marks, mute and message stay either way).
         var tv = S.prefs.tileVideo !== false;
         S.bar.appendChild(ctl('vcTileVidCtl', tv ? '🔳' : '🔲', tv ? 'Students’ videos are showing. Press to show names only.' : 'Showing names only. Press to see every student’s video.', tv, function () {
@@ -5285,7 +5356,7 @@
     }
     function stopShare() { stopShareTrack(); paintControls(); layout(); }
 
-    /* ---------- 🌐 v1.240.0: what the class sees, said everywhere ----------
+    /* ---------- 🌐 v1.243.0: what the class sees, said everywhere ----------
        The share used to be one button deep inside this window, and the
        teacher could not tell from the page whether the class was seeing
        anything. `shareKind()` is the ONE answer — '' | 'worksheet' | 'web' |
@@ -6208,7 +6279,7 @@
         return { q: questionForStudent(q), answer: revealOf(q), mine: e ? { aid: e.aid, v: e.v, ok: confirmedOf(e), pts: e.pts || 0 } : null };
       });
       var chain = Promise.resolve();
-      qs.forEach(function (q) { if (q.img && S.images[q.img.ref]) chain = chain.then(function () { return sendImage(S.images[q.img.ref], q.img.ref, [identity]); }); });
+      qs.forEach(function (q) { var r = studentImageRef(q); if (r && S.images[r]) chain = chain.then(function () { return sendImage(S.images[r], r, [identity]); }); });
       chain.then(function () {
         send({ t: 'state', qs: qs.map(questionForStudent).filter(Boolean), mine: mine, revealed: revealed, hand: !!S.hands[identity],
           // 💬 🎛 v1.228.0: the last few messages, and what they may switch on.
@@ -6239,6 +6310,8 @@
     }
     function onNeedImage(identity, ref) {
       if (!S.images[ref]) return;
+      // 📸 v1.241.0: a question picture the teacher kept back is never sent, by any request.
+      if (privateImageRefs(S.session)[ref]) return;
       sendImage(S.images[ref], ref, [identity]);
     }
     function onAnswer(identity, msg) {
@@ -6599,7 +6672,9 @@
     function pushQuestion(q, quiet) {
       var targets = q.to === 'all' ? null : q.to;
       var chain = Promise.resolve();
-      if (q.img && S.images[q.img.ref]) chain = chain.then(function () { return sendImage(S.images[q.img.ref], q.img.ref, targets); });
+      // 📸 v1.241.0: a picture kept back from the class is never sent.
+      var shotRef = studentImageRef(q);
+      if (shotRef && S.images[shotRef]) chain = chain.then(function () { return sendImage(S.images[shotRef], shotRef, targets); });
       return chain.then(function () { return send({ t: 'q', q: questionForStudent(q) }, targets); }).then(function (ok) {
         if (!quiet) say(ok ? 'Question sent to ' + (targets ? targets.length + ' student' + (targets.length === 1 ? '' : 's') : 'the class') + '.' : 'The question could not be sent. Check the connection.');
       });
@@ -7403,11 +7478,11 @@
       var img = c.img && validImage(c.img) ? { ref: PV_IMG, n: 1 } : null;
       var q = cleanQuestion({
         id: randomId('q'), kind: c.kind, text: c.text, options: c.options, answer: c.answer,
-        accepted: c.accepted, model: c.model, photo: c.photo, img: img, to: 'all', at: now(), n: S.session.questions.length + 1, open: true,
+        accepted: c.accepted, model: c.model, photo: c.photo, img: img, imgHidden: !!img && c.imgHidden === true, to: 'all', at: now(), n: S.session.questions.length + 1, open: true,
         parts: cz ? cz.parts : null, keys: cz ? cz.keys : null, predict: c.predict === true && c.kind !== 'cloze', again: c.again || '',
         lock: cleanLockSecs(S.prefs.lockSecs)
       });
-      if (!q) { say(c.kind === 'mcq' ? 'Add the question (or a picture) and at least two options to see it.' : 'Type the question, or add a picture, to see it.'); return; }
+      if (!q) { say(img && c.imgHidden ? 'The class will not see the picture, so type the question too.' : c.kind === 'mcq' ? 'Add the question (or a picture) and at least two options to see it.' : 'Type the question, or add a picture, to see it.'); return; }
       var pv = pvState();
       pv.draftQ = q; pv.draftImg = img ? c.img : ''; pv.min = false;
       delete pv.mine[q.id];
@@ -8614,7 +8689,7 @@
 
     /* ---------- ❓ Ask: build a question and push it ---------- */
     function blankCompose(kind) {
-      return { kind: kind || 'mcq', text: '', options: ['', '', '', ''], answer: -1, accepted: '', model: '', photo: true, img: '', to: 'all', pick: {}, gapPick: {}, hideModel: false, keyFrom: '',
+      return { kind: kind || 'mcq', text: '', options: ['', '', '', ''], answer: -1, accepted: '', model: '', photo: true, img: '', imgHidden: false, to: 'all', pick: {}, gapPick: {}, hideModel: false, keyFrom: '',
         predict: false, again: '', from: '' };
     }
     /* ---------- ✨ AI send: drag over a question, Chung GPT reads and pushes it ----------
@@ -8635,6 +8710,8 @@
       // 🎯 v1.232.0: the type and the instruction are taken at the PRESS, so a
       // change made while Chung GPT is still reading applies to the next send.
       var type = aiSendTypeClean(S.prefs.aiSendType), note = aiSendNoteClean(S.prefs.aiSendNote);
+      // 📸 v1.241.0: and whether the class sees the screenshot.
+      var shot = S.prefs.aiSendShot !== false;
       S.aiSend = 'crop';
       S.aiSendType = type;
       paintSide(true);
@@ -8645,7 +8722,7 @@
         S.aiSend = 'read';
         S.aiSendImg = img;
         paintSide(true);
-        return Promise.resolve(env.readQuestion(aiSendAsk(img, type, note))).then(function (raw) {
+        return Promise.resolve(env.readQuestion(aiSendAsk(img, type, note, shot))).then(function (raw) {
           if (!still()) return null;
           var got = designedQuestion(raw, type);
           if (!got) {
@@ -8653,8 +8730,13 @@
               ? aiName() + ' could not find a question in that box. Drag round the whole question, or type it.'
               : aiName() + ' could not design a ' + AI_SEND_WORDS[type] + ' question from that box. Drag round more of the question, change the instruction, or try another type.');
           }
-          // The cropped screenshot ALWAYS goes out with the question, whatever its type.
-          var c = Object.assign(blankCompose(got.kind), got, { img: img, to: to, pick: pick, ai: true, photo: true });
+          // 📸 v1.241.0: the screenshot goes out with the question unless the
+          // teacher switched it off; then it stays on this device (it still
+          // helps Chung GPT mark) and the words carry the question.
+          var c = Object.assign(blankCompose(got.kind), got, { img: img, imgHidden: !shot, to: to, pick: pick, ai: true, photo: true });
+          if (!shot && !oneLine(c.text, 10) && c.kind !== 'cloze') {
+            throw new Error(aiName() + ' did not write the question out in words, and the class will not see the screenshot. Try again, or let the class see it.');
+          }
           if (got.kind === 'mcq') while (c.options.length < 2) c.options.push('');
           if (got.kind === 'cloze') c.gapPick = Object.assign({}, got.gapPick || {});
           var label = type === 'auto' ? KIND_LABEL[c.kind] : AI_SEND_LABEL[type].replace(/^\S+\s/, '');
@@ -8673,7 +8755,7 @@
           var key = c.tf ? (c.answer >= 0 ? ' The key says ' + TF_OPTIONS[c.answer] + '.' : ' No answer was found — mark by hand.')
             : c.kind === 'mcq' ? (c.answer >= 0 ? ' The key says ' + letter(c.answer) + '.' : ' No answer was found — mark by hand, or tap ✓ on the right option.')
             : c.kind === 'blank' ? (c.accepted ? ' Accepted: ' + c.accepted.split('\n').join(', ') + '.' : '') : '';
-          say('✨ Sent as ' + label + '.' + key + (got.note ? ' (' + got.note + ')' : ''));
+          say('✨ Sent as ' + label + (shot ? '' : ', without the screenshot') + '.' + key + (got.note ? ' (' + got.note + ')' : ''));
           return null;
         });
       }).catch(function (e) {
@@ -8687,18 +8769,77 @@
     }
     function paintAiSend(card) {
       if (!aiSendReady()) return;
+      /* 🧹 v1.241.0: the panel reads top to bottom in the order a teacher
+         decides — what to make (the instruction, big and first), what type,
+         does the class see the screenshot — then ONE button. The settings
+         that are set once a term fold into ⚙ Settings, with a one-line
+         summary so they are known without opening them. */
       var row = el('div', 'vcAiSend');
       var type = aiSendTypeClean(S.prefs.aiSendType);
       var busyType = S.aiSendType || type;
-      var label = S.aiSend === 'crop' ? '⬚ Drag a box round the question on the worksheet…'
-        : S.aiSend === 'read' ? (busyType === 'auto' ? '✨ ' + aiName() + ' is reading the question…' : '✨ ' + aiName() + ' is designing a ' + AI_SEND_WORDS[busyType] + ' question…')
-        : type === 'auto' ? '✨ AI send' : '✨ AI send · ' + AI_SEND_WORDS[type];
-      var go = btn('vcPrimary vcAiSendBtn', label, type === 'auto'
-        ? 'Drag a box round a question on the worksheet: ' + aiName() + ' reads it, works out whether it is multiple choice, fill in the blank or open-ended, and pushes it to the class with the screenshot'
-        : 'Drag a box round part of the worksheet: ' + aiName() + ' designs a ' + AI_SEND_WORDS[type] + ' question from it and it goes out with the screenshot', aiSendStart);
-      go.disabled = !!S.aiSend || S.mode !== 'live';
-      row.appendChild(go);
-      // 🎯 v1.232.0: what the screenshot becomes.
+      var shot = S.prefs.aiSendShot !== false;
+      var note = aiSendNoteClean(S.prefs.aiSendNote);
+      row.appendChild(el('h4', 'vcAiHead', '✨ Make a question from the worksheet'));
+
+      // 🎯 The instruction: the first thing in the panel, never a small "optional" box.
+      var noteBox = el('div', 'vcAiNote' + (note ? ' has' : ''));
+      var noteLab = el('label', 'vcAiNoteLabel');
+      noteLab.appendChild(el('span', 'vcAiNoteTitle', '🎯 Tell ' + aiName() + ' what to make'));
+      noteLab.appendChild(el('span', 'vcAiNoteSub', 'It follows this for every question until you clear it.'));
+      var ta = el('textarea', 'vcAiNoteInput');
+      ta.rows = 3;
+      ta.maxLength = AI_SEND_NOTE_MAX;
+      ta.placeholder = type === 'auto' ? 'e.g. accept answers without units · do not give the answer away'
+        : 'e.g. focus on the variable kept the same · make it harder · use the words from the diagram';
+      ta.value = S.prefs.aiSendNote || '';
+      ta.disabled = !!S.aiSend;
+      ta.setAttribute('aria-label', 'Your instruction for ' + aiName());
+      noteLab.appendChild(ta);
+      noteBox.appendChild(noteLab);
+      var presets = el('div', 'vcAiPresets');
+      presets.setAttribute('aria-label', 'Add a common instruction');
+      var presetBtns = [];
+      function syncPresets() {
+        presetBtns.forEach(function (pb) {
+          var on = aiSendNoteHas(S.prefs.aiSendNote, pb.p.text);
+          pb.b.classList.toggle('on', on);
+          pb.b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      }
+      AI_SEND_PRESETS.forEach(function (pr) {
+        var b = btn('vcChip vcAiPreset', pr.label, '“' + pr.text + '” — tap to add it to the instruction, tap again to take it out', function () {
+          if (S.aiSend) return;
+          var cur = aiSendNoteClean(ta.value);
+          var next = aiSendNoteHas(cur, pr.text) ? aiSendNoteDrop(cur, pr.text) : aiSendNoteAdd(cur, pr.text);
+          if (next === cur && !aiSendNoteHas(cur, pr.text)) { say('The instruction is full. Shorten it first.'); return; }
+          S.prefs.aiSendNote = next; savePrefs();
+          ta.value = next;
+          noteBox.classList.toggle('has', !!next);
+          syncPresets();
+        });
+        b.setAttribute('data-preset', pr.id);
+        b.disabled = !!S.aiSend;
+        presetBtns.push({ b: b, p: pr });
+        presets.appendChild(b);
+      });
+      noteBox.appendChild(presets);
+      var clr = btn('vcChip vcAiNoteClear', '✕ Clear', 'Clear the instruction', function () {
+        S.prefs.aiSendNote = ''; savePrefs(); paintSide(true);
+      });
+      clr.hidden = !note;
+      presets.appendChild(clr);
+      ta.addEventListener('input', function () {
+        S.prefs.aiSendNote = aiSendNoteClean(ta.value); savePrefs();
+        noteBox.classList.toggle('has', !!S.prefs.aiSendNote);
+        clr.hidden = !S.prefs.aiSendNote;
+        syncPresets();
+      });
+      syncPresets();
+      row.appendChild(noteBox);
+
+      // What the screenshot becomes.
+      var typeRow = el('div', 'vcAiTypeRow');
+      typeRow.appendChild(el('span', 'vcAiRowLabel', 'Question type'));
       var types = el('div', 'vcAiTypes');
       types.setAttribute('role', 'radiogroup');
       types.setAttribute('aria-label', 'What the screenshot becomes');
@@ -8713,34 +8854,65 @@
         b.disabled = !!S.aiSend;
         types.appendChild(b);
       });
-      row.appendChild(types);
-      row.appendChild(el('p', 'vcAiTypeHint', type === 'auto'
-        ? 'The screenshot is the question, as printed.'
-        : type === 'cloze' ? aiName() + ' writes the answer from the screenshot. You tap the keywords that become blanks, then push. The screenshot goes too.'
-        : aiName() + ' designs a ' + AI_SEND_WORDS[type] + ' question from the screenshot. The screenshot goes out with it.'));
-      // 📝 v1.232.0: an optional instruction that directs the design.
-      var noteBox = el('label', 'vcAiNote');
-      noteBox.appendChild(el('span', null, 'Instructions for ' + aiName() + ' (optional)'));
-      var ta = el('textarea', 'vcAiNoteInput');
-      ta.rows = 2;
-      ta.maxLength = AI_SEND_NOTE_MAX;
-      ta.placeholder = type === 'auto' ? 'e.g. accept answers without units' : 'e.g. focus on the variable kept the same · make it harder · use the words from the diagram';
-      ta.value = S.prefs.aiSendNote || '';
-      ta.disabled = !!S.aiSend;
-      ta.addEventListener('input', function () { S.prefs.aiSendNote = aiSendNoteClean(ta.value); savePrefs(); });
-      noteBox.appendChild(ta);
-      if (S.prefs.aiSendNote) {
-        noteBox.appendChild(btn('vcChip vcAiNoteClear', '✕ Clear', 'Clear the instruction', function () { S.prefs.aiSendNote = ''; savePrefs(); paintSide(true); }));
-      }
-      row.appendChild(noteBox);
+      typeRow.appendChild(types);
+      row.appendChild(typeRow);
+
+      // 📸 v1.241.0: does the class see the screenshot? Off when it shows the answer.
+      var shotRow = el('div', 'vcAiShot' + (shot ? ' on' : ' off'));
+      var sw = btn('vcSwitch vcAiShotBtn' + (shot ? ' on' : ''), '', shot
+        ? 'The class sees the screenshot with the question. Turn this off when the screenshot shows the answer.'
+        : 'The class gets the question in words only. Turn this on to send the screenshot too.', function () {
+        if (S.aiSend) return;
+        S.prefs.aiSendShot = !shot; savePrefs(); paintSide(true);
+      });
+      sw.setAttribute('role', 'switch');
+      sw.setAttribute('aria-checked', shot ? 'true' : 'false');
+      sw.disabled = !!S.aiSend;
+      sw.appendChild(el('span', 'vcSwitchKnob'));
+      shotRow.appendChild(sw);
+      var shotWords = el('div', 'vcAiShotWords');
+      shotWords.appendChild(el('b', null, shot ? '📸 Students see the screenshot' : '🙈 Screenshot kept from students'));
+      shotWords.appendChild(el('span', 'vcAiShotHint', shot
+        ? 'Turn off when it shows the answer.'
+        : aiName() + ' writes the question out in words. The screenshot stays with you and still helps mark.'));
+      shotRow.appendChild(shotWords);
+      shotRow.addEventListener('click', function (e) { if (e.target !== sw && !sw.contains(e.target)) sw.click(); });
+      row.appendChild(shotRow);
+
+      var label = S.aiSend === 'crop' ? '⬚ Drag a box round the question on the worksheet…'
+        : S.aiSend === 'read' ? (busyType === 'auto' ? '✨ ' + aiName() + ' is reading the question…' : '✨ ' + aiName() + ' is designing a ' + AI_SEND_WORDS[busyType] + ' question…')
+        : type === 'auto' ? '✨ AI send' : '✨ AI send · ' + AI_SEND_WORDS[type];
+      var go = btn('vcPrimary vcAiSendBtn', label, (type === 'auto'
+        ? 'Drag a box round a question on the worksheet: ' + aiName() + ' reads it, works out whether it is multiple choice, fill in the blank or open-ended, and pushes it to the class'
+        : 'Drag a box round part of the worksheet: ' + aiName() + ' designs a ' + AI_SEND_WORDS[type] + ' question from it and pushes it to the class')
+        + (shot ? ' with the screenshot' : ' in words only (the screenshot stays with you)'), aiSendStart);
+      go.disabled = !!S.aiSend || S.mode !== 'live';
+      row.appendChild(go);
+      var extras = [];
+      if (!shot) extras.push('🙈 no screenshot');
+      if (note) extras.push('🎯 your instruction');
+      if (S.compose && S.compose.to === 'some') extras.push('👥 only your chosen students');
+      row.appendChild(el('p', 'vcAiTypeHint', (type === 'auto'
+        ? 'Reads the question as printed.'
+        : type === 'cloze' ? aiName() + ' writes the answer; you tap the keywords that become blanks, then push.'
+        : aiName() + ' designs a ' + AI_SEND_WORDS[type] + ' question from what you drag round.')
+        + (extras.length ? ' With ' + extras.join(', ') + '.' : '')));
       if (S.aiSend === 'read' && S.aiSendImg) {
         var th = el('img', 'vcThumb vcAiSendShot'); th.src = S.aiSendImg; th.alt = 'The question being read';
         row.appendChild(th);
       }
-      var opts = el('div', 'vcAiOpts');
+
+      // ⚙ Set once, seldom changed: folded, with what they are set to on the fold.
+      var opts = el('details', 'vcAiOpts');
+      opts.open = !!S.aiOptsOpen;
+      var sum = el('summary', 'vcAiOptsSum');
+      sum.appendChild(el('span', 'vcAiOptsTitle', '⚙ Settings'));
+      sum.appendChild(el('span', 'vcAiOptsNow', aiSendSummary(S.prefs, aiName())));
+      sum.addEventListener('click', function () { S.aiOptsOpen = !opts.open; });
+      opts.appendChild(sum);
       var review = el('label', 'vcCheck');
       var rBox = el('input'); rBox.type = 'checkbox'; rBox.checked = !!S.prefs.aiReview;
-      rBox.addEventListener('change', function () { S.prefs.aiReview = rBox.checked; savePrefs(); });
+      rBox.addEventListener('change', function () { S.prefs.aiReview = rBox.checked; savePrefs(); paintSide(true); });
       review.appendChild(rBox); review.appendChild(el('span', null, 'Let me check it before it goes out'));
       opts.appendChild(review);
       if (typeof env.aiMark === 'function') {
@@ -8767,11 +8939,17 @@
         if (cleanLockSecs(S.prefs.lockSecs) === n) o.selected = true;
         lockSel.appendChild(o);
       });
-      lockSel.addEventListener('change', function () { S.prefs.lockSecs = cleanLockSecs(lockSel.value); savePrefs(); say(S.prefs.lockSecs ? '🔒 New questions lock ' + S.prefs.lockSecs + ' seconds after each answer is sent.' : 'New questions can be changed until you close them.'); });
+      lockSel.addEventListener('change', function () { S.prefs.lockSecs = cleanLockSecs(lockSel.value); savePrefs(); say(S.prefs.lockSecs ? '🔒 New questions lock ' + S.prefs.lockSecs + ' seconds after each answer is sent.' : 'New questions can be changed until you close them.'); paintSide(true); });
       lockRow.appendChild(lockSel);
       opts.appendChild(lockRow);
       row.appendChild(opts);
       card.appendChild(row);
+    }
+    // 🧹 v1.241.0: is there anything in the composer worth keeping it open for?
+    function composeHasContent(c) {
+      if (!c) return false;
+      if (oneLine(c.text, 5) || c.img || c.ai || c.again || c.keyFrom || oneLine(c.model, 5) || oneLine(c.accepted, 5)) return true;
+      return (c.options || []).some(function (o) { return !!oneLine(o, 5) && !/^[A-D]$/.test(oneLine(o, 5)); });
     }
     function paintAsk(box) {
       var c = S.compose || (S.compose = blankCompose(S.prefs.lastKind));
@@ -8789,17 +8967,32 @@
 
       // Quick questions: one tap, for "everyone look at the board".
       var quick = el('div', 'vcQuick');
-      quick.appendChild(el('span', 'vcMuted', 'Quick:'));
+      quick.appendChild(el('span', 'vcMuted', '⚡ One tap:'));
       quick.appendChild(btn('vcChip', '⚡ A B C D', 'Push a multiple-choice question with options A to D', function () {
-        sendQuestion({ kind: 'mcq', text: c.text || 'Which one? Look at the question on the screen.', options: ['A', 'B', 'C', 'D'], answer: -1, img: c.img, to: c.to, pick: c.pick });
+        sendQuestion({ kind: 'mcq', text: c.text || 'Which one? Look at the question on the screen.', options: ['A', 'B', 'C', 'D'], answer: -1, img: c.img, imgHidden: c.imgHidden, to: c.to, pick: c.pick });
       }));
       quick.appendChild(btn('vcChip', '⚡ True / False', 'Push a true-or-false question', function () {
-        sendQuestion({ kind: 'mcq', text: c.text || 'True or false?', options: ['True', 'False'], answer: -1, img: c.img, to: c.to, pick: c.pick });
+        sendQuestion({ kind: 'mcq', text: c.text || 'True or false?', options: ['True', 'False'], answer: -1, img: c.img, imgHidden: c.imgHidden, to: c.to, pick: c.pick });
       }));
       quick.appendChild(btn('vcChip', '⚡ Show working', 'Ask everyone for a photo of their working', function () {
-        sendQuestion({ kind: 'open', text: c.text || 'Show me your working. Add a photo of your page.', photo: true, img: c.img, to: c.to, pick: c.pick });
+        sendQuestion({ kind: 'open', text: c.text || 'Show me your working. Add a photo of your page.', photo: true, img: c.img, imgHidden: c.imgHidden, to: c.to, pick: c.pick });
       }));
       card.appendChild(quick);
+
+      /* 🧹 v1.241.0: writing a question by hand folds away. It opens by
+         itself when it holds something (✨ "check it first", a question
+         loaded from the hidden answers or the children's records, 🔁 ask
+         again) and stays as the teacher leaves it otherwise. */
+      var own = el('details', 'vcOwn');
+      own.open = !!S.ownOpen || composeHasContent(c);
+      var ownSum = el('summary', 'vcOwnSum');
+      ownSum.appendChild(el('span', 'vcOwnTitle', '✍ Write my own question'));
+      ownSum.appendChild(el('span', 'vcOwnSub', composeHasContent(c) ? 'a question is waiting here' : 'type it, add a picture, choose who it goes to'));
+      ownSum.addEventListener('click', function () { S.ownOpen = !own.open; });
+      own.appendChild(ownSum);
+      var form = el('div', 'vcOwnBody');
+      own.appendChild(form);
+      card.appendChild(own);
 
       // The kind.
       var kinds = el('div', 'vcSeg');
@@ -8808,7 +9001,7 @@
           c.kind = k; S.prefs.lastKind = k; savePrefs(); paintSide();
         }));
       });
-      card.appendChild(kinds);
+      form.appendChild(kinds);
 
       // The question.
       var qLab = el('label', 'vcField');
@@ -8820,15 +9013,28 @@
       ta.value = c.text;
       ta.addEventListener('input', function () { c.text = ta.value; syncSend(); });
       qLab.appendChild(ta);
-      card.appendChild(qLab);
+      form.appendChild(qLab);
 
       // A picture: what is on the worksheet now, or a file.
       var pic = el('div', 'vcPicRow');
       if (c.img) {
-        var th = el('img', 'vcThumb'); th.src = c.img; th.alt = 'The picture that goes with the question';
+        var th = el('img', 'vcThumb' + (c.imgHidden ? ' vcThumbPrivate' : '')); th.src = c.img; th.alt = c.imgHidden ? 'The picture (only you see it)' : 'The picture that goes with the question';
         th.addEventListener('click', function () { openBigPhoto(c.img); });
         pic.appendChild(th);
-        pic.appendChild(btn('vcIcon', '✕', 'Take the picture off', function () { c.img = ''; paintSide(); }));
+        pic.appendChild(btn('vcIcon', '✕', 'Take the picture off', function () { c.img = ''; c.imgHidden = false; paintSide(); }));
+        // 📸 v1.241.0: keep the picture but not show it to the class (it shows the answer).
+        var shotSw = btn('vcSwitch vcShotSwitch' + (c.imgHidden ? '' : ' on'), '', c.imgHidden
+          ? 'Only you see it. Turn on to send it to the class with the question'
+          : 'The class sees it with the question. Turn off when it shows the answer', function () {
+          c.imgHidden = !c.imgHidden; paintSide();
+        });
+        shotSw.setAttribute('role', 'switch');
+        shotSw.setAttribute('aria-checked', c.imgHidden ? 'false' : 'true');
+        shotSw.appendChild(el('span', 'vcSwitchKnob'));
+        var shotLab = el('div', 'vcShotLabel');
+        shotLab.appendChild(shotSw);
+        shotLab.appendChild(el('span', null, c.imgHidden ? '🙈 Only you see this — type the question for the class' : '📸 Students see this'));
+        pic.appendChild(shotLab);
       }
       if (typeof env.snapWorksheet === 'function') {
         pic.appendChild(btn('', '📸 Add what’s on my page', 'Put the part of the worksheet you can see into the question', function () {
@@ -8845,7 +9051,7 @@
       });
       pic.appendChild(file);
       pic.appendChild(btn('', '🖼 Picture…', 'Add a picture from this device', function () { file.click(); }));
-      card.appendChild(pic);
+      form.appendChild(pic);
 
       // 🔮 A prediction (v1.222.0): asked BEFORE the teaching, so nothing is
       // marked; the class says how sure they are, and 🔁 Ask again after the
@@ -8853,14 +9059,14 @@
       if (c.kind !== 'cloze') {
         if (c.again) {
           var first = questionById(c.again);
-          card.appendChild(el('p', 'vcPredictNote', '🔁 The second round of ' + (first ? 'Q' + first.n : 'a prediction') + ': each student sees what they predicted, and you see who changed their mind.'));
+          form.appendChild(el('p', 'vcPredictNote', '🔁 The second round of ' + (first ? 'Q' + first.n : 'a prediction') + ': each student sees what they predicted, and you see who changed their mind.'));
         } else {
           var pr = el('label', 'vcCheck vcPredictCheck');
           var prBox = el('input'); prBox.type = 'checkbox'; prBox.checked = !!c.predict;
           prBox.addEventListener('change', function () { c.predict = prBox.checked; });
           pr.appendChild(prBox);
           pr.appendChild(el('span', null, '🔮 A prediction — they guess and say how sure they are; nothing is marked until you ask again'));
-          card.appendChild(pr);
+          form.appendChild(pr);
         }
       }
 
@@ -8888,17 +9094,17 @@
           opts.appendChild(row);
         });
         if (c.options.length < LIMITS.options) opts.appendChild(btn('vcChip', '+ Option', null, function () { c.options.push(''); paintSide(); }));
-        card.appendChild(opts);
+        form.appendChild(opts);
       } else if (c.kind === 'blank') {
         var aLab = el('label', 'vcField');
         aLab.appendChild(el('span', null, 'Accepted answers, one per line (optional — marks answers by themselves)'));
         var acc = el('textarea'); acc.rows = 2; acc.value = c.accepted; acc.placeholder = '100\n100 °C';
         acc.addEventListener('input', function () { c.accepted = acc.value; });
         aLab.appendChild(acc);
-        card.appendChild(aLab);
-        card.appendChild(el('p', 'vcHint', 'Numbers match however they are written (100, 100.0, 1e2), and capitals and spaces are ignored.'));
+        form.appendChild(aLab);
+        form.appendChild(el('p', 'vcHint', 'Numbers match however they are written (100, 100.0, 1e2), and capitals and spaces are ignored.'));
       } else if (c.kind === 'cloze') {
-        paintClozeFields(card, c, function () { syncSend(); });
+        paintClozeFields(form, c, function () { syncSend(); });
       } else if (c.hideModel && c.model) {
         // 🔒 The AI's answer came from the hidden answers: it marks, it is
         // shown when the teacher presses 💡, and it stays covered here so a
@@ -8906,24 +9112,24 @@
         var hid = el('div', 'vcHiddenModel');
         hid.appendChild(el('span', null, '🔒 The AI answer is kept hidden — it is used to mark, and shown only when you press 💡 Show the answer.'));
         hid.appendChild(btn('vcChip', '👁 Show it to me', 'Show the hidden answer here (only on this screen)', function () { c.hideModel = false; paintSide(); }));
-        card.appendChild(hid);
+        form.appendChild(hid);
         var ph0 = el('label', 'vcCheck');
         var ph0Box = el('input'); ph0Box.type = 'checkbox'; ph0Box.checked = c.photo !== false;
         ph0Box.addEventListener('change', function () { c.photo = ph0Box.checked; });
         ph0.appendChild(ph0Box); ph0.appendChild(el('span', null, 'Students may add a photo of their working'));
-        card.appendChild(ph0);
+        form.appendChild(ph0);
       } else {
         var mLab = el('label', 'vcField');
         mLab.appendChild(el('span', null, 'Model answer (optional — marks the answers, and is shown when you reveal)'));
         var model = el('textarea'); model.rows = 2; model.value = c.model;
         model.addEventListener('input', function () { c.model = model.value; });
         mLab.appendChild(model);
-        card.appendChild(mLab);
+        form.appendChild(mLab);
         var ph = el('label', 'vcCheck');
         var phBox = el('input'); phBox.type = 'checkbox'; phBox.checked = c.photo !== false;
         phBox.addEventListener('change', function () { c.photo = phBox.checked; });
         ph.appendChild(phBox); ph.appendChild(el('span', null, 'Students may add a photo of their working'));
-        card.appendChild(ph);
+        form.appendChild(ph);
       }
 
       // Who it goes to.
@@ -8934,7 +9140,7 @@
       seg.appendChild(btn('vcSegBtn' + (c.to === 'all' ? ' on' : ''), 'Everyone (' + here.length + ')', null, function () { c.to = 'all'; paintSide(); }));
       seg.appendChild(btn('vcSegBtn' + (c.to === 'some' ? ' on' : ''), 'Chosen students', null, function () { c.to = 'some'; paintSide(); }));
       toBox.appendChild(seg);
-      card.appendChild(toBox);
+      form.appendChild(toBox);
       if (c.to === 'some') {
         var chips = el('div', 'vcPickChips');
         if (!here.length) chips.appendChild(el('span', 'vcMuted', 'Nobody is in the class yet.'));
@@ -8946,7 +9152,7 @@
           });
           chips.appendChild(chip);
         });
-        card.appendChild(chips);
+        form.appendChild(chips);
       }
 
       var foot = el('div', 'vcRow vcAskFoot');
@@ -8955,9 +9161,9 @@
       foot.appendChild(btn('vcPvBtn', '👁 See it as a student', 'Show this question on a student’s screen before you push it — nothing is sent', function () { previewDraft(); }));
       foot.appendChild(btn('', 'Clear', null, function () { S.compose = blankCompose(c.kind); paintSide(); }));
       if (c.ai) foot.appendChild(el('span', 'vcMuted', '✨ read by ' + aiName() + ' — check the answer'));
-      card.appendChild(foot);
+      form.appendChild(foot);
       function syncSend() {
-        var ok = !!(oneLine(c.text, 10) || c.img);
+        var ok = !!(oneLine(c.text, 10) || (c.img && !c.imgHidden));
         if (c.kind === 'mcq') ok = ok && c.options.filter(function (o) { return oneLine(o, 5); }).length >= 2;
         if (c.kind === 'cloze') ok = !!clozeFrom(c.model, c.gapPick);
         sendBtn.disabled = !ok;
@@ -9130,13 +9336,13 @@
       if (c.kind === 'cloze' && !cz) { say('Tap at least one word of the answer to blank it out.'); return; }
       var q = cleanQuestion({
         id: randomId('q'), kind: c.kind, text: c.text, options: c.options, answer: c.answer,
-        accepted: c.accepted, model: c.model, photo: c.photo, img: img, to: to, at: now(), n: S.session.questions.length + 1, open: true,
+        accepted: c.accepted, model: c.model, photo: c.photo, img: img, imgHidden: !!img && c.imgHidden === true, to: to, at: now(), n: S.session.questions.length + 1, open: true,
         ai: c.ai === true, parts: cz ? cz.parts : null, keys: cz ? cz.keys : null, hidden: !!c.keyFrom,
         predict: c.predict === true && c.kind !== 'cloze', again: c.again || '', from: c.from || '', design: c.design || '',
         // 🔒 v1.228.0: how long a sent answer may still be changed.
         lock: cleanLockSecs(S.prefs.lockSecs)
       });
-      if (!q) { say(c.kind === 'mcq' ? 'A multiple-choice question needs a question (or a picture) and at least two options.' : 'Type the question, or add a picture, first.'); return; }
+      if (!q) { say(img && c.imgHidden ? 'The class will not see the picture, so the question needs its words too. Type them, or let the class see the picture.' : c.kind === 'mcq' ? 'A multiple-choice question needs a question (or a picture) and at least two options.' : 'Type the question, or add a picture, first.'); return; }
       S.session = Object.assign({}, S.session, { questions: S.session.questions.concat([q]) });
       saveSoon();
       pushQuestion(q);
@@ -9384,7 +9590,7 @@
       if (!isTeacher() || S.mode !== 'live') return;
       var c = againCompose(q);
       if (!c) return;
-      if (q.img && S.images[q.img.ref]) c.img = S.images[q.img.ref];
+      if (q.img && S.images[q.img.ref]) { c.img = S.images[q.img.ref]; c.imgHidden = q.imgHidden === true; }
       if (c.to === 'some') {
         Object.keys(c.pick).forEach(function (id) { if (!(S.session.people[id] && S.session.people[id].here)) delete c.pick[id]; });
         if (!Object.keys(c.pick).length) c.to = 'all';
@@ -9457,10 +9663,11 @@
       head.appendChild(t);
       if (q.text) head.appendChild(el('p', 'vcAnsQ', 'Q' + q.n + '. ' + q.text));
       if (q.img) {
-        var qi = el('img', 'vcThumb'); qi.alt = 'The question’s picture';
+        var qi = el('img', 'vcThumb' + (q.imgHidden ? ' vcThumbPrivate' : '')); qi.alt = q.imgHidden ? 'The question’s picture (only you see it)' : 'The question’s picture';
         photoFor(q.img.ref, qi);
         qi.addEventListener('click', function () { if (S.images[q.img.ref]) openBigPhoto(S.images[q.img.ref]); });
         head.appendChild(qi);
+        if (q.imgHidden) head.appendChild(el('span', 'vcShotPrivate', '🙈 Only you see this picture — the class got the words only'));
       }
       var right = revealOf(q);
       S.boardPeek = S.boardPeek || {};
@@ -10415,7 +10622,7 @@
       roleChanged: roleChanged,
       isOpen: function () { return S.mode !== 'closed'; },
       isLive: function () { return S.mode === 'live'; },
-      // 🌐 v1.240.0: the page's big share button, the web window and 🪟.
+      // 🌐 v1.243.0: the page's big share button, the web window and 🪟.
       toggleShare: toggleShare,
       shareWindow: startWindowShare,
       retargetShare: retargetShare,

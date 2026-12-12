@@ -18,7 +18,7 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
-## 🌐 Web pages in the live class, and the share you can't miss (v1.240.0)
+## 🌐 Web pages in the live class, and the share you can't miss (v1.243.0)
 
 - `web-share.js` / `.css` (`window.WebShare`: `pure`, `create(env)`) own the 🌐 window, laid over `#viewerArea`. Glue
   between `🌐 Web pages in Ans Key — glue` and `End web pages in Ans Key glue` (`webShareTeacher` = `wheelTeacher`,
@@ -41,6 +41,45 @@ Guidance for Claude when working in this repo.
 - Run `node --test tools/web-share-tests.mjs tools/live-class-tests.mjs` and `node tools/live-class-check.mjs` (a
   page from another origin opened in 🌐 reaches Amy's screen as its pixels, Esc / pill / ✕ return the worksheet,
   ▁ keeps the share button, the splitter).
+
+## ⋯ The More menu: least-used buttons tucked away (v1.242.0)
+
+- Zhi Kai picked 18 groups to hide, "dont remove just hide". `#moreTools` > `#moreMenuBtn` + `#moreMenu` (a normal
+  `.toolbarMenuPanel`, so `initToolbarMenus`, Escape, arrows and command search's closed-panel rule all apply) at the
+  end of the toolbar, sections `.moreSection[data-more-section]`. **Each row is the ORIGINAL button, moved** (same
+  id, handler, `uiKeys` shortcut, `TEACHER_TOOLBAR_IDS` / module `style.display`). Never copy a button into it.
+- `moreMenuSync` (search `⋯ THE MORE MENU`) hides an empty section and the whole ⋯, lights it (`.moreOn`) while a row
+  is `.active`, dots it (`.moreHasNews`) while 🙋 is `.consultOn`; a MutationObserver on the panel re-runs it and it
+  writes only what changed (no loop). `moreItemShown` skips `.moreSection` so a hidden section can come back.
+- 🙋 `consultLogBtn` is the teacher's in the Admin section and goes back to `#consultLogHome` on the toolbar for
+  anyone else (it is a student's question box). `body.tbTeacher` hides the header's 📲 for the teacher only; their
+  install row is `#moreInstallBtn` (`data-pwa-hidden`), and the kit tag is `data-floating="never"`.
+- `renderAuthArea` builds Students / AI Engine / Syllabus into `#moreAccountItems` and 🖼️ Picture into
+  `#moreAiItems`, emptied at the top before any early return (a handover must not keep them).
+- Box / Pen select stay in the Tools menu: `#toolButtons [data-tool]` binds tools, restores `lastTool` and feeds
+  favourites, and the Tools button names the tool in hand.
+- Browser checks that press a moved button open `#moreMenuBtn` first (Playwright will not click a hidden one).
+- Run `node --test tools/toolbar-tests.mjs` (the menu itself) plus the usual suites.
+
+## 🧹 📸 A cleaner Ask panel and a screenshot switch (v1.241.0)
+
+Zhi Kai: the screenshot sometimes shows the answer; the instruction box should be obvious; the Ask panel and the
+toolbar were cluttered (the toolbar's ⋯ More menu is its own change).
+- **📸 Screenshot switch.** `prefs.aiSendShot` (default true, remembered). Off: `aiSendAsk(img, type, note, false)`
+  adds `shot: false`, the glue swaps `LIVE_SHOT_SENT` for `LIVE_SHOT_KEPT` in the design prompt (auto mode appends it),
+  and the composed question carries `imgHidden: true`. `cleanQuestion` keeps `img` + `imgHidden` (the teacher's board
+  still shows it, `.vcThumbPrivate` + "🙈 Only you see this picture"); `questionForStudent` drops a hidden `img`.
+  Every path that hands a picture to a student goes through `studentImageRef(q)`, and `onNeedImage` refuses refs in
+  `privateImageRefs(session)`. A hidden picture with no words is no question (null / refused with a message). The
+  manual composer has the same switch on its picture (`.vcShotSwitch`).
+- **🎯 Instruction box first.** `.vcAiNote` sits at the top of ✨ AI send, with `AI_SEND_PRESETS` chips that toggle a
+  phrase in or out (`aiSendNoteAdd` / `aiSendNoteDrop` / `aiSendNoteHas`, never touching the teacher's own words).
+- **🧹 Folded.** ✨ AI send's settings (check first, AI marks, marks count, 🔒 lock) are `<details class="vcAiOpts">`
+  with `aiSendSummary` saying them in one line; open state in `S.aiOptsOpen`. The manual composer is
+  `<details class="vcOwn">` ("✍ Write my own question"), open when `S.ownOpen` or `composeHasContent(c)` — a loaded
+  or half-written question is never hidden. In browser checks call `openFold(page, sel)` before using either.
+- `live-book.js` shares the live class version. Run `node --test tools/live-class-tests.mjs tools/live-book-tests.mjs`;
+  browser: `tools/live-class-check.mjs` (3b2).
 
 ## 🔤 Live class MCQ options wrap (v1.238.0)
 

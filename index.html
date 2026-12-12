@@ -81,8 +81,10 @@
   .polymath-header {
     display: flex;
     align-items: center;
-    gap: 18px;
-    padding: 10px 22px;
+    gap: 14px;
+    /* v1.242.0: slimmer (was 10px 22px with a 46px logo and a subtitle), so
+       the worksheet gets the height the class sees on the shared screen. */
+    padding: 6px 18px;
     border-bottom: 1px solid var(--line);
     background: var(--bg);
     flex: 0 0 auto;
@@ -96,8 +98,8 @@
   .polymath-logo {
     position: relative;
     flex: 0 0 auto;
-    width: 46px;
-    height: 46px;
+    width: 36px;
+    height: 36px;
     display: block;
   }
   .polymath-logo .brandMark,
@@ -112,8 +114,9 @@
   .polymath-logo .brandImg { opacity: 0; transition: opacity 0.2s ease; }
   .polymath-logo.brandReady .brandImg { opacity: 1; }
   .polymath-logo.brandReady .brandMark { opacity: 0; }
-  .headerTitle { font-size: 1.15rem; font-weight: bold; letter-spacing: 0.01em; }
-  .headerSub { font-size: 0.78rem; color: var(--ink-faint); margin-top: 2px; }
+  .headerTitle { font-size: 1.05rem; font-weight: bold; letter-spacing: 0.01em; }
+  /* The subtitle is gone at every width (v1.242.0): one line of header, not two. */
+  .headerSub { display: none; font-size: 0.78rem; color: var(--ink-faint); margin-top: 2px; }
   .versionTag { font-size: 0.7rem; color: var(--ink-faint); margin-left: 4px; font-weight: normal; }
   .headerSpacer { flex: 1; }
   .authArea { display: flex; align-items: center; gap: 12px; }
@@ -761,6 +764,32 @@
   #toolbar .toolbarMenuPanel .btnLabel { display: inline; white-space: normal; }
   .toolbarMenuItem kbd { margin-left: auto; color: var(--ink-soft); font: 11px var(--font); }
   .toolbarMenuPanel .menuCaption { width: 100%; padding: 5px 4px 2px; font-size: 11px; color: var(--ink-soft); }
+  /* ⋯ The More menu (v1.242.0): the least-used buttons, tucked away so the
+     worksheet gets the room. Each row is the original button; these rules
+     only make a toolbar button read as a menu row. The (2,1,0) selectors are
+     on purpose: they must beat `body.studentView #toolbar .toolBtn[data-label]`,
+     which squeezes a labelled icon to 32px on a narrow student screen. */
+  .moreDots { font-size: 16px; font-weight: 700; line-height: 1; letter-spacing: 0.02em; }
+  .moreNews { display: none; width: 8px; height: 8px; border-radius: 50%; background: #E53935; box-shadow: 0 0 0 2px #fff; }
+  #toolbar #moreMenuBtn.moreHasNews .moreNews { display: inline-block; }
+  #toolbar #moreMenuBtn.moreOn { box-shadow: inset 0 0 0 2px var(--accent-strong, #E65100); }
+  #toolbar #moreMenu { width: 292px; max-height: min(640px, calc(var(--vvh, 100vh) - 16px)); padding: 6px 6px 8px; }
+  #toolbar #moreMenu .moreSection + .moreSection { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--line); }
+  #toolbar #moreMenu .menuCaption { padding: 6px 8px 3px; font-weight: 700; letter-spacing: 0.02em; }
+  #toolbar #moreMenu .toolbarMenuItem {
+    display: flex; align-items: center; width: 100%; height: auto; min-height: 38px;
+    padding: 8px 10px; gap: 10px; justify-content: flex-start; text-align: left;
+    font-size: 0.84rem; color: var(--ink);
+  }
+  #toolbar #moreMenu .toolbarMenuItem svg { width: 16px; height: 16px; flex: 0 0 auto; }
+  #toolbar #moreMenu .toolBtn[data-label]::after { content: none; }
+  #toolbar #moreMenu .btnLabel { display: inline; white-space: normal; }
+  #toolbar #moreMenu .toolbarMenuItem:hover { background: var(--bg-soft, #F5F5F2); }
+  #toolbar #moreMenu .toolbarMenuItem.active { background: var(--accent); }
+  /* 📲 The teacher installs from the menu; a student still has the header's. */
+  body.tbTeacher .polymath-header .headerInstallBtn { display: none !important; }
+  body:not(.tbTeacher) #moreInstallBtn { display: none !important; }
+  @media (pointer: coarse) { #toolbar #moreMenu .toolbarMenuItem { min-height: 44px; } }
   #shapeMenu #lineStyleCtl { flex-wrap: wrap; margin-top: 5px; padding: 4px; border-top: 1px solid var(--line); }
   .toolbarMenuPanel button:focus-visible, .toolbarMenuBtn:focus-visible, .strokeExact:focus-visible {
     outline: 2px solid var(--ink); outline-offset: 2px;
@@ -3203,7 +3232,7 @@
      toolbar has the room for it: every drawing tool is gone. This has to
      out-specify the rule just above, so the #toolbar stays in the selector. */
   #toolbar .btn.printWordy .btnLabel { display: inline; }
-  #toolbar #dayMenuBtn .btnLabel, #toolbar #selectionMenuBtn .btnLabel { display: inline; }
+  #toolbar #dayMenuBtn .btnLabel, #toolbar #selectionMenuBtn .btnLabel, #toolbar #moreMenuBtn .btnLabel { display: inline; }
   /* Tighter still on a tablet or phone, so the whole set lands in two rows. */
   @media (max-width: 1100px) {
     .sliderCtl { gap: 4px; padding: 4px 6px; }
@@ -4071,9 +4100,9 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.240.0">
+<link rel="stylesheet" href="live-class.css?v=1.243.0">
 <!-- 🌐 Web pages in Ans Key, shown to the live class (web-share.js). -->
-<link rel="stylesheet" href="web-share.css?v=1.240.0">
+<link rel="stylesheet" href="web-share.css?v=1.243.0">
 <link rel="stylesheet" href="question-bank.css">
 <link rel="stylesheet" href="living-apps.css">
 <link rel="stylesheet" href="living-library.css">
@@ -4096,7 +4125,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="consult-alert.css">
 <link rel="stylesheet" href="consult-answer.css">
 <link rel="stylesheet" href="gap-view.css">
-<link rel="stylesheet" href="live-book.css?v=1.240.0">
+<link rel="stylesheet" href="live-book.css?v=1.243.0">
 <link rel="stylesheet" href="lo-marks.css?v=1.188.0">
 <link rel="stylesheet" href="lo-view.css">
 <link rel="stylesheet" href="lo-practice.css?v=1.188.0">
@@ -4172,14 +4201,6 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/><line x1="17" y1="2" x2="17" y2="8"/><line x1="14" y1="5" x2="20" y2="5"/></svg>
       <span class="btnLabel">Blank page</span>
     </button>
-    <button class="btn" id="deletePageBtn" title="Delete the page you are looking at — everything written on it goes with it, and the pages after it move up.">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-      <span class="btnLabel">Delete page</span>
-    </button>
-    <button class="btn" id="bankQBtn" title="Question bank — pick a question from the Science portal's bank and put it on this page, with its interactive app">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10v15H5.5A1.5 1.5 0 0 1 4 17.5z"/><path d="M10 4h4.5A1.5 1.5 0 0 1 16 5.5V19h-6"/><path d="M16 7.2l2.9-.8a1.2 1.2 0 0 1 1.5.9l2 9.6a1.2 1.2 0 0 1-.9 1.4L18.6 19"/><line x1="6.5" y1="8" x2="7.8" y2="8"/><line x1="12.3" y1="8" x2="13.7" y2="8"/></svg>
-      <span class="btnLabel">Question bank</span>
-    </button>
     <button class="btn" id="livingAppBtn" title="Living app — add an interactive HTML app (a living diagram, a simulator). It is saved to your cloud library first, then goes on this page — as a picture with a magic wand, or as a whole question with its working lines.">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9l11 11"/><path d="M5.5 2.5l1.1 3 3 1.1-3 1.1-1.1 3-1.1-3-3-1.1 3-1.1z"/><path d="M15 3.5v2"/><path d="M14 4.5h2"/><path d="M19 8.5v2"/><path d="M18 9.5h2"/></svg>
       <span class="btnLabel">Living app</span>
@@ -4191,10 +4212,6 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
     <button class="btn" id="snipBtn" data-key="Shift+A" title="Snip and pin — drag over part of the page and it stays pinned on screen while you move on, so the class can keep copying it">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3"/><path d="M16 4h3a1 1 0 0 1 1 1v3"/><path d="M20 16v3a1 1 0 0 1-1 1h-3"/><path d="M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M12 8.5v5"/><path d="M9.5 11.5l2.5 2.5 2.5-2.5"/><line x1="9" y1="16.5" x2="15" y2="16.5"/></svg>
       <span class="btnLabel">Snip &amp; pin</span>
-    </button>
-    <button class="btn" id="qrReadBtn" data-key="Shift+Q" title="Read QR — drag a box round a QR code and what it points to opens in a window here, which you can move and resize">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="5.6" y="5.6" width="1.8" height="1.8" fill="currentColor" stroke="none"/><rect x="16.6" y="5.6" width="1.8" height="1.8" fill="currentColor" stroke="none"/><rect x="5.6" y="16.6" width="1.8" height="1.8" fill="currentColor" stroke="none"/><path d="M14 14h3v3"/><path d="M21 14v.01"/><path d="M14 21h.01"/><path d="M17.5 21H21v-3.5"/><path d="M17.5 17.5h.01"/></svg>
-      <span class="btnLabel">Read QR</span>
     </button>
   </div>
   <div class="tSep"></div>
@@ -4367,9 +4384,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
     <button class="toolBtn" id="deleteBtn" data-label="Delete" data-key="Del" title="Delete selected">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
     </button>
-    <button class="btn" id="aiQuestionFocusBtn" type="button" aria-pressed="false" title="Drag a box around the exact question for all AI modes">◎ AI focus</button>
     <button class="btn" id="aiQuestionFocusClear" type="button" hidden title="Clear the question focus">Clear focus</button>
-    <button class="btn" id="aiShareViewBtn" type="button" aria-pressed="false" title="Share this app tab with AI to include live widgets and floating windows in each request">▣ Share view</button>
     <button class="toolBtn" id="askPageBtn" data-label="Ask AI" title="Ask AI about this page — opens a conversation about what is on screen">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.5 9.5 0 0 1-3-.5L3 21l1.6-4.2A8.2 8.2 0 0 1 3.6 11.5 8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4z"/><path d="M9.2 9.3a2.8 2.8 0 0 1 5.5.7c0 1.9-2.8 2.8-2.8 2.8"/><line x1="12" y1="16.5" x2="12" y2="16.5"/></svg>
     </button>
@@ -4377,13 +4392,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
   <div class="tSep"></div>
 
   <div class="tGroup">
-    <button class="toolBtn" id="zoomOutBtn" data-key="&#8722;" title="Zoom out">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
-    </button>
     <span id="zoomLabel">120%</span>
-    <button class="toolBtn" id="zoomInBtn" data-key="+" title="Zoom in">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/><line x1="8" y1="11" x2="14" y2="11"/><line x1="11" y1="8" x2="11" y2="14"/></svg>
-    </button>
     <button class="toolBtn" id="fitBtn" data-label="Fit page" data-key="F" title="Fit to width">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 4 4 4 4 9"/><polyline points="15 4 20 4 20 9"/><polyline points="9 20 4 20 4 15"/><polyline points="15 20 20 20 20 15"/></svg>
     </button>
@@ -4391,9 +4400,6 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
   <div class="tSep"></div>
 
   <div class="tGroup">
-    <button class="toolBtn" id="focusBtn" data-label="Hide banner" title="Hide / show the top banner — more space for screensharing">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-    </button>
     <button class="toolBtn" id="stylusBtn" data-label="Pencil only" data-key="D" title="Pencil-only mode — Apple Pencil draws, fingers scroll, palms are ignored">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>
     </button>
@@ -4411,9 +4417,6 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
     <button class="toolBtn" id="playlistBtn" data-label="Videos" style="display:none" aria-haspopup="dialog" aria-expanded="false" title="Play every video on this worksheet, one after another">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3.5" y1="6" x2="13.5" y2="6"/><line x1="3.5" y1="11" x2="13.5" y2="11"/><line x1="3.5" y1="16" x2="9.5" y2="16"/><path d="M14.5 13.2v7l5.5-3.5z" fill="currentColor"/></svg>
       <span class="plCount"></span>
-    </button>
-    <button class="toolBtn" id="codeWinBtn" data-key="J" title="Code window — paste HTML and it runs in a window you can show the class">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="8.5 8 4.5 12 8.5 16"/><polyline points="15.5 8 19.5 12 15.5 16"/><line x1="13.5" y1="5.5" x2="10.5" y2="18.5"/></svg>
     </button>
     <button class="toolBtn" id="calcBtn" data-label="Calculator" data-key="K" title="Calculator — fractions, powers and roots, in a window you can drag anywhere">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><rect x="7" y="5.5" width="10" height="3.5" rx="1"/><line x1="8.2" y1="13" x2="8.2" y2="13"/><line x1="12" y1="13" x2="12" y2="13"/><line x1="15.8" y1="13" x2="15.8" y2="13"/><line x1="8.2" y1="17.5" x2="8.2" y2="17.5"/><line x1="12" y1="17.5" x2="12" y2="17.5"/><line x1="15.8" y1="17.5" x2="15.8" y2="17.5"/></svg>
@@ -4446,29 +4449,9 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/><line x1="8.6" y1="17" x2="15.4" y2="17"/><line x1="8.6" y1="19.6" x2="13" y2="19.6"/></svg>
       <span class="btnLabel">Print answers</span>
     </button>
-    <button class="toolbarMenuItem btn" id="downloadBtn" data-key="Ctrl+D" title="Download PDF with annotations baked in">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-      <span class="btnLabel">Download PDF</span>
-    </button>
-    <button class="toolbarMenuItem btn" id="akoPublishBtn" title="Put this worksheet's answer key (with the video QR code) on Polymath Online under today's class — it also happens by itself after every lesson">
-      <span aria-hidden="true">📄</span>
-      <span class="btnLabel">Put answer key online</span>
-    </button>
-    <button class="toolbarMenuItem btn" id="classSeparateBtn" title="Separate classes — a worksheet two classes share (or a copy that came with the other class's writing) gives them one answer key, one set of recordings and one live class; this gives each class its own">
-      <span aria-hidden="true">🔀</span>
-      <span class="btnLabel">Separate classes</span>
-    </button>
     <button class="toolbarMenuItem btn" id="classSummaryBtn" title="Class summary for parents — the key learning points, links, homework and important questions of each class, written after every lesson. Review it and, only if you choose, email it to parents from admin@polymathlc.com.sg">
       <span aria-hidden="true">🧾</span>
       <span class="btnLabel">Class summary for parents</span><span class="csDot" id="classSummaryDot" hidden></span>
-    </button>
-    <button class="toolbarMenuItem btn" id="keyPdfBtn" title="Answer key — AI reads the blank worksheet (never the annotations) and downloads a full answer key with explanations">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h11l5 5v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><polyline points="14 4 14 10 20 10"/><polyline points="7.5 14.5 9.2 16.2 12.5 12.9"/><line x1="14.5" y1="15.5" x2="17.5" y2="15.5"/><line x1="7.5" y1="19" x2="17.5" y2="19"/></svg>
-      <span class="btnLabel">Answer key PDF</span>
-    </button>
-    <button class="toolbarMenuItem btn" id="printQrBtn" type="button" aria-pressed="false" title="QR code on page 1 — every print and download carries a QR code in the top corner of the first page. Students scan it to open this worksheet in Ans Key, with every question and app on it.">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg>
-      <span class="btnLabel" id="printQrLabel">QR code on page 1: Off</span>
     </button>
     </div>
   </div>
@@ -4480,28 +4463,16 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/></svg>
       <span class="btnLabel">Share</span>
     </button>
-    <button class="btn" id="rewardBtn" data-key="B" title="Award marks — hand marks to this class without leaving the worksheet" style="display:none">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><polyline points="8.5 12.5 7 22 12 19 17 22 15.5 12.5"/></svg>
-      <span class="btnLabel">Reward</span>
-    </button>
     <button class="btn" id="wheelBtn" data-key="Z" title="Name wheel — call on every student once per round, and award marks from the wheel" style="display:none">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><circle cx="12" cy="13" r="1.6"/><line x1="12" y1="5" x2="12" y2="11.4"/><line x1="12" y1="14.6" x2="12" y2="21"/><line x1="4" y1="13" x2="10.4" y2="13"/><line x1="13.6" y1="13" x2="20" y2="13"/><path d="M10 2.6h4L12 6z" fill="currentColor"/></svg>
       <span class="btnLabel">Wheel</span>
     </button>
     <button class="btn" id="lessonSplashBtn" type="button" title="Lesson start — flash today's quest rules to the class: a cover, the castle gate, then the rules" style="display:none">🏰 <span class="btnLabel">Lesson start</span></button>
-    <button class="btn" id="runeDoorBtn" type="button" title="Rune door — put a sealed medieval door in front of every student; a touch on the Polymath rune lights it, spins it and swings the door open onto the worksheet" style="display:none">🚪 <span class="btnLabel">Rune door</span></button>
-    <button class="btn" id="consultLogBtn" type="button" title="Every consult: calls, questions and the answers you recorded" style="display:none">🙋 <span class="btnLabel">Consults</span></button>
-    <button class="btn" id="receiptBtn" type="button" title="Receipts — write a receipt by hand and email it to a parent with the PDF attached, from admin@polymathlc.com.sg. Nothing is sent until you press Send." style="display:none">🧾 <span class="btnLabel">Receipts</span></button>
+    <span id="consultLogHome" hidden></span>
     <button class="btn" id="liveClassBtn" type="button" title="Live class — the video lesson inside Ans Key: see and hear the class, push questions that pop up on every screen, and see every answer in one place" style="display:none">🎥 <span class="btnLabel">Live class</span></button>
     <button class="btn" id="classShareBtn" type="button" title="Share your screen with the live class" style="display:none">🖥 <span class="btnLabel">Share screen</span></button>
     <button class="btn" id="webShareBtn" type="button" title="Web page — open a website inside Ans Key, over the worksheet; while you share your screen the class sees it" style="display:none">🌐 <span class="btnLabel">Web page</span></button>
-    <button class="btn" id="liveCamBtn" title="Live cams — see every student's camera live, so they can hold their answers up to it" style="display:none">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5 21 7.5v9l-5.5-3"/><circle cx="9" cy="12" r="2.2"/></svg>
-      <span class="btnLabel">Live cams</span>
-    </button>
-    <button class="btn" id="classroomBattleBtn" title="Classroom boss battle — play with your class's pixel heroes" style="display:none">⚔️ <span class="btnLabel">Battle</span></button>
     <button class="btn" id="myHeroBtn" title="Choose your class, skills and treasure" style="display:none">✦ <span class="btnLabel">My Hero</span></button>
-    <button class="btn" id="heroClaimsBtn" title="Approve student character claims" style="display:none">✦ <span class="btnLabel">Hero claims</span></button>
   <div class="toolbarMenu" id="lessonTools">
     <button class="btn toolbarMenuBtn" id="lessonMenuBtn" type="button" data-toolbar-menu="lessonMenu" aria-expanded="false" aria-controls="lessonMenu" title="Notes &amp; practice">
       <span class="toolbarMenuIcon" id="lessonMenuIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H19a1 1 0 0 1 1 1v14.5"/><path d="M6 17h14v4H6a2 2 0 0 1 0-4z"/><line x1="8.5" y1="7.5" x2="15.5" y2="7.5"/><line x1="8.5" y1="11" x2="13.5" y2="11"/></svg></span>
@@ -4516,21 +4487,121 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12.5V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><line x1="8" y1="8.5" x2="13" y2="8.5"/><line x1="8" y1="12" x2="12" y2="12"/><line x1="8" y1="15.5" x2="11" y2="15.5"/><line x1="18" y1="3" x2="18" y2="9"/><line x1="15" y1="6" x2="21" y2="6"/></svg>
       <span class="btnLabel">Add a note</span>
     </button>
-    <button class="toolbarMenuItem toolBtn" id="mmBtn" data-key="Y" title="Mindmap — a board you can drag anywhere, with boxes, arrows, pictures and links">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9.6" width="6" height="4.8" rx="1.4"/><rect x="1.5" y="2.5" width="5.2" height="4" rx="1.3"/><rect x="17.3" y="2.5" width="5.2" height="4" rx="1.3"/><rect x="1.5" y="17.5" width="5.2" height="4" rx="1.3"/><rect x="17.3" y="17.5" width="5.2" height="4" rx="1.3"/><path d="M9 10.6 6.5 6.4M15 10.6l2.5-4.2M9 13.4l-2.5 4.2M15 13.4l2.5 4.2"/></svg>
-      <span class="btnLabel">Mindmap</span>
-      <kbd aria-hidden="true">Y</kbd>
-    </button>
-    <button class="btn toolbarMenuItem" id="practiceMenuBtn" type="button" title="Practice worksheet — hide the answers and try this worksheet yourself">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H5v18h14V8z"/><path d="M14 3v5h5M8 12h8M8 16h5"/></svg>
-      <span class="btnLabel" id="practiceMenuLabel">Practice worksheet</span>
-    </button>
     </div>
   </div>
     <button class="btn" id="docsBtn" data-key="M" title="Open a previously saved PDF">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
       <span class="btnLabel">My PDFs</span>
     </button>
+    <!-- ⋯ More (v1.242.0): the buttons Zhi Kai uses least, tucked away so the
+         worksheet gets the room. NOTHING here is removed: each is the SAME
+         button (same id, same handler, same role rules, same shortcut), only
+         moved. moreMenuSync() hides an empty section and the whole menu when
+         nothing in it is for this person, and lights the button when
+         something inside is on. Search `⋯ THE MORE MENU`. -->
+    <div class="toolbarMenu" id="moreTools">
+      <button class="btn toolbarMenuBtn" id="moreMenuBtn" type="button" data-toolbar-menu="moreMenu" aria-expanded="false" aria-controls="moreMenu" title="More — the buttons you use less often">
+        <span class="moreDots" aria-hidden="true">⋯</span><span class="btnLabel">More</span><span class="moreNews" aria-hidden="true"></span><span class="menuChevron" aria-hidden="true">▾</span>
+      </button>
+      <div class="toolbarMenuPanel" id="moreMenu" role="group" aria-labelledby="moreMenuBtn" hidden>
+      <div class="moreSection" data-more-section="lesson">
+        <div class="menuCaption">Lesson extras</div>
+        <button class="btn toolbarMenuItem" id="runeDoorBtn" type="button" title="Rune door — put a sealed medieval door in front of every student; a touch on the Polymath rune lights it, spins it and swings the door open onto the worksheet" style="display:none">🚪 <span class="btnLabel">Rune door</span></button>
+        <button class="btn toolbarMenuItem" id="rewardBtn" data-key="B" title="Award marks — hand marks to this class without leaving the worksheet" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><polyline points="8.5 12.5 7 22 12 19 17 22 15.5 12.5"/></svg>
+          <span class="btnLabel">Reward</span>
+        </button>
+        <button class="btn toolbarMenuItem" id="classroomBattleBtn" title="Classroom boss battle — play with your class's pixel heroes" style="display:none">⚔️ <span class="btnLabel">Battle</span></button>
+        <button class="btn toolbarMenuItem" id="heroClaimsBtn" title="Approve student character claims" style="display:none">✦ <span class="btnLabel">Hero claims</span></button>
+        <button class="btn toolbarMenuItem" id="liveCamBtn" title="Live cams — see every student's camera live, so they can hold their answers up to it" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5 21 7.5v9l-5.5-3"/><circle cx="9" cy="12" r="2.2"/></svg>
+          <span class="btnLabel">Live cams</span>
+        </button>
+        <button class="toolBtn toolbarMenuItem" id="codeWinBtn" data-key="J" title="Code window — paste HTML and it runs in a window you can show the class">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="8.5 8 4.5 12 8.5 16"/><polyline points="15.5 8 19.5 12 15.5 16"/><line x1="13.5" y1="5.5" x2="10.5" y2="18.5"/></svg>
+          <span class="btnLabel">Code window</span>
+        </button>
+      </div>
+      <div class="moreSection" data-more-section="page">
+        <div class="menuCaption">This worksheet</div>
+        <button class="btn toolbarMenuItem" id="deletePageBtn" title="Delete the page you are looking at — everything written on it goes with it, and the pages after it move up.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+          <span class="btnLabel">Delete page</span>
+        </button>
+        <button class="btn toolbarMenuItem" id="bankQBtn" title="Question bank — pick a question from the Science portal's bank and put it on this page, with its interactive app">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10v15H5.5A1.5 1.5 0 0 1 4 17.5z"/><path d="M10 4h4.5A1.5 1.5 0 0 1 16 5.5V19h-6"/><path d="M16 7.2l2.9-.8a1.2 1.2 0 0 1 1.5.9l2 9.6a1.2 1.2 0 0 1-.9 1.4L18.6 19"/><line x1="6.5" y1="8" x2="7.8" y2="8"/><line x1="12.3" y1="8" x2="13.7" y2="8"/></svg>
+          <span class="btnLabel">Question bank</span>
+        </button>
+        <button class="btn toolbarMenuItem" id="qrReadBtn" data-key="Shift+Q" title="Read QR — drag a box round a QR code and what it points to opens in a window here, which you can move and resize">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="5.6" y="5.6" width="1.8" height="1.8" fill="currentColor" stroke="none"/><rect x="16.6" y="5.6" width="1.8" height="1.8" fill="currentColor" stroke="none"/><rect x="5.6" y="16.6" width="1.8" height="1.8" fill="currentColor" stroke="none"/><path d="M14 14h3v3"/><path d="M21 14v.01"/><path d="M14 21h.01"/><path d="M17.5 21H21v-3.5"/><path d="M17.5 17.5h.01"/></svg>
+          <span class="btnLabel">Read QR</span>
+        </button>
+        <button class="toolBtn toolbarMenuItem" id="mmBtn" data-key="Y" title="Mindmap — a board you can drag anywhere, with boxes, arrows, pictures and links">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9.6" width="6" height="4.8" rx="1.4"/><rect x="1.5" y="2.5" width="5.2" height="4" rx="1.3"/><rect x="17.3" y="2.5" width="5.2" height="4" rx="1.3"/><rect x="1.5" y="17.5" width="5.2" height="4" rx="1.3"/><rect x="17.3" y="17.5" width="5.2" height="4" rx="1.3"/><path d="M9 10.6 6.5 6.4M15 10.6l2.5-4.2M9 13.4l-2.5 4.2M15 13.4l2.5 4.2"/></svg>
+          <span class="btnLabel">Mindmap</span>
+          <kbd aria-hidden="true">Y</kbd>
+        </button>
+        <button class="btn toolbarMenuItem" id="practiceMenuBtn" type="button" title="Practice worksheet — hide the answers and try this worksheet yourself">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H5v18h14V8z"/><path d="M14 3v5h5M8 12h8M8 16h5"/></svg>
+          <span class="btnLabel" id="practiceMenuLabel">Practice worksheet</span>
+        </button>
+      </div>
+      <div class="moreSection" data-more-section="view">
+        <div class="menuCaption">View</div>
+        <button class="toolBtn toolbarMenuItem" id="zoomOutBtn" data-key="&#8722;" title="Zoom out">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+          <span class="btnLabel">Zoom out</span>
+        </button>
+        <button class="toolBtn toolbarMenuItem" id="zoomInBtn" data-key="+" title="Zoom in">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/><line x1="8" y1="11" x2="14" y2="11"/><line x1="11" y1="8" x2="11" y2="14"/></svg>
+          <span class="btnLabel">Zoom in</span>
+        </button>
+        <button class="toolBtn toolbarMenuItem" id="focusBtn" data-label="Hide banner" title="Hide / show the top banner — more space for screensharing">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          <span class="btnLabel">Hide banner</span>
+        </button>
+      </div>
+      <div class="moreSection" data-more-section="ai">
+        <div class="menuCaption">AI</div>
+        <div id="moreAiItems"></div>
+        <button class="btn toolbarMenuItem" id="aiQuestionFocusBtn" type="button" aria-pressed="false" title="Drag a box around the exact question for all AI modes">◎ AI focus</button>
+        <button class="btn toolbarMenuItem" id="aiShareViewBtn" type="button" aria-pressed="false" title="Share this app tab with AI to include live widgets and floating windows in each request">▣ Share view</button>
+        <button class="btn toolbarMenuItem" id="keyPdfBtn" title="Answer key — AI reads the blank worksheet (never the annotations) and downloads a full answer key with explanations">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h11l5 5v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><polyline points="14 4 14 10 20 10"/><polyline points="7.5 14.5 9.2 16.2 12.5 12.9"/><line x1="14.5" y1="15.5" x2="17.5" y2="15.5"/><line x1="7.5" y1="19" x2="17.5" y2="19"/></svg>
+          <span class="btnLabel">Answer key PDF</span>
+        </button>
+      </div>
+      <div class="moreSection" data-more-section="print">
+        <div class="menuCaption">Answer key & PDF</div>
+        <button class="btn toolbarMenuItem" id="downloadBtn" data-key="Ctrl+D" title="Download PDF with annotations baked in">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span class="btnLabel">Download PDF</span>
+        </button>
+        <button class="btn toolbarMenuItem" id="akoPublishBtn" title="Put this worksheet's answer key (with the video QR code) on Polymath Online under today's class — it also happens by itself after every lesson">
+          <span aria-hidden="true">📄</span>
+          <span class="btnLabel">Put answer key online</span>
+        </button>
+        <button class="btn toolbarMenuItem" id="printQrBtn" type="button" aria-pressed="false" title="QR code on page 1 — every print and download carries a QR code in the top corner of the first page. Students scan it to open this worksheet in Ans Key, with every question and app on it.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg>
+          <span class="btnLabel" id="printQrLabel">QR code on page 1: Off</span>
+        </button>
+        <button class="btn toolbarMenuItem" id="classSeparateBtn" title="Separate classes — a worksheet two classes share (or a copy that came with the other class's writing) gives them one answer key, one set of recordings and one live class; this gives each class its own">
+          <span aria-hidden="true">🔀</span>
+          <span class="btnLabel">Separate classes</span>
+        </button>
+      </div>
+      <div class="moreSection" data-more-section="admin">
+        <div class="menuCaption">Admin</div>
+        <button class="btn toolbarMenuItem" id="receiptBtn" type="button" title="Receipts — write a receipt by hand and email it to a parent with the PDF attached, from admin@polymathlc.com.sg. Nothing is sent until you press Send." style="display:none">🧾 <span class="btnLabel">Receipts</span></button>
+        <button class="btn toolbarMenuItem" id="consultLogBtn" type="button" title="Every consult: calls, questions and the answers you recorded" style="display:none">🙋 <span class="btnLabel">Consults</span></button>
+        <div id="moreAccountItems"></div>
+        <button class="btn toolbarMenuItem" id="moreInstallBtn" type="button" data-pwa-install data-pwa-hidden title="Install Polymath Answer Keys as an app on this computer, phone or tablet">
+          <span aria-hidden="true">📲</span>
+          <span class="btnLabel">Install as an app</span>
+        </button>
+      </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -6028,7 +6099,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
-<script src="live-book.js?v=1.240.0"></script>
+<script src="live-book.js?v=1.243.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6098,7 +6169,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.240.0';
+var APP_VERSION = 'v1.243.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -32950,6 +33021,7 @@ function applyRoleUI() {
     var show = !student || (practiceMode && PRACTICE_TOOLBAR_IDS.indexOf(id) !== -1);
     elm.style.display = show ? '' : 'none';
   });
+  if (typeof moreMenuSyncSoon === 'function') moreMenuSyncSoon();   // ⋯ what the More menu holds follows the role
   // The AI answer-box tool writes the answer for you — students never get it,
   // especially not while practising.
   var aiToolBtn = document.querySelector('#toolButtons [data-tool="ai"]');
@@ -33091,6 +33163,15 @@ try { accountEmailLanding(); } catch (e) {}
 function renderAuthArea() {
   var area = $('authArea');
   area.innerHTML = '';
+  // ⋯ Students, 🖼️ Picture, AI Engine and 📚 Syllabus live in the toolbar's
+  // More menu now (v1.242.0). They are rebuilt with the header, so their
+  // slots are emptied with it: a device handed over, a sign-out or a share
+  // link must never keep the teacher's buttons in the menu.
+  var moreAccount = $('moreAccountItems'), moreAi = $('moreAiItems');
+  if (moreAccount) moreAccount.innerHTML = '';
+  if (moreAi) moreAi.innerHTML = '';
+  var accountSlot = moreAccount || area, aiSlot = moreAi || area;
+  function moreItem(btn) { if (moreAccount) btn.className = 'btn toolbarMenuItem'; return btn; }
   if (actingStudent) {
     var aInfo = document.createElement('div');
     aInfo.className = 'authInfo';
@@ -33195,21 +33276,21 @@ function renderAuthArea() {
     stuBtn.textContent = 'Students';
     stuBtn.title = 'Manage student levels and subjects';
     stuBtn.addEventListener('click', openStudentsModal);
-    area.appendChild(stuBtn);
+    accountSlot.appendChild(moreItem(stuBtn));
     var picBtn = document.createElement('button');
     picBtn.className = 'btn';
     picBtn.textContent = '🖼️ Picture';
     picBtn.setAttribute('data-ai-title', 'Generate a picture or a labelled diagram with {ai} and drop it on the page');
     picBtn.title = 'Generate a picture or a labelled diagram with Chung GPT and drop it on the page';
     picBtn.addEventListener('click', armPictureGenerator);
-    area.appendChild(picBtn);
+    aiSlot.appendChild(moreItem(picBtn));
     var engBtn = document.createElement('button');
     engBtn.className = 'btn';
     // The label doubles as the status: it names ChatGPT while that engine is on.
     engBtn.textContent = openAiActive() ? 'AI · ChatGPT' : kimiActive() ? 'AI · Kimi' : 'AI Engine';
     engBtn.title = 'Text, vision and thinking: ChatGPT gpt-6.1-sol by default, then Gemini and configured Kimi as backups.';
     engBtn.addEventListener('click', openAiEngineModal);
-    area.appendChild(engBtn);
+    accountSlot.appendChild(moreItem(engBtn));
   }
   // The syllabus is a public reference, so everyone signed in gets it — a
   // student looking a term up is doing exactly what it is for.
@@ -33218,7 +33299,7 @@ function renderAuthArea() {
   sylBtn.textContent = '📚 Syllabus';
   sylBtn.title = 'Search the MOE Primary Science syllabus by term or topic';
   sylBtn.addEventListener('click', openSyllabusModal);
-  area.appendChild(sylBtn);
+  accountSlot.appendChild(moreItem(sylBtn));
   var out = document.createElement('button');
   out.className = 'btn';
   var guestOut = typeof guestSignInHere === 'function' && guestSignInHere();
@@ -34886,8 +34967,15 @@ var LIVE_READ_SYS = 'You read ONE question off a cropped picture of a primary sc
    door from the reply. The teacher's optional instruction is DATA that
    directs the design: it can never ask for the answer to be shown to the class,
    because questionForStudent strips every answer whatever the reply says. */
+var LIVE_SHOT_SENT = 'The picture is sent to the students WITH your question, so you may refer to it ("in the diagram", "in the table above"). ';
+/* 📸 v1.241.0: the teacher kept the screenshot back (it shows the answer).
+   The class sees ONLY the words, so they must carry the whole question, and
+   nothing the picture gives away may be copied into them. */
+var LIVE_SHOT_KEPT = 'The students will NOT see the picture: they get ONLY the words you write. Put everything they need into "text" (and the options) in words — ' +
+  'describe any diagram, table, graph, set-up or numbers the question depends on, and never write "in the diagram" or "in the picture". ' +
+  'The picture may show the answer (a worked answer, a ticked or circled option, a filled-in blank, handwriting, a model answer): never copy, describe or hint at it in the question or the options. ';
 var LIVE_DESIGN_COMMON = 'You design ONE question for a live online class of Singapore primary school students (MOE syllabus), from a cropped picture ' +
-  'of part of their worksheet. The picture is sent to the students WITH your question, so you may refer to it ("in the diagram", "in the table above"). ' +
+  'of part of their worksheet. ' + LIVE_SHOT_SENT +
   'Test the important idea the picture shows, at the level of the worksheet, in clear simple English a child reads in a few seconds. ' +
   'Never copy a printed question word for word when it would not fit the type asked for: design one that does. ' +
   'If an answer key for this page is given, your answer must agree with it. If the picture is cut off or unclear, still design the best question you can and say so in "note". ' +
@@ -34920,15 +35008,16 @@ async function liveClassReadQuestion(ask) {
   var key = liveClassKeyContext();
   var type = ask && Object.prototype.hasOwnProperty.call(LIVE_DESIGN_TYPE, ask.type) ? ask.type : 'auto';
   var note = liveClassDesignNote(ask);
+  var kept = !!(ask && ask.shot === false);
   if (type === 'auto') {
     var out = await window.askGemini('Read the question in the picture and reply with the JSON described.' + (key ? '\n' + key : '') + note, {
-      system: LIVE_READ_SYS + (aiGrounding('answer', { q: '' }) || ''),
+      system: LIVE_READ_SYS + (kept ? ' ' + LIVE_SHOT_KEPT + 'Copy the printed question words, then add in words what the students need from the picture. ' : '') + (aiGrounding('answer', { q: '' }) || ''),
       images: [img], json: true, maxOutputTokens: 1800, temperature: 0.1, timeoutMs: 60000
     });
     return liveClassJson(out);
   }
   var made = await window.askGemini('Design the question from the picture and reply with the JSON described.' + (key ? '\n' + key : '') + note, {
-    system: LIVE_DESIGN_COMMON + LIVE_DESIGN_TYPE[type] + ' ' + (type === 'mcq' ? LIVE_OPTION_TABLE_RULE + ' ' : '') + (aiGrounding('answer', { q: '' }) || ''),
+    system: (kept ? LIVE_DESIGN_COMMON.replace(LIVE_SHOT_SENT, LIVE_SHOT_KEPT) : LIVE_DESIGN_COMMON) + LIVE_DESIGN_TYPE[type] + ' ' + (type === 'mcq' ? LIVE_OPTION_TABLE_RULE + ' ' : '') + (aiGrounding('answer', { q: '' }) || ''),
     images: [img], json: true, maxOutputTokens: 2000, temperature: 0.4, timeoutMs: 60000
   });
   return liveClassJson(made);
@@ -35467,7 +35556,7 @@ function liveClassInit() {
     hiddenKey: liveHiddenKey,
     aiName: function () { return typeof aiEngineName === 'function' ? aiEngineName() : 'Chung GPT'; },
     // 🖥 The share is only ever the worksheet (live-class.js narrows the tab to it).
-    // 🌐 v1.240.0: …or the web page open over it (web-share.js), whichever
+    // 🌐 v1.243.0: …or the web page open over it (web-share.js), whichever
     // the teacher is looking at.
     shareTarget: function () { return webShareTarget() || $('viewerArea'); },
     shareChanged: webShareLiveChanged,
@@ -46534,6 +46623,12 @@ function toolbarMenuOptions(panel) {
     for (var n = el; n && n !== panel; n = n.parentElement) {
       if (n.hidden || n.style.display === 'none') return false;
     }
+    // A row hidden by a stylesheet (the More menu's install row for a
+    // student, an installed app's install row) cannot take the focus, so the
+    // arrow keys must not land on it and appear to do nothing.
+    if (typeof getComputedStyle === 'function') {
+      try { if (getComputedStyle(el).display === 'none') return false; } catch (e) {}
+    }
     return true;
   });
 }
@@ -46655,8 +46750,120 @@ function initToolbarMenus() {
 }
 /* ================= End toolbar dropdowns ================= */
 
+/* ================= ⋯ THE MORE MENU (v1.242.0) =================
+   Zhi Kai: "numbers 1-18 all hide. dont remove just hide. then give more real
+   estate to the worksheet so students can see more."
+
+   The buttons he uses least now sit in ONE dropdown at the end of the
+   toolbar, `#moreMenu`. Every one of them is the SAME element it always was —
+   same id, same click handler, same role rules (`TEACHER_TOOLBAR_IDS`, each
+   module's own `style.display`), same keyboard shortcut (`uiKeys` clicks it
+   by id, hidden or not), and Ctrl+K still finds it (command search keeps a
+   button that is only inside a closed `.toolbarMenuPanel`). Nothing was
+   deleted, so moving one back is moving its markup back.
+
+   - THE SECTIONS AND THE MENU HIDE THEMSELVES. A student, a share-link
+     visitor and the teacher each see a different set of these buttons, and a
+     caption over nothing (or a ⋯ that opens an empty card) reads as broken.
+     `moreMenuSync` asks each row whether it is really shown and hides an empty
+     section, and the whole ⋯ when nothing in it is for this person.
+   - IT WATCHES RATHER THAN BEING TOLD. A dozen modules show and hide their own
+     buttons, at their own moments (live cams, the battle, consults, receipts,
+     pwa-install…). Hooking each would miss the next one, so one
+     MutationObserver on the panel re-runs the sync, and the sync only ever
+     WRITES what has changed, so its own writes settle instead of looping.
+   - THE ⋯ SAYS WHEN SOMETHING INSIDE IS ON (`.active`, e.g. the banner hidden,
+     practice running) and when a consult is waiting (`.consultOn`), because a
+     state you cannot see is a state you cannot turn off.
+   - 🙋 CONSULTS STAY ON THE TOOLBAR FOR A STUDENT. For a student it is their
+     own question box with a count of new video answers; only the teacher's
+     copy is admin. `#consultLogHome` marks its old place.
+   - 📲 INSTALL is hidden from the TEACHER's header only (`body.tbTeacher`); a
+     student still installs from the header. The teacher's copy is the row in
+     the menu. `data-floating="never"` on the kit's tag, or a teacher with no
+     visible control would get the floating button in the corner instead. */
+function moreMenuTeacher() {
+  try { return !!currentUser && isAdmin(currentUser) && !isStudent(); } catch (e) { return false; }
+}
+
+function moreItemShown(el, panel) {
+  for (var n = el; n && n !== panel; n = n.parentElement) {
+    // A section this sync hid must not count against the rows inside it, or
+    // a section, once empty, could never come back.
+    if (n.classList && n.classList.contains('moreSection')) continue;
+    if (n.hidden) return false;
+    if (n.style && n.style.display === 'none') return false;
+    if (typeof getComputedStyle === 'function') {
+      try { if (getComputedStyle(n).display === 'none') return false; } catch (e) {}
+    }
+  }
+  return true;
+}
+
+var moreMenuSyncing = false;
+function moreMenuSync() {
+  var panel = $('moreMenu'), wrap = $('moreTools'), btn = $('moreMenuBtn');
+  if (!panel || !wrap || !btn || moreMenuSyncing) return;
+  moreMenuSyncing = true;
+  try {
+    var teacher = moreMenuTeacher();
+    var body = document.body;
+    if (body && body.classList.contains('tbTeacher') !== teacher) body.classList.toggle('tbTeacher', teacher);
+    // 🙋 The student's question box stays where they always found it.
+    var consult = $('consultLogBtn'), home = $('consultLogHome'), adminSec = panel.querySelector('[data-more-section="admin"]');
+    if (consult && home && adminSec) {
+      var inMenu = panel.contains(consult);
+      if (teacher && !inMenu) adminSec.insertBefore(consult, $('moreAccountItems') || null);
+      else if (!teacher && inMenu && home.parentElement) home.parentElement.insertBefore(consult, home);
+    }
+    var any = false, on = false, news = false;
+    Array.prototype.forEach.call(panel.querySelectorAll('.moreSection'), function (sec) {
+      var shown = Array.prototype.filter.call(sec.querySelectorAll('button'), function (b) { return moreItemShown(b, panel); });
+      if (sec.hidden !== !shown.length) sec.hidden = !shown.length;
+      if (shown.length) any = true;
+      shown.forEach(function (b) {
+        if (b.classList.contains('active')) on = true;
+        if (b.classList.contains('consultOn')) news = true;
+      });
+    });
+    var display = any ? '' : 'none';
+    if (wrap.style.display !== display) wrap.style.display = display;
+    if (btn.classList.contains('moreOn') !== on) btn.classList.toggle('moreOn', on);
+    if (btn.classList.contains('moreHasNews') !== news) btn.classList.toggle('moreHasNews', news);
+    var label = 'More — the buttons you use less often' + (news ? ' (a consult is waiting)' : '') + (on ? ' (something in here is on)' : '');
+    if (btn.getAttribute('aria-label') !== label) btn.setAttribute('aria-label', label);
+  } finally {
+    moreMenuSyncing = false;
+  }
+}
+
+var moreMenuSyncQueued = false;
+function moreMenuSyncSoon() {
+  if (moreMenuSyncQueued) return;
+  moreMenuSyncQueued = true;
+  var run = function () { moreMenuSyncQueued = false; moreMenuSync(); };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run); else setTimeout(run, 0);
+}
+
+function moreMenuInit() {
+  var panel = $('moreMenu');
+  if (!panel) return;
+  if (typeof MutationObserver === 'function') {
+    var watch = new MutationObserver(function () { moreMenuSyncSoon(); });
+    watch.observe(panel, { subtree: true, childList: true, attributes: true,
+      attributeFilter: ['style', 'hidden', 'class', 'disabled', 'data-pwa-hidden'] });
+    // The 🙋 button lives on the toolbar for a student: watch it there too.
+    var consult = $('consultLogBtn');
+    if (consult) watch.observe(consult, { attributes: true, attributeFilter: ['style', 'class'] });
+  }
+  window.addEventListener('resize', moreMenuSyncSoon);
+  moreMenuSync();
+}
+/* ================= End the More menu ================= */
+
 /* ================= Wiring ================= */
 initToolbarMenus();
+moreMenuInit();
 $('uploadBtn').addEventListener('click', openFilePicker);
 $('blankPageBtn').addEventListener('click', addBlankPage);
 $('deletePageBtn').addEventListener('click', function () { deletePage(); });
@@ -48437,8 +48644,8 @@ loadAiNotePrefs();
 <script>liveCamsInit();</script>
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
-<script src="web-share.js?v=1.240.0"></script>
-<script src="live-class.js?v=1.240.0"></script>
+<script src="web-share.js?v=1.243.0"></script>
+<script src="live-class.js?v=1.243.0"></script>
 <script>liveClassInit();</script>
 <script>webShareInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
@@ -48476,7 +48683,7 @@ loadAiNotePrefs();
 <script src="guest-signin.js?v=1.227.0"></script>
 <script>guestSignInInit();</script>
 <!-- 📲 The Polymath install kit: registers sw.js (top window only) and drives the header's Install app button. -->
-<script defer src="pwa-install.js?v=2.0.0" data-app-name="Polymath Answer Keys" data-app-key="anskey" data-app-icon="assets/app-icons/icon-192.png" data-accent="#E65100" data-sw="sw.js" data-floating="auto"></script>
+<script defer src="pwa-install.js?v=2.0.0" data-app-name="Polymath Answer Keys" data-app-key="anskey" data-app-icon="assets/app-icons/icon-192.png" data-accent="#E65100" data-sw="sw.js" data-floating="never"></script>
 <script type="module">
 /* ================= Firebase AI Logic (Gemini) =================
    Gemini access for the AI text-box features. Uses the shared Polymath

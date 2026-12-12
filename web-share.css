@@ -1,4 +1,4 @@
-/* 🌐 Web pages in Ans Key, shown to the live class (v1.240.0) — web-share.js.
+/* 🌐 Web pages in Ans Key, shown to the live class (v1.243.0) — web-share.js.
    The window lies exactly over the worksheet area (placed by script). Its
    stage (.wbStage) is what the live class shares: it forms its own stacking
    context (Element Capture needs one) and holds ONLY the page. */

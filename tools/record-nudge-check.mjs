@@ -111,8 +111,15 @@ const shown = (page) => page.evaluate(() => { const r = document.getElementById(
 const strokes = (page) => page.evaluate(() => annotations.filter(a => a.type === 'pen').length);
 
 async function stroke(page, i) {
-  const box = await page.evaluate(() => { const r = pages[0].svg.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
-  const x = box.x + 80 + (i % 5) * 70, y = box.y + 240 + Math.floor(i / 5) * 60;
+  // Write below the card when it is up: a stroke that lands on the card's own
+  // buttons (its "Ignore for this session" box) is a press on the card, not ink.
+  const box = await page.evaluate(() => {
+    const r = pages[0].svg.getBoundingClientRect();
+    const c = document.getElementById('recNudge');
+    const cr = c && !c.hidden ? c.getBoundingClientRect() : null;
+    return { x: r.left, y: r.top, w: r.width, h: r.height, below: cr && cr.height ? cr.bottom + 30 : 0 };
+  });
+  const x = box.x + 80 + (i % 5) * 70, y = Math.max(box.y + 240, box.below) + Math.floor(i / 5) * 60;
   await page.mouse.move(x, y);
   await page.mouse.down();
   for (let k = 1; k <= 8; k++) await page.mouse.move(x + k * 6, y + Math.sin(k) * 8);

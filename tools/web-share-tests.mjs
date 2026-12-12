@@ -1,4 +1,4 @@
-// 🌐 Web pages in Ans Key, shown to the live class (v1.240.0).
+// 🌐 Web pages in Ans Key, shown to the live class (v1.243.0).
 // Runs web-share.js's pure rules in a vm, reads the safety rules off the
 // source, and checks the live class's half (shareWords, the tab share's
 // constraints, the splitter) and the glue in index.html.
@@ -29,7 +29,7 @@ const HERE = 'https://polymathlc.com.sg/anskey/';
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof W.create, 'function');
-  assert.equal(P.VERSION, '1.240.0');
+  assert.equal(P.VERSION, '1.243.0');
   assert.equal(P.STORE_KEY, 'polymath.webShare.v1');
 });
 
@@ -208,8 +208,8 @@ test('the share button stays in the small live window', () => {
 const glue = html.slice(html.indexOf('/* ================= 🌐 Web pages in Ans Key — glue'), html.indexOf('/* ================= End web pages in Ans Key glue'));
 test('the glue: present, teacher-gated, wired to the live class', () => {
   assert.ok(glue.length > 1500);
-  assert.match(html, /<link rel="stylesheet" href="web-share\.css\?v=1\.240\.0">/);
-  assert.ok(html.indexOf('<script src="web-share.js?v=1.240.0"></script>') < html.indexOf('<script>webShareInit();</script>'));
+  assert.match(html, /<link rel="stylesheet" href="web-share\.css\?v=1\.243\.0">/);
+  assert.ok(html.indexOf('<script src="web-share.js?v=1.243.0"></script>') < html.indexOf('<script>webShareInit();</script>'));
   assert.match(html, /id="classShareBtn"/);
   assert.match(html, /id="webShareBtn"/);
   assert.match(html, /shareTarget: function \(\) \{ return webShareTarget\(\) \|\| \$\('viewerArea'\); \}/);
@@ -218,5 +218,5 @@ test('the glue: present, teacher-gated, wired to the live class', () => {
   assert.equal((glue.match(/if \(!webShareTeacher\(\)\) return;/g) || []).length, 3, 'both buttons and webShareOpen ask again');
   assert.match(glue, /liveClass\.toggleShare\(\);   \/\/ in the tap/);
   assert.match(html, /if \(typeof webShareRoleChanged === 'function'\) webShareRoleChanged\(\);/);
-  assert.match(html, /var APP_VERSION = 'v1\.240\.0'/);
+  assert.match(html, /var APP_VERSION = 'v1\.243\.0'/);
 });

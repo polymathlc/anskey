@@ -310,7 +310,7 @@ test('the glue: teacher-only, one transaction for the number, sent receipts neve
   assert.match(glue, /async function rcptSendGmail[\s\S]*csumAuthorizeGmail\(\)/, 'one Gmail sign-in, shared with class summaries');
   assert.match(glue, /attachment: \{ name: P\.fileName/);
   // Wired into the page.
-  assert.match(html, /<button class="btn" id="receiptBtn"[^>]*style="display:none"/, 'the button starts hidden');
+  assert.match(html, /<button class="btn(?: toolbarMenuItem)?" id="receiptBtn"[^>]*style="display:none"/, 'the button starts hidden');
   assert.match(html, /<script src="receipts\.js\?v=1\.205\.0"><\/script>\n<script>rcptInit\(\);<\/script>/);
   assert.match(html, /<link rel="stylesheet" href="receipts\.css\?v=1\.205\.0">/);
   const vis = html.slice(html.indexOf('function applyRewardVisibility'), html.indexOf('function applyRewardVisibility') + 2500);

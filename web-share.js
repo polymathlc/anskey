@@ -1,4 +1,4 @@
-/* 🌐 Web pages in Ans Key, shown to the live class (v1.240.0)
+/* 🌐 Web pages in Ans Key, shown to the live class (v1.243.0)
 
    The live class shares the worksheet by narrowing a capture of THIS tab to
    the worksheet (live-class.js `limitShare`). The moment the teacher went to
@@ -40,7 +40,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.240.0';
+  var VERSION = '1.243.0';
   var STORE_KEY = 'polymath.webShare.v1';
   var RECENT_MAX = 8;
   var URL_MAX = 2000;
