@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.246.0';
+  var VERSION = '1.247.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -3142,7 +3142,7 @@
       aiq: {}, aiBusy: 0, aiMarking: {}, aiFailed: {}, aiSend: '', tally: '', tallyQ: '',
       // student
       questions: {}, order: [], mine: {}, outbox: {}, popup: null, popMin: false, gotState: false, helloTimer: 0, resendTimer: 0,
-      handUp: false, lists: null, pickTab: (typeof env.startTab === 'function' && env.startTab() === 'pin') ? 'pin' : 'mine', pick: null, query: '', confirmAgain: null,
+      handUp: false, lists: null, pickTab: (typeof env.startTab === 'function' && env.startTab() === 'pin') ? 'pin' : 'me', pick: null, query: '', confirmAgain: null,
       // 🔗 personal link / PIN (v1.210.0)
       me: null, passOff: false, passNote: '', pinDraft: '', pinMsg: '', pinBusy: false, pv: null,
       // both
@@ -4128,21 +4128,14 @@
         if (res.gate && res.gate.open === false) return paintGate(res);
         S.lists = res;
         S.slot = res.slot || '';
-        var last = readJson(local(), PICK_KEY, null);
+        // 🪪 v1.247.0: nobody picks a name off a list any more. The name in
+        // class is the ACCOUNT's own student name, filled in for them, and the
+        // child may type another. The server ties the account to its roster
+        // entry; a name typed here never chooses whose record it is.
+        S.accountName = oneLine(res.account || res.suggestTrial || '', 60);
+        if (!S.nameTyped) S.nameDraft = S.accountName;
         S.pick = null;
-        // A signed-in student's own name, or this device's last name, is
-        // CHOSEN for them — they still press Confirm.
-        var pre = res.suggest || (last && last.epoch !== res.epoch && last.kind !== 'trial' ? last.id : '');
-        if (pre) {
-          var mine = (res.students || []).filter(function (s) { return s.id === pre; })[0];
-          var other = null;
-          (res.others || []).forEach(function (g) { g.students.forEach(function (s) { if (s.id === pre) other = s; }); });
-          if (mine) { S.pick = { kind: 'roster', id: mine.id, name: mine.name, label: mine.label }; S.pickTab = 'mine'; }
-          else if (other) { S.pick = { kind: 'makeup', id: other.id, name: other.name, label: other.label }; S.pickTab = 'makeup'; }
-        }
-        if (!S.pick && last && last.kind === 'trial' && last.name) S.trialName = last.name;
-        // 👋 v1.226.0: a child added by guest sign-in joins under the name they typed.
-        if (!S.pick && res.suggestTrial) { S.trialName = oneLine(res.suggestTrial, 60); S.pickTab = 'trial'; }
+        if (S.pickTab !== 'pin') S.pickTab = 'me';
         paintPick();
       }, function (e) {
         if (seq !== S.seq) return;
@@ -4162,94 +4155,52 @@
       if (S.passNote) card.appendChild(el('p', 'vcNote', S.passNote));
       var tabs = el('div', 'vcTabs');
       tabs.setAttribute('role', 'tablist');
-      [['mine', 'My class'], ['makeup', 'Make-up'], ['trial', 'Trial'], ['pin', '🔢 PIN']].forEach(function (t) {
-        var b = btn('vcTab' + (S.pickTab === t[0] ? ' on' : ''), t[1], null, function () {
-          S.pickTab = t[0]; S.query = '';
-          if (S.pick && (t[0] === 'trial') !== (S.pick.kind === 'trial')) S.pick = null;
-          if (S.pick && t[0] === 'mine' && S.pick.kind !== 'roster') S.pick = null;
-          if (S.pick && t[0] === 'makeup' && S.pick.kind !== 'makeup') S.pick = null;
+      [['me', 'My name'], ['pin', '🔢 PIN']].forEach(function (t) {
+        var on = (S.pickTab === 'pin') === (t[0] === 'pin');
+        var b = btn('vcTab' + (on ? ' on' : ''), t[1], null, function () {
+          S.pickTab = t[0];
+          S.pick = null;
           paintPick();
         });
         b.setAttribute('role', 'tab');
-        b.setAttribute('aria-selected', S.pickTab === t[0] ? 'true' : 'false');
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
         tabs.appendChild(b);
       });
       card.appendChild(tabs);
 
       var pane = el('div', 'vcPickPane');
       card.appendChild(pane);
-      var confirm = btn('vcPrimary vcConfirm', 'Confirm', null, function () {
+      var confirm = btn('vcPrimary vcConfirm', 'Join', null, function () {
         if (!S.pick) return;
         joinAsStudent(S.pick, false);
       });
 
       function syncConfirm() {
         confirm.disabled = !S.pick;
-        confirm.textContent = S.pick ? 'I am ' + (S.pick.label || S.pick.name) + ' — Confirm' : 'Choose your name, then Confirm';
+        confirm.textContent = S.pick ? 'Join as ' + S.pick.name : 'Type your name, then Join';
       }
 
       if (S.pickTab === 'pin') {
         paintPinPane(pane, confirm);
-      } else if (S.pickTab === 'trial') {
-        pane.appendChild(el('p', 'vcMuted', 'New here for a trial lesson? Type your full name (first name and surname).'));
-        var nameIn = field(pane, 'Your full name', 'e.g. Bella Koh', S.trialName || '');
+      } else {
+        pane.appendChild(el('p', 'vcMuted', S.accountName
+          ? 'This is the name your teacher and class will see. Change it if it is not what you like to be called.'
+          : 'Type your name so your teacher knows who you are (first name and surname).'));
+        var nameIn = field(pane, 'Your name in class', 'e.g. Bella Koh', S.nameDraft || '');
+        nameIn.classList.add('vcNameInput');
         nameIn.autocapitalize = 'words';
         nameIn.maxLength = 60;
-        var syncTrial = function () {
+        var syncName = function () {
           var v = oneLine(nameIn.value, 60);
-          S.trialName = v;
-          S.pick = v.length >= 2 ? { kind: 'trial', name: v, label: v } : null;
+          S.nameDraft = v;
+          S.nameTyped = v !== S.accountName;
+          S.pick = v.length >= 2 ? { kind: 'account', name: v, label: v } : null;
           syncConfirm();
         };
-        nameIn.addEventListener('input', syncTrial);
+        nameIn.addEventListener('input', syncName);
         nameIn.addEventListener('keydown', function (e) { if (e.key === 'Enter' && S.pick) confirm.click(); });
-        syncTrial();
-        setTimeout(function () { nameIn.focus(); }, 0);
-      } else {
-        var search = el('input', 'vcSearch');
-        search.type = 'search';
-        search.placeholder = S.pickTab === 'mine' ? 'Type to find your name' : 'Type your name to find it in another class';
-        search.value = S.query;
-        search.setAttribute('aria-label', 'Find your name');
-        pane.appendChild(search);
-        var list = el('div', 'vcNames');
-        list.setAttribute('role', 'listbox');
-        pane.appendChild(list);
-        var paintList = function () {
-          clear(list);
-          var groups = S.pickTab === 'mine'
-            ? [{ slot: '', students: (S.lists && S.lists.students) || [] }]
-            : ((S.lists && S.lists.others) || []);
-          var shown = 0;
-          groups.forEach(function (g) {
-            var names = filterNames(g.students, S.query);
-            if (!names.length) return;
-            if (g.slot) list.appendChild(el('div', 'vcGroup', g.label || g.slot));
-            names.forEach(function (s) {
-              shown++;
-              var on = S.pick && S.pick.id === s.id;
-              var b = btn('vcName' + (on ? ' on' : ''), s.label || s.name, null, function () {
-                S.pick = { kind: S.pickTab === 'mine' ? 'roster' : 'makeup', id: s.id, name: s.name, label: s.label || s.name };
-                paintList(); syncConfirm();
-              });
-              b.setAttribute('role', 'option');
-              b.setAttribute('aria-selected', on ? 'true' : 'false');
-              list.appendChild(b);
-            });
-          });
-          if (!shown) {
-            list.appendChild(el('p', 'vcMuted vcEmpty', S.query ? 'No name matches "' + S.query + '".'
-              : S.pickTab === 'mine' ? 'No names on this class list yet. Try Make-up or Trial, or ask your teacher.' : 'No other classes on the list.'));
-          }
-        };
-        search.addEventListener('input', function () { S.query = search.value; paintList(); });
-        search.addEventListener('keydown', function (e) {
-          if (e.key !== 'Enter') return;
-          var first = list.querySelector('.vcName');
-          if (first) first.click();
-        });
-        paintList();
-        if (!phone()) setTimeout(function () { search.focus(); }, 0);
+        syncName();
+        if (!phone() && !S.accountName) setTimeout(function () { nameIn.focus(); }, 0);
       }
       var foot = el('div', 'vcPickFoot');
       if (urlZoom() && !S.prefs.answerOnly) { S.prefs.answerOnly = true; savePrefs(); }
@@ -4266,9 +4217,10 @@
       paintBusy('Joining the class as ' + (pick.label || pick.name) + '…');
       blessAudio();
       var seq = ++S.seq;
-      var body = pick.kind === 'pass' ? { kind: 'pass', code: pick.code }
-        : pick.kind === 'trialpass' ? { kind: 'trialpass', code: pick.code }
-        : { kind: pick.kind, id: pick.id, name: pick.kind === 'trial' ? pick.name : undefined };
+      // 🪪 v1.247.0: the name typed (or the account's own) rides every join.
+      var body = pick.kind === 'pass' ? { kind: 'pass', code: pick.code, name: pick.typed || undefined }
+        : pick.kind === 'trialpass' ? { kind: 'trialpass', code: pick.code, name: pick.typed || undefined }
+        : { kind: pick.kind, id: pick.kind === 'account' ? undefined : pick.id, name: pick.kind === 'trial' || pick.kind === 'account' ? pick.name : undefined };
       call('token', { pick: body, takeover: !!takeover }).then(function (res) {
         if (seq !== S.seq) return;
         if (pick.kind === 'trialpass') {
@@ -4277,7 +4229,7 @@
           rememberPass(res.code || pick.code, res.name || pick.name);
           writeJson(local(), PICK_KEY, { kind: res.kind === 'makeup' ? 'makeup' : 'roster', id: res.rosterId || '', name: '', epoch: 0 });
         } else {
-          writeJson(local(), PICK_KEY, { kind: pick.kind, id: pick.id || '', name: pick.kind === 'trial' ? pick.name : '', epoch: 0 });
+          writeJson(local(), PICK_KEY, { kind: pick.kind, id: pick.kind === 'account' ? '' : (pick.id || ''), name: pick.kind === 'trial' || pick.kind === 'account' ? pick.name : '', epoch: 0 });
         }
         S.kind = res.kind; S.rosterId = res.rosterId || '';
         return connect(res);
@@ -4450,6 +4402,13 @@
       var seq = ++S.seq;
       call('pass', { code: code }).then(function (res) {
         if (seq !== S.seq || S.role !== 'student') return;
+        // 🪪 v1.247.0: a link REMEMBERED on this device (not one in the
+        // address) for a child who is plainly not this account's is another
+        // child's, left on a shared device. Forget it and ask for the name.
+        if (code !== urlPass() && res.me && strangerPass(res.account, res.me.listName || res.me.name)) {
+          forgetPass(); S.passOff = true; S.passNote = '';
+          return res.open === false ? tryLobby() : loadRoster();
+        }
         S.me = res.me || null;
         if (res.me && res.me.name) rememberPass(res.code || code, res.me.name);
         if (!res.open) return tryLobby();
@@ -4479,6 +4438,11 @@
       card.appendChild(el('div', 'vcBig', '👋'));
       card.appendChild(el('p', 'vcMuted', 'You are'));
       card.appendChild(el('h3', 'vcMeName', me.name || 'a student'));
+      // 🪪 v1.247.0: the name in class is theirs to change.
+      var nameIn = field(card, 'Your name in class', 'e.g. Bella Koh', S.meName || me.name || '');
+      nameIn.classList.add('vcNameInput');
+      nameIn.autocapitalize = 'words';
+      nameIn.maxLength = 60;
       if (res.slotLabel) card.appendChild(el('p', 'vcMsg', res.slotLabel));
       if (me.kind === 'makeup') card.appendChild(el('p', 'vcMuted', 'A make-up lesson' + (me.home ? ' (your class: ' + me.home + ')' : '') + '.'));
       var code = cleanPassCode(res.code) || passNow();
@@ -4487,8 +4451,17 @@
       if (urlZoom()) { S.prefs.answerOnly = true; savePrefs(); }
       card.appendChild(zoomChoice());
       var go = btn('vcPrimary vcGo', '▶ Join the class', null, function () {
-        joinAsStudent({ kind: 'pass', code: code, name: me.name || '', label: me.name || '' }, false);
+        var typed = oneLine(nameIn.value, 60);
+        var name = typed.length >= 2 ? typed : (me.name || '');
+        joinAsStudent({ kind: 'pass', code: code, name: name, label: name, typed: typed.length >= 2 && typed !== me.name ? typed : '' }, false);
       });
+      var touched = false;
+      nameIn.addEventListener('input', function () {
+        S.meName = nameIn.value;
+        // Typing stops "Taking you in…": they are still choosing.
+        if (!touched) { touched = true; S.seq++; var a = card.querySelector('.vcAutoGo'); if (a) a.remove(); }
+      });
+      nameIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') go.click(); });
       card.appendChild(go);
       autoGo(card, go);
       card.appendChild(btn('vcLinkBtn', 'Not me — choose my name', 'This is not your device or not your name', function () {
@@ -4496,6 +4469,15 @@
       }));
       S.body.appendChild(card);
       if (!phone()) setTimeout(function () { try { go.focus(); } catch (e) {} }, 0);
+    }
+    // True when a remembered link's child shares no word of their name with
+    // this account's own student name (and the account has a name at all).
+    function strangerPass(account, listName) {
+      var words = function (v) { return String(v || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(function (w) { return w.length >= 2; }); };
+      var mine = words(account);
+      if (!mine.length) return false;
+      var theirs = words(listName);
+      return !theirs.some(function (w) { return mine.indexOf(w) >= 0; });
     }
     function urlZoom() {
       try { return zoomFromSearch(root.location && root.location.search); } catch (e) { return false; }

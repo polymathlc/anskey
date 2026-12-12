@@ -5,7 +5,8 @@
 // microphone. The server half is the real functions/live-class.js service,
 // with a fake Firestore holding an /office roster and a fake sign-in, so the
 // "Who are you?" list, the tokens and the room are exactly what production
-// does. Then: keys → start → My class / Make-up / Trial joins → video tiles →
+// does. Then: keys → start → joins under the account's own name (a box the
+// child may change) and a typed trial name → video tiles →
 // MCQ, fill-in-the-blank and open-ended questions pushed, popped up,
 // answered, auto-marked, marked by hand, points → reveal → hands → an answer
 // sent while the wifi is down arrives once it is back → End class →
@@ -111,6 +112,9 @@ const ROSTER = {
   'schedule_config/main': { slots: { 'WED-2': { level: 'P5', subject: 'Science' }, 'FRI-2': { level: 'P6', subject: 'Science' } } }
 };
 const store = new Map(Object.entries(JSON.parse(JSON.stringify(ROSTER))));
+store.set('studentProfiles/g-s1', { name: 'Amy Tan', officeId: 'famA_sA1', level: 'P5' });
+store.set('studentProfiles/g-s4', { name: 'Amy Tan', officeId: 'famA_sA1', level: 'P5' });
+store.set('studentProfiles/g-s2', { name: 'Zoe Ng', officeId: 'famC_sC2', level: 'P6' });
 function ref(p) {
   return {
     path: p,
@@ -133,10 +137,12 @@ function coll(p) {
 const fakeDb = { collection: coll, runTransaction: async fn => fn({ get: r => r.get(), set: (r, v, o) => r.set(v, o), update: (r, v) => r.set(v, { merge: true }) }) };
 const USERS = {
   teacher: { uid: 'teacher', email: TEACHER_EMAIL, email_verified: true, firebase: { sign_in_provider: 'google.com' } },
-  s1: { uid: 'anon-s1', firebase: { sign_in_provider: 'anonymous' } },
-  s2: { uid: 'anon-s2', firebase: { sign_in_provider: 'anonymous' } },
+  // 🪪 v1.247.0: Amy and Zoe sign in with their own accounts, whose student
+  // profiles name them and link them to /office. s4 is Amy on a second device.
+  s1: { uid: 'g-s1', name: 'Amy T', firebase: { sign_in_provider: 'google.com' } },
+  s2: { uid: 'g-s2', name: 'Zoe', firebase: { sign_in_provider: 'google.com' } },
   s3: { uid: 'anon-s3', firebase: { sign_in_provider: 'anonymous' } },
-  s4: { uid: 'anon-s4', firebase: { sign_in_provider: 'anonymous' } },
+  s4: { uid: 'g-s4', name: 'Amy T', firebase: { sign_in_provider: 'google.com' } },
   s5: { uid: 'anon-s5', firebase: { sign_in_provider: 'anonymous' } },
   s6: { uid: 'anon-s6', firebase: { sign_in_provider: 'anonymous' } }
 };
@@ -480,22 +486,21 @@ try {
   ok('the teacher\'s door button goes away', await until(async () => !(await T.locator('.vcCtl.vcDoor').isVisible()), 5000));
   await SG.ctx.close();
 
-  /* ---------- 2. students join: My class, Make-up, Trial ---------- */
-  console.log('Students: "Who are you?"');
+  /* ---------- 2. students join under their account's own name (v1.247.0) ---------- */
+  console.log('Students: the name box, filled in from the account');
   const S1 = await openPage('s1');
   await until(() => S1.evaluate(() => document.getElementById('liveClassBtn').classList.contains('vcLiveNow')), 5000);
   ok('the 🎥 button glows for a student while a class is on', await S1.evaluate(() => document.getElementById('liveClassBtn').classList.contains('vcLiveNow')));
   await S1.click('#liveClassBtn');
   await until(() => S1.locator('.vcPick').isVisible());
-  const names = await S1.locator('.vcName').allTextContents();
-  ok('My class lists the slot\'s enrolled students with their level', names.length === 2 && names.some(n => /Amy Tan/.test(n)) && names.some(n => /Ethan Lim/.test(n)), names.join(' | '));
+  ok('🪪 there is no list of names to choose from', (await S1.locator('.vcPick .vcName').count()) === 0 && !(await S1.locator('.vcTab', { hasText: 'Make-up' }).count()));
   ok('the picker names the lesson in words', /Wed 5:00pm/.test(await S1.locator('.vcPick .vcMuted').first().textContent()));
-  ok('Confirm waits for a name', await S1.locator('.vcConfirm').isDisabled());
-  await S1.fill('.vcSearch', 'amy');
-  ok('typing filters the list', (await S1.locator('.vcName').count()) === 1);
-  await S1.locator('.vcName').first().click();
+  ok('🪪 the name box is filled in with the account\'s student name', await until(async () => (await S1.locator('.vcPick .vcNameInput').inputValue()) === 'Amy Tan', 10000), await S1.locator('.vcPick .vcNameInput').inputValue());
   const confirmText = await S1.locator('.vcConfirm').textContent();
-  ok('Confirm names the child: "I am Amy Tan … — Confirm"', /^I am Amy Tan.* — Confirm$/.test(confirmText), confirmText);
+  ok('the button names the child: "Join as Amy Tan"', /^Join as Amy Tan$/.test(confirmText), confirmText);
+  await S1.fill('.vcPick .vcNameInput', '');
+  ok('an empty box cannot join', await S1.locator('.vcConfirm').isDisabled());
+  await S1.fill('.vcPick .vcNameInput', 'Amy Tan');
   await shot(S1, '02-student-who-are-you');
   await S1.click('.vcConfirm');
   ok('Amy is in the class', await until(async () => (await mode(S1)) === 'live', 20000));
@@ -585,22 +590,16 @@ try {
   const S2 = await openPage('s2');
   await S2.click('#liveClassBtn');
   await until(() => S2.locator('.vcPick').isVisible());
-  await S2.locator('.vcTab', { hasText: 'Make-up' }).click();
-  const groups = await S2.locator('.vcGroup').allTextContents();
-  ok('Make-up shows students from the other slots, grouped by slot in words', groups.some(g => /Fri 5:00pm/.test(g)), groups.join(' | '));
-  const same = await S2.locator('.vcName', { hasText: 'Ethan Lim' }).allTextContents();
-  ok('two children with the same name are told apart', same.length === 1 && /P6|Fri/.test(same[0]), same.join(' | '));
-  await S2.locator('.vcName', { hasText: 'Zoe Ng' }).click();
+  ok('🪪 Zoe\'s box says Zoe Ng, from her account', await until(async () => (await S2.locator('.vcPick .vcNameInput').inputValue()) === 'Zoe Ng', 10000));
   await S2.click('.vcConfirm');
-  ok('Zoe joins as a make-up student', await until(async () => (await mode(S2)) === 'live', 20000));
+  ok('Zoe (another lesson\'s student) joins as a make-up student', await until(async () => (await mode(S2)) === 'live', 20000));
 
   const S3 = await openPage('s3', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await S3.click('#liveClassBtn');
   await until(() => S3.locator('.vcPick').isVisible());
-  await S3.locator('.vcTab', { hasText: 'Trial' }).click();
-  ok('Trial asks for a name and waits for one', await S3.locator('.vcConfirm').isDisabled());
-  await S3.fill('.vcPickPane input', 'Bella Koh');
-  ok('Trial confirms the typed name', /I am Bella Koh — Confirm/.test(await S3.locator('.vcConfirm').textContent()));
+  ok('a device with no account name starts with an empty box and waits for a name', (await S3.locator('.vcPick .vcNameInput').inputValue()) === '' && await S3.locator('.vcConfirm').isDisabled());
+  await S3.fill('.vcPick .vcNameInput', 'Bella Koh');
+  ok('the typed name is the one used', /^Join as Bella Koh$/.test(await S3.locator('.vcConfirm').textContent()));
   await S3.click('.vcConfirm');
   ok('Bella joins as a trial student on a phone', await until(async () => (await mode(S3)) === 'live', 20000));
   ok('the window fills a phone screen', await S3.evaluate(() => document.getElementById('vcWin').dataset.view === 'full'));
@@ -608,17 +607,17 @@ try {
   ok('the teacher\'s grid has three students', await T.evaluate(() => document.querySelectorAll('.vcTile').length) === 3);
   await shot(T, '03-teacher-grid');
 
-  // A second device claiming Amy is asked before it takes over.
+  // Amy's account on a second device is asked before it takes over.
   const S1b = await openPage('s4');
   await S1b.click('#liveClassBtn');
   await until(() => S1b.locator('.vcPick').isVisible());
-  await S1b.locator('.vcName', { hasText: 'Amy Tan' }).click();
+  await until(async () => (await S1b.locator('.vcPick .vcNameInput').inputValue()) === 'Amy Tan', 10000);
   await S1b.click('.vcConfirm');
   const asked = await until(() => S1b.getByText('Yes, it\'s me', { exact: false }).first().isVisible(), 10000);
   if (!asked) console.log('    (second device shows: ' + JSON.stringify(await S1b.evaluate(() => (document.getElementById('vcWin') || document.body).innerText.slice(0, 400))) + ')');
   ok('choosing a name already in the class asks "is it really you?"', asked);
   await S1b.locator('text=No, choose again').click();
-  ok('"No" goes back to the list', await S1b.locator('.vcPick').isVisible());
+  ok('"No" goes back to the name box', await S1b.locator('.vcPick').isVisible());
   await S1b.ctx.close();
 
   /* ---------- 2b. 🔗 personal links, QR codes and PINs (v1.210.0) ---------- */

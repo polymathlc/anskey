@@ -5,6 +5,15 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🪪 v1.247.0 — A student's live class name is their own account's name
+
+- Zhi Kai (12 Dec 2026): a student called Javen joined the live class as "Jayven Lim Zhi Qiang". The name came from the /office list, and whichever name on that list got confirmed (a name the device remembered, a suggestion, a personal link left on a shared iPad, or a wrong tap) became the name in class.
+- There is no list to choose from any more. The join card shows one box, already filled in with the student's own account name (their student profile's name, else their sign-in name). They can change it if they want, and press **Join as …**.
+- The class (roster) link comes from the account itself: the profile's /office id, or an exact, one-only name match. A student with no linked account joins as a trial under the name they typed.
+- The same name is used on the video tile, in messages, in the answers board, in reports and in recordings.
+- A personal link or PIN still works, and its card now has the same name box. A link remembered on a shared device that belongs to another child is forgotten when a different account opens it.
+- Students should reload Ans Key (or close and reopen it) to get the new join card.
+
 ## 🔗 v1.246.0 — Links in live class messages are tappable
 
 - A link the teacher sends in a 💬 message (to one student or to everyone) now arrives as a real link: the student taps it and it opens in a new tab, so a quiz link no longer has to be copied and pasted. The student's toast says "Your teacher sent you a link — tap it in the message box", and the box opens by itself.

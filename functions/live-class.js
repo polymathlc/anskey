@@ -1217,6 +1217,13 @@ function slotLevelSubject(slotId, schedule) {
   return { level, subject: level ? studySubject(level, subjects) : (subjects.length === 1 ? subjects[0] : 'both') };
 }
 function guestLevel(v) { const l = studyLevel(v); return GUEST_LEVELS.includes(l) ? l : ''; }
+// 🪪 v1.247.0: the name a child typed in the live class's name box (empty
+// when they left it as it was). Two letters at least.
+const ACCOUNT_NAME_MAX = 60;
+function typedName(v) {
+  const name = cleanName(v, '').slice(0, ACCOUNT_NAME_MAX).trim();
+  return (name.match(/[\p{L}\p{N}]/gu) || []).length >= 2 ? name : '';
+}
 // A typed name, as a name: two letters at least, nothing but name characters.
 function cleanGuestName(v) {
   const name = cleanName(v, '').replace(/[^\p{L}\p{M}\s'.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -1656,9 +1663,51 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       throw error;
     }
   }
+  // 🪪 v1.247.0: the account's own student name — what a child is called in
+  // the live class unless they type another. The name they set up in Ans Key
+  // (studentProfiles) first, then a guest pass's name, then the Google name.
+  // An anonymous account has no name of its own. The roster entry it belongs
+  // to comes from the ACCOUNT (a name pass, its profile's office id, or one
+  // enrolled child with exactly this name), never from a name typed in a box
+  // or remembered by a shared device.
+  async function accountOf(actor) {
+    let profile = {};
+    if (!actor.anonymous) {
+      try {
+        const snap = await db.collection(PROFILES_COLLECTION).doc(actor.uid).get();
+        profile = snap.exists ? snap.data() || {} : {};
+      } catch { profile = {}; }
+    }
+    const officeId = actor.officeId || (splitRosterKey(profile.officeId) ? String(profile.officeId) : '');
+    const name = cleanName(profile.name, '') || actor.guestName || (actor.anonymous ? '' : actor.name);
+    return { name: name.slice(0, ACCOUNT_NAME_MAX), profileName: cleanName(profile.name, ''), officeId };
+  }
+  // The roster child this account is, or null.
+  async function accountRosterId(actor, account) {
+    const students = (await enrolment(now())).students;
+    if (account.officeId && students.some(s => s.id === account.officeId)) return account.officeId;
+    if (actor.anonymous) return '';
+    const hit = matchRosterName(students, account.profileName || account.name);
+    return hit.student ? hit.student.id : '';
+  }
   // "Who are you?" — the pick a student confirmed, checked against the roster.
   async function whoIs(actor, pick, state, settings) {
     let p = pick && typeof pick === 'object' ? pick : {};
+    // 🪪 v1.247.0: a name typed in the box wins; otherwise the account's.
+    const typed = typedName(p.name);
+    const account = await accountOf(actor);
+    // The account's own name stands only for the account's own child: a
+    // remembered link or PIN for another child shows that child's name.
+    let shown = typed;
+    let ownId = account.officeId;
+    if (p.kind === 'account') {
+      shown = typed || account.name;
+      if (shown.length < 2) fail(400, 'name_required', 'Type your name so your teacher knows who you are.');
+      const id = await accountRosterId(actor, account);
+      if (!id) return { kind: 'trial', identity: 'g:' + actor.uid, name: shown, rosterId: '', level: '', home: '' };
+      ownId = id;
+      p = { kind: 'auto', id };
+    }
     // 🎟 A trial booking's own live link: named from the booking, and only
     // into its own class (or any class the teacher has let everyone into).
     if (p.kind === 'trialpass') {
@@ -1666,10 +1715,10 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       const wrong = trialWrongClass(booking, state);
       if (wrong) fail(403, 'trial_other_class', wrong);
       const me = trialMe(booking);
-      return { kind: 'trial', identity: 'g:trial-' + booking.code, name: me.name, rosterId: '', level: me.level, home: '', trialCode: booking.code };
+      return { kind: 'trial', identity: 'g:trial-' + booking.code, name: typed || me.name, rosterId: '', level: me.level, home: '', trialCode: booking.code };
     }
     if (p.kind === 'trial') {
-      const name = cleanName(p.name, '');
+      const name = typed || cleanName(p.name, '');
       if (name.length < 2) fail(400, 'name_required', 'Type your full name so your teacher knows who you are.');
       return { kind: 'trial', identity: 'g:' + actor.uid, name: name, rosterId: '', level: '', home: '' };
     }
@@ -1695,7 +1744,8 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       if (later) fail(403, 'not_yet', later.message);
     }
     const home = p.kind === 'makeup' ? [...student.slots].sort((a, b) => slotOrder(a) - slotOrder(b))[0] : state.slot;
-    return { kind: p.kind, identity: 'r:' + student.id, name: student.name, rosterId: student.id,
+    if (!shown && ownId === student.id) shown = account.name;
+    return { kind: p.kind, identity: 'r:' + student.id, name: shown.length >= 2 ? shown : student.name, listName: student.name, rosterId: student.id,
       level: student.level, home: home ? slotLabel(home, schedule) : '', via: viaPass,
       slots: student.slots.slice(), schedule };
   }
@@ -2218,9 +2268,11 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       const label = state.slot ? slotLabel(state.slot, schedule) : '';
       // Before the lesson's time a waiting child is told when, and is sent no
       // names: the list is for the people in the lesson.
-      if (!gate.open) return { slot: state.slot, slotLabel: label, epoch: state.epoch, gate, students: [], others: [] };
+      if (!gate.open) return { slot: state.slot, slotLabel: label, epoch: state.epoch, gate, students: [], others: [], account: (await accountOf(actor)).name };
       const lists = rosterLists(students, state.slot, schedule);
       const out = { slot: state.slot, slotLabel: label, epoch: state.epoch, gate, ...lists };
+      // 🪪 v1.247.0: the name the box starts with — the account's own.
+      out.account = (await accountOf(actor)).name;
       // 👋 A guest-signed-in device: its own name is chosen for it (still Confirm).
       if (actor.officeId && students.some(s => s.id === actor.officeId)) out.suggest = actor.officeId;
       else if (actor.guestName) out.suggestTrial = actor.guestName;
@@ -2269,7 +2321,8 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
         const fam = famSnap.exists ? { ...(famSnap.data() || {}), id: splitRosterKey(id).familyId } : null;
         const student = enrolledStudents(fam ? [fam] : [], sgMonth(t)).find(s => s.id === id);
         if (!student) fail(404, 'not_on_roster', 'Your name is not on the class list this month. Ask your teacher.');
-        return { ...publicState(state), code: String(body.code), me: { id, name: student.name, level: student.level, kind: '' } };
+        return { ...publicState(state), code: String(body.code), account: (await accountOf(actor)).name,
+          me: { id, name: student.name, listName: student.name, level: student.level, kind: '' } };
       }
       const settings = await readSettings();
       const gate = joinGate(state.slot, doorNow(), settings.earlyMin, doorOpen(state));
@@ -2280,12 +2333,13 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
         // knows the four numbers were right.
         const id = await resolvePass(actor, kind === 'pin' ? { kind, pin: body.pin } : { kind, code: body.code }, state);
         const entry = (await readPasses())[id] || { gen: 0 };
-        return { ...publicState(state), slotLabel: label, gate, code: passCode(id, entry.gen, master()), me: { id, name: '', level: '', kind: '' } };
+        return { ...publicState(state), slotLabel: label, gate, code: passCode(id, entry.gen, master()), account: (await accountOf(actor)).name,
+          me: { id, name: '', level: '', kind: '' } };
       }
-      const who = await whoIs(actor, kind === 'pin' ? { kind, pin: body.pin } : { kind, code: body.code }, state, settings);
+      const who = await whoIs(actor, kind === 'pin' ? { kind, pin: body.pin, name: body.name } : { kind, code: body.code, name: body.name }, state, settings);
       const entry = (await readPasses())[who.rosterId] || { gen: 0 };
-      return { ...publicState(state), slotLabel: label, gate, code: passCode(who.rosterId, entry.gen, master()),
-        me: { id: who.rosterId, name: who.name, level: who.level, kind: who.kind, home: who.home } };
+      return { ...publicState(state), slotLabel: label, gate, code: passCode(who.rosterId, entry.gen, master()), account: (await accountOf(actor)).name,
+        me: { id: who.rosterId, name: who.name, listName: who.listName || who.name, level: who.level, kind: who.kind, home: who.home } };
     }
 
     // 🛋 v1.239.0: a child who arrives before the teacher opens the waiting

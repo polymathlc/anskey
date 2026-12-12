@@ -336,6 +336,52 @@ test('make-up and trial picks', async () => {
   assert.equal(tr.body.rosterId, '');
 });
 
+test('🪪 the live name is the account\'s own student name, and the child may type another', async () => {
+  const db = fakeDb({ ...ROSTER, 'studentProfiles/kid1': { name: 'Javen Ong', level: 'P5' }, 'studentProfiles/kid2': { name: 'Amy Tan', level: 'P5' } });
+  const h = harness({ db });
+  await h.call(KEYS);
+  await h.call({ action: 'open', slot: SLOT });
+  // The box starts with the account's own name (the Ans Key profile, not Google's).
+  const roster = await h.call({ action: 'roster' }, { as: studentUser });
+  assert.equal(roster.body.account, 'Javen Ong');
+  // An account with no roster link joins under its own name, as itself.
+  const own = await h.call({ action: 'token', pick: { kind: 'account' } }, { as: studentUser });
+  assert.equal(own.statusCode, 200);
+  assert.equal(own.body.name, 'Javen Ong');
+  assert.equal(own.body.identity, 'g:kid1');
+  // A name typed in the box wins.
+  const typed = await h.call({ action: 'token', pick: { kind: 'account', name: '  Javen  ' } }, { as: studentUser });
+  assert.equal(typed.body.name, 'Javen');
+  assert.equal(typed.body.identity, 'g:kid1');
+  // A roster id sent with an account pick is never used: the account decides.
+  const sneaky = await h.call({ action: 'token', pick: { kind: 'account', id: 'famA_sA1' } }, { as: studentUser });
+  assert.equal(sneaky.body.identity, 'g:kid1');
+  // An account whose own name is exactly one enrolled child is that child.
+  const amy = { ...studentUser, uid: 'kid2', name: 'Someone Else' };
+  const linked = await h.call({ action: 'token', pick: { kind: 'account' } }, { as: amy });
+  assert.equal(linked.body.identity, 'r:famA_sA1');
+  assert.equal(linked.body.kind, 'roster');
+  assert.equal(linked.body.name, 'Amy Tan');
+  const nick = await h.call({ action: 'token', pick: { kind: 'account', name: 'Amy' } }, { as: amy });
+  assert.equal(nick.body.identity, 'r:famA_sA1', 'a typed name changes the name, never who it is');
+  assert.equal(nick.body.name, 'Amy');
+  // No profile: the Google name. No account name at all: a name must be typed.
+  const noProfile = { ...studentUser, uid: 'kid3', name: 'Google Kid' };
+  assert.equal((await h.call({ action: 'token', pick: { kind: 'account' } }, { as: noProfile })).body.name, 'Google Kid');
+  assert.equal((await h.call({ action: 'roster' }, { as: anonUser })).body.account, '');
+  assert.equal((await h.call({ action: 'token', pick: { kind: 'account' } }, { as: anonUser })).body.error.code, 'name_required');
+  assert.equal((await h.call({ action: 'token', pick: { kind: 'account', name: 'x' } }, { as: anonUser })).body.error.code, 'name_required');
+  assert.equal((await h.call({ action: 'token', pick: { kind: 'account', name: 'Bella Koh' } }, { as: anonUser })).body.name, 'Bella Koh');
+  // A pick of ANOTHER child (a link or PIN left on a shared device) shows that
+  // child's own name, never this account's: the name always matches who it is.
+  const viaRoster = await h.call({ action: 'token', pick: { kind: 'roster', id: 'famB_sB1' } }, { as: studentUser });
+  assert.equal(viaRoster.body.identity, 'r:famB_sB1');
+  assert.notEqual(viaRoster.body.name, 'Javen Ong');
+  // The account's own child picked from a link shows the account's name.
+  const ownPick = await h.call({ action: 'token', pick: { kind: 'roster', id: 'famA_sA1' } }, { as: { ...amy, officeId: 'famA_sA1' } });
+  assert.equal(ownPick.body.name, 'Amy Tan');
+});
+
 test('a name already in the class on another device is asked about first', async () => {
   const h = harness({ user: teacherUser });
   await h.call(KEYS);
