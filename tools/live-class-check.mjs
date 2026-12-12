@@ -1059,8 +1059,23 @@ try {
   ok('a quick line goes with one tap', await until(() => S1.locator('.vcChatBox .vcChatLine.them').count().then(n => n >= 2), 15000));
   await S1.fill('.vcChatBox .vcChatInput', 'Thank you!');
   await S1.press('.vcChatBox .vcChatInput', 'Enter');
+  ok('…and Amy\'s own typing box is empty again', await until(() => S1.evaluate(() => document.querySelector('.vcChatBox .vcChatInput').value === ''), 3000));
   ok('Amy\'s reply shows in the open quick box', await until(() => T.locator('.vcQmsg .vcChatLine.them', { hasText: 'Thank you!' }).isVisible(), 15000));
   ok('…and never on a classmate\'s screen', await S2.evaluate(() => !/Thank you!/.test(document.body.textContent)));
+  // 🔗 v1.246.0: a quiz link in a message is a link Amy can tap.
+  await T.fill('.vcQmsg .vcQmsgInput', 'Quiz time: https://example.com/quiz?id=42. Good luck!');
+  await T.press('.vcQmsg .vcQmsgInput', 'Enter');
+  const amyLink = S1.locator('.vcChatBox a.vcChatLink', { hasText: 'https://example.com/quiz?id=42' });
+  ok('🔗 the quiz link arrives as a real link on Amy\'s screen', await until(() => amyLink.isVisible(), 15000));
+  ok('…opening in a new tab, safely', await amyLink.evaluate(a => a.href === 'https://example.com/quiz?id=42' && a.target === '_blank' && a.rel === 'noopener noreferrer'));
+  ok('…the full stop after it stays words', await S1.locator('.vcChatBox .vcChatLine.them', { hasText: 'Good luck!' }).evaluate(r => /42\. Good luck!/.test(r.textContent.replace(' ↗', ''))));
+  ok('…the toast tells her where the link is', await until(() => S1.evaluate(() => window.toasts.some(t => /sent you a link/.test(t))), 5000));
+  await S1.context().route('https://example.com/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>Quiz</title>quiz' }));
+  const [quizTab] = await Promise.all([S1.context().waitForEvent('page', { timeout: 10000 }).catch(() => null), amyLink.click()]);
+  ok('…and one tap opens the quiz in a new tab', !!quizTab && /example\.com\/quiz/.test(quizTab.url()), quizTab && quizTab.url());
+  if (quizTab) await quizTab.close();
+  ok('…and the class window is still there behind it', await S1.locator('.vcChatBox').isVisible());
+  ok('the teacher\'s own copy shows the link too', await T.locator('.vcQmsg a.vcChatLink').count().then(n => n >= 1));
   await shot(S1, '07g-student-message');
   await shot(T, '07h-teacher-quick-message');
   await T.press('.vcQmsg .vcQmsgInput', 'Escape');

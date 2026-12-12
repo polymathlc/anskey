@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.245.0';
+  var VERSION = '1.246.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -921,7 +921,9 @@
      teacher's device keeps the threads on the lesson record (session.chat,
      cleanChat is the one door) so a rejoin shows the last few again.
      ================================================================ */
-  var CHAT = { chars: 300, perThread: 60, threads: 120, rejoin: 8 };
+  // chars 500 (v1.246.0, was 300): a quiz link (a Google Form, a prefilled
+  // link) can be long, and a link cut short is a link that does not open.
+  var CHAT = { chars: 500, perThread: 60, threads: 120, rejoin: 8 };
   var CHAT_ALL = '*';
   function cleanChatLine(m) {
     if (!m || typeof m !== 'object') return null;
@@ -954,6 +956,67 @@
     c[who] = list.slice(-CHAT.perThread);
     return c;
   }
+  /* 🔗 LINKS IN A MESSAGE ARE LINKS (v1.246.0)
+     Zhi Kai sends a quiz link in a message and the class had to copy and
+     paste it. linkParts(text) is THE ONE DOOR: it splits a message into
+     plain words and links, and only an http(s) address (or a bare www.
+     one, opened over https) with no user name or password in it is ever a
+     link. Everything else — javascript:, data:, file:, a mailto — stays
+     words. The window draws the parts with textContent and an <a> per
+     link (chatTextNode): a message is NEVER read as markup. */
+  var LINK_FIND = /(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+  var LINK_TRAIL = /[.,;:!?'"»”’>\]}*]$/;
+  var LINK_MAX = 2048;
+  function linkHref(raw) {
+    var s = str(raw).trim();
+    if (!s || s.length > LINK_MAX) return '';
+    if (/^www\./i.test(s)) s = 'https://' + s;
+    if (!/^https?:\/\//i.test(s)) return '';
+    var U = root.URL || (typeof URL !== 'undefined' ? URL : null);
+    if (!U) return '';
+    var u;
+    try { u = new U(s); } catch (e) { return ''; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    if (u.username || u.password) return '';
+    if (!u.hostname || u.hostname.indexOf('.') < 0 && u.hostname !== 'localhost') return '';
+    return u.href;
+  }
+  // Punctuation that ends a sentence is not part of the link: "Try this:
+  // https://x.com/quiz." — and a ")" only stays when the link opened one.
+  function linkTrim(raw) {
+    var s = raw;
+    for (var guard = 0; guard < 20 && s; guard++) {
+      var last = s.charAt(s.length - 1);
+      if (last === ')') {
+        var open = (s.match(/\(/g) || []).length, close = (s.match(/\)/g) || []).length;
+        if (close > open) { s = s.slice(0, -1); continue; }
+        break;
+      }
+      if (LINK_TRAIL.test(last)) { s = s.slice(0, -1); continue; }
+      break;
+    }
+    return s;
+  }
+  function linkParts(text) {
+    var t = str(text), out = [], at = 0, m;
+    if (!t) return out;
+    LINK_FIND.lastIndex = 0;
+    while ((m = LINK_FIND.exec(t))) {
+      var start = m.index;
+      // "xhttps://" or "foo.www.bar" is not the start of a link.
+      if (start > 0 && /[A-Za-z0-9@._-]/.test(t.charAt(start - 1))) continue;
+      var raw = linkTrim(m[0]);
+      var href = linkHref(raw);
+      if (!href || /^(?:https?:\/\/|www\.)$/i.test(raw)) continue;
+      if (start > at) out.push({ t: 'text', x: t.slice(at, start) });
+      out.push({ t: 'link', x: raw, href: href });
+      at = start + raw.length;
+      LINK_FIND.lastIndex = at;
+    }
+    if (at < t.length) out.push({ t: 'text', x: t.slice(at) });
+    return out;
+  }
+  function hasLink(text) { return linkParts(text).some(function (p) { return p.t === 'link'; }); }
   // The thread a child sees: their own lines plus every "to everyone" line.
   function chatFor(chat, who) {
     var mine = (chat && chat[who]) || [], all = (chat && chat[CHAT_ALL]) || [];
@@ -2968,7 +3031,7 @@
     studentLockLeft: studentLockLeft, studentLocked: studentLocked, lockUntilFor: lockUntilFor, lockWords: lockWords, editLocked: editLocked,
     entryFinal: entryFinal, entryFinalIn: entryFinalIn, autoCountPlan: autoCountPlan, aiStillComing: aiStillComing, markByWords: markByWords,
     CHAT: CHAT, CHAT_ALL: CHAT_ALL, cleanChatLine: cleanChatLine, cleanChat: cleanChat, chatAdd: chatAdd, chatFor: chatFor, chatUnread: chatUnread,
-    QUICK_MSGS: QUICK_MSGS, msgDestinations: msgDestinations, hearsFrom: hearsFrom, quickMsgPlace: quickMsgPlace, msgPillWords: msgPillWords,
+    QUICK_MSGS: QUICK_MSGS, linkParts: linkParts, linkHref: linkHref, hasLink: hasLink, msgDestinations: msgDestinations, hearsFrom: hearsFrom, quickMsgPlace: quickMsgPlace, msgPillWords: msgPillWords,
     permAllowedHere: permAllowedHere, choosersOf: choosersOf, questionFromAi: questionFromAi,
     AI_SEND_TYPES: AI_SEND_TYPES, AI_SEND_LABEL: AI_SEND_LABEL, aiSendTypeClean: aiSendTypeClean, aiSendNoteClean: aiSendNoteClean, aiSendAsk: aiSendAsk, AI_SEND_PRESETS: AI_SEND_PRESETS, aiSendNoteHas: aiSendNoteHas, aiSendNoteAdd: aiSendNoteAdd, aiSendNoteDrop: aiSendNoteDrop,
     privateImageRefs: privateImageRefs, studentImageRef: studentImageRef, aiSendSummary: aiSendSummary, tfIndex: tfIndex, designedQuestion: designedQuestion, aiSendWaits: aiSendWaits,
@@ -3023,6 +3086,25 @@
     return b;
   }
   function clear(node) { while (node && node.firstChild) node.removeChild(node.firstChild); return node; }
+  // 🔗 A message's words, with every link in it a real link (v1.246.0).
+  // Built from linkParts with textContent and DOM calls only — never markup.
+  function chatTextNode(text) {
+    var span = el('span', 'vcChatText');
+    linkParts(text).forEach(function (p) {
+      if (p.t !== 'link') { span.appendChild(document.createTextNode(p.x)); return; }
+      var a = el('a', 'vcChatLink', p.x);
+      a.href = p.href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.title = 'Opens in a new tab: ' + p.href;
+      // A tap on the link is the link's: never the tile's, the stage's or
+      // the window's drag (which would swallow it on an iPad).
+      a.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      a.addEventListener('click', function (e) { e.stopPropagation(); });
+      span.appendChild(a);
+    });
+    return span;
+  }
   function readJson(store, key, fallback) {
     try { var v = store && store.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
   }
@@ -6594,7 +6676,7 @@
       if (!thread.length) lines.appendChild(el('p', 'vcMuted', 'No messages yet. Type below, or tap a quick line.'));
       thread.forEach(function (m) {
         var row = el('div', 'vcChatLine ' + (m.f === 't' ? 'me' : 'them'));
-        row.appendChild(el('span', 'vcChatText', m.x));
+        row.appendChild(chatTextNode(m.x));
         row.appendChild(el('span', 'vcChatWhen', (m.all ? 'to everyone · ' : '') + new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
         lines.appendChild(row);
       });
@@ -6978,7 +7060,9 @@
       // The teacher's clock is not this device's: the line is stamped on arrival.
       if (!addMyChat({ id: msg.id, f: 't', x: msg.x, at: now(), all: msg.all === true })) return;
       chime();
-      say('💬 Your teacher: ' + oneLine(msg.x, CHAT.chars));
+      // A link cannot be tapped in a toast that fades: the message box is
+      // already open (addMyChat), and the toast says where the link is.
+      say(hasLink(msg.x) ? '💬 Your teacher sent you a link — tap it in the message box.' : '💬 Your teacher: ' + oneLine(msg.x, CHAT.chars));
       paintChatBox();
       paintControls();
     }
@@ -6991,6 +7075,10 @@
       var line = { id: randomId('m'), f: 's', x: x, at: now() };
       addMyChat(line, true);
       send({ t: 'msg', id: line.id, x: line.x, at: line.at }, to);
+      // The repaint keeps whatever is typed: empty it first, or the reply
+      // just sent sits in the box as if it had not gone (v1.246.0).
+      var typedBox = S.chatBox && S.chatBox.querySelector('.vcChatInput');
+      if (typedBox) typedBox.value = '';
       paintChatBox();
       return true;
     }
@@ -7028,7 +7116,7 @@
       if (!list.length) lines.appendChild(el('p', 'vcMuted', 'Your teacher’s messages to you appear here.'));
       list.forEach(function (m) {
         var row = el('div', 'vcChatLine ' + (m.f === 's' ? 'me' : 'them'));
-        row.appendChild(el('span', 'vcChatText', m.x));
+        row.appendChild(chatTextNode(m.x));
         row.appendChild(el('span', 'vcChatWhen', (m.all ? 'to everyone · ' : '') + new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
         lines.appendChild(row);
       });
@@ -10183,7 +10271,7 @@
       box.appendChild(el('p', 'vcQmsgPrivate', '🔒 Students can only ever message you — never each other.'));
       thread.forEach(function (m) {
         var row = el('div', 'vcChatLine ' + (m.f === 't' ? 'me' : 'them'));
-        row.appendChild(el('span', 'vcChatText', m.x));
+        row.appendChild(chatTextNode(m.x));
         row.appendChild(el('span', 'vcChatWhen', new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
         lines.appendChild(row);
       });

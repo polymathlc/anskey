@@ -5,6 +5,13 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🔗 v1.246.0 — Links in live class messages are tappable
+
+- A link the teacher sends in a 💬 message (to one student or to everyone) now arrives as a real link: the student taps it and it opens in a new tab, so a quiz link no longer has to be copied and pasted. The student's toast says "Your teacher sent you a link — tap it in the message box", and the box opens by itself.
+- Only http(s) addresses (and bare `www.` ones) become links; a full stop or bracket after a link stays words, and `javascript:`, `data:`, `file:` and links with a password in them stay plain text. The message is still drawn with textContent: nothing in it is ever read as markup. Links open with `rel="noopener noreferrer"`.
+- Messages can now be 500 characters (was 300), so a long quiz link is not cut short.
+- Fixed: a student's reply stayed in their typing box after it was sent.
+
 ## 🖥 v1.245.0 — Share your whole screen, a window or a tab, and the recording records it
 
 - In the live box, **🖥 Screen / window / tab** is now always beside **Sharing**; it is no longer hidden behind ▾.

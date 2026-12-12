@@ -40,7 +40,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.245.0';
+  var VERSION = '1.246.0';
   var STORE_KEY = 'polymath.webShare.v1';
   var RECENT_MAX = 8;
   var URL_MAX = 2000;

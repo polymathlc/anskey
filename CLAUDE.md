@@ -18,6 +18,17 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🔗 Links in live class messages (v1.246.0)
+
+- Zhi Kai sends quiz links by 💬 message and students had to copy and paste them. Pure `linkParts(text)` (live-class.js,
+  beside the chat rules) is THE ONE DOOR: http(s) or bare `www.` only (`linkHref`: URL-parsed, no user/password, a dotted
+  host), trailing punctuation trimmed (`linkTrim`, a `)` kept only when the link opened one), joining the parts gives the
+  message back unchanged. `chatTextNode(text)` draws every chat line (quick box, the child's box, the Messages tab) with
+  text nodes and `<a class="vcChatLink" target="_blank" rel="noopener noreferrer">` — never markup. Never go back to
+  `el('span', 'vcChatText', m.x)`. A teacher message with a link toasts "sent you a link" (a toast fades and cannot be
+  tapped); the box already opens itself. `CHAT.chars` is 500.
+- Run `node --test tools/live-class-tests.mjs` and `node tools/live-class-check.mjs` (the link arrives, opens a new tab).
+
 ## 🖥 Share the whole screen, a window or a tab, and the recording follows (v1.245.0)
 
 - Zhi Kai wanted to share his whole Mac desktop, not only the Ans Key tab, and have the lesson recording capture it.
