@@ -518,11 +518,9 @@ try {
   });
   const magenta = px => !!px && px[0] > 150 && px[1] < 80 && px[2] > 90;
   ok('🌐 before: Amy sees the white worksheet', await until(async () => { const px = await centre(); return px && px[0] > 200 && px[1] > 200; }, 10000), JSON.stringify(await centre()));
-  ok('🌐 ▾ beside the share button folds away 🌐 Web page and 🪟 Share a tab', !(await T.locator('.vcCtl.vcWebCtl').isVisible()));
-  await T.locator('.vcCtl.vcShareMore').click();
-  ok('…and ▾ shows them', await T.locator('.vcCtl.vcWebCtl').isVisible() && await T.locator('.vcCtl.vcWinShare').isVisible());
+  ok('🖥 Screen / window / tab sits beside Sharing, never folded away', await T.locator('.vcCtl.vcWinShare').isVisible() && /Screen \/ window \/ tab/.test(await T.locator('.vcCtl.vcWinShare').textContent()));
   ok('…and the share button is red and says what the class sees', /Sharing/.test(await T.locator('.vcCtl.vcShare').textContent()) && /sees the worksheet/.test(await T.locator('.vcCtl.vcShare').getAttribute('title')) && await T.evaluate(() => window.shareState && window.shareState.kind === 'worksheet'));
-  await T.locator('.vcCtl.vcWebCtl').click();
+  await T.evaluate(() => window.ws.open());  // the page's own 🌐 Web page button (#webShareBtn) does exactly this
   ok('🌐 the web window opens over the worksheet', await until(() => T.locator('#webShare').isVisible(), 5000));
   await T.locator('#webShare .wbAddr').fill('http://127.0.0.1:' + otherPort + '/page');
   await T.locator('#webShare .wbAddr').press('Enter');

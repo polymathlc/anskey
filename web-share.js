@@ -40,7 +40,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.244.0';
+  var VERSION = '1.245.0';
   var STORE_KEY = 'polymath.webShare.v1';
   var RECENT_MAX = 8;
   var URL_MAX = 2000;
@@ -341,7 +341,7 @@
       });
       var acts = el('div', 'wbActs');
       S.shareBtn = button('wbShare', '🖥 Share screen', 'Share with the class', function () { if (env.toggleShare) env.toggleShare(); });
-      S.tabBtn = button('wbTab', '🪟 Share a tab', 'Share another tab or window, with its sound — for a site that will not open here', function () { if (env.shareTab) env.shareTab(); });
+      S.tabBtn = button('wbTab', '🖥 Screen / window / tab', 'Share your entire screen, a window or another tab, with its sound — for a site that will not open here', function () { if (env.shareTab) env.shareTab(); });
       S.openBtn = button('', '↗ New tab', 'Open this page in a new browser tab', function () { openOutside(); });
       S.hideBtn = button('', '📄 Worksheet', 'Back to the worksheet — the page stays loaded, 🌐 brings it back (Esc)', function () { hide(); });
       S.closeBtn = button('wbIcon wbClose', '✕', 'Close the web page', function () { closeAll(); });

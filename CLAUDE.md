@@ -18,6 +18,21 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🖥 Share the whole screen, a window or a tab, and the recording follows (v1.245.0)
+
+- Zhi Kai wanted to share his whole Mac desktop, not only the Ans Key tab, and have the lesson recording capture it.
+  `🖥 Screen / window / tab` (`.vcCtl.vcWinShare`, still `startWindowShare`) now sits ALWAYS beside Sharing in the
+  live box; the ▾ is gone (🌐 Web page is on the page toolbar), so the bar keeps its rows. While it is up it reads "📄 Back to worksheet".
+- `windowShareConstraints` asks `video.displaySurface: 'monitor'` so Chrome's chooser OPENS on Entire screen (a
+  window or a tab can still be picked), with `monitorTypeSurfaces: 'include'`. systemAudio stays EXCLUDED and this
+  tab stays excluded: the class must never hear itself back.
+- `surfaceWords(surface)` (pure) words what was granted from `track.getSettings().displaySurface` for the toasts;
+  `S.shareSurface` keeps it. `shareWords('window')` says "Students see: your screen".
+- The recording already took `S.shareTrack` as its `screen`; `syncRecorder` now also gives it the shared sound
+  (`h.setAudio('windowsound', S.shareAudio || null)`).
+- Run `node --test tools/web-share-tests.mjs tools/live-class-tests.mjs` (the last web-share test pins it) and
+  `node tools/live-class-check.mjs`.
+
 ## 🖥 The Share worksheet button is always there (v1.244.0)
 
 - Zhi Kai: "Can I check the share worksheet button is still there and is very obvious". `#classShareBtn` is now shown
