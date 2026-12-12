@@ -5,6 +5,18 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🪟 v1.249.0 — The live lesson window: move it, resize it and fold it at every size
+
+- Zhi Kai (12 Dec 2026): "Live lessons I still cannot minimise and resize the small rectangle that shows the interface for interacting with students etc and gallery and unmute etc still not instinctive. Revamp".
+- **Four sizes, named in words on the title bar**: ▬ **Bar** (one slim strip), ▭ **Small**, ▢ **Window**, ⤢ **Full screen**. The one in use is lit. Escape folds a live class to Small. A double-click on the title bar toggles full screen.
+- **Every size moves.** Drag the title bar (or the ⠿ handle) with a mouse, a pen or a finger; the window never leaves the screen and snaps flush to an edge. Before, the small window was pinned to the corner.
+- **Every size resizes** from any edge or corner (the Bar from its ends). The corner grip is bigger and finger-sized on an iPad. Arrow keys on ⠿ move it, Shift+arrows resize it. Small, Window and Bar each remember their own place and size on the device.
+- **The Bar** keeps what matters on the strip: 🎤 Mute / 🔇 Unmute, 🔴 Sharing, ✋ hands up, 💬 new messages and ▢ Open. A tap on it opens the class back to the size it was.
+- **The controls are grouped and in words** (YOU · SHARE · VIEW · STUDENTS): 🎤 Mute / 🔇 Unmute and 📷 Stop video / 🚫 Start video say what a press will do, 🔇 Mute all, a "Can unmute / Can’t unmute" switch, ✋ hands, 💬 Message, 👁 Student view, and End class on its own. The less used ones (each student's controls, Transcript, Zoom sound, reactions, the side panel, Settings) are in **⋯ More**.
+- **👥 Gallery | Speaker**: Gallery shows every student the same size; Speaker shows one student big (whoever is talking, else a hand up) with the rest in a strip, and 📌 Pin big keeps one there. The buttons on each student tile now have words when there is room (Mute, Let talk, Cam off…).
+- Students get the same frame: their bar says 🎤 Mute / 🔇 Unmute, ✋ Raise hand, 💬 Teacher, and "👩‍🏫 Teacher big | 🔳 Everyone" on the video.
+- The Student view now takes at most about half of a small stage, so the tiles beside it keep room for their buttons.
+
 ## 🖥 v1.248.0 — In a live lesson, the reminder is "share your worksheet"
 
 - Zhi Kai (12 Dec 2026): he forgot to share his worksheet in a live lesson for a long time, and the live lesson is recorded anyway, so the "Not recording" reminder is the wrong one there.

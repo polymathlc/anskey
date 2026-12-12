@@ -18,6 +18,15 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🪟 Live class: the window moves, resizes and folds at EVERY size (v1.249.0)
+
+- Zhi Kai: "I still cannot minimise and resize the small rectangle … gallery and unmute etc still not instinctive. Revamp". The small view was pinned bottom-right, `wireDrag`/`wireResize` only worked in 'float', and the one 22px corner grip was hidden in mini.
+- **Pure** (`live-class.js`): `WIN_VIEWS` ('bar' | 'mini' | 'float' | 'full'), `WIN_VIEW_INFO` (words + titles), `cleanWinView`, `winMin(view, role)`, `winEdgesFor(view)` (full → none, bar → e/w), `winDefaultBox`, `moveWinBox` (on screen, `WIN_SNAP`), `resizeWinBox` (ONLY the pulled edges move, measured from the pull's start), `winKeyStep`, `winGripWords`, `TEACHER_VIEWS` / `cleanTeacherView` (`prefs.tview`), `spotlightPick`, `micCtlWords` / `camCtlWords` (the button says what a press DOES).
+- **The window**: `S.viewBtns` (`.vcViewBtn[data-win-view]`) on the head, `S.moveGrip` ⠿ (keys), 8 `.vcEdge[data-edge]` handles (se is also `.vcGrip`), pointer capture + `touch-action:none` so a finger works, bigger under `(pointer: coarse)`. `shownView()` (a phone shows 'float' as full), `boxSlot` / `boxKey` (`winKey()`, `+':mini'`, `+':bar'`), `placeWindow`, `paintViewSeg`, `setView`, `rememberBox`, `onMoveKey`, `paintHeadQuick` (the Bar's own buttons; a tap on the Bar returns to `S.lastOpenView`). Never re-pin a size or skip a size in `wireDrag` / `wireResize`.
+- **The bar**: `group(label)` → `.vcGroup` with a legend-style `.vcGroupLabel` (costs no height), `lctl` (icon + word spans), `segCtl` (`.vcSegCtl/.vcSegOpt`). Teacher: YOU · SHARE · VIEW (Gallery | Speaker) · STUDENTS · ⋯ More (`paintMoreBox`, `.vcMoreBox`) · End class; the teacher's bar spans the window under `.vcLiveRow` (stage + side). The mute rule is `.vcRuleSwitch` / `.vcRuleKnob` — NOT `.vcSwitch`, which is an older 46px class. `showSide` / `prefs.sideOff` hide the side panel. Mini hides everything but `.vcCore` controls. Speaker view: `speakerSpot`, `speakerFollow` (from `onSpeakers`), `.vcSpeakerGrid`, 📌 `vcPinBtn`.
+- The Student view is capped at 46% of the stage on screens over 760px (`.vcPv` and the grid's padding agree) or it covers the tiles' buttons.
+- Run `node --test tools/live-class-tests.mjs tools/web-share-tests.mjs`, `node tools/live-class-window-check.mjs` (mouse, keys, iPad touch via CDP, phone: every size moves and resizes, remembered, Bar tap opens) and `node tools/live-class-check.mjs` (the live Small window keeps Mute/Mute all/Message, moves; the Bar keeps Mute and Sharing; ▢ Open).
+
 ## 🔗 Links in live class messages (v1.246.0)
 
 - Zhi Kai sends quiz links by 💬 message and students had to copy and paste them. Pure `linkParts(text)` (live-class.js,

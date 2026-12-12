@@ -503,12 +503,9 @@
 .vcWin[data-view="mini"] .vcSideGrip { display: none; }
 .vcWin[data-view="mini"] .vcQ { padding: 10px 12px; gap: 8px; }
 .vcWin[data-view="mini"] .vcQText { font-size: 14px; }
-.vcGrip {
-  position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; cursor: nwse-resize; z-index: 8; touch-action: none;
-  background: linear-gradient(135deg, transparent 50%, var(--ink-faint, #8a8a84) 50%, transparent 58%, transparent 66%, var(--ink-faint, #8a8a84) 66%, transparent 74%);
-  opacity: .55;
-}
-.vcWin[data-view="full"] .vcGrip, .vcWin[data-view="mini"] .vcGrip { display: none; }
+/* 🪟 v1.249.0: the resize handles (every edge and corner) and the visible
+   corner grip are at the end of this file, in "A window you can move,
+   resize and fold". */
 
 /* the 🎥 button glows while a class is running */
 .vcLiveNow { position: relative; }
@@ -1410,7 +1407,7 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 /* v1.228.0: the tiles move over beside an open 👁 Student view, so the
    per-student controls on each tile stay reachable. */
 @media (min-width: 760px) {
-  .vcPvOpen > .vcGrid { padding-left: calc(min(var(--pv-w, 340px), 100% - 24px) + 24px); }
+  .vcPvOpen > .vcGrid { padding-left: calc(min(var(--pv-w, 340px), 100% - 24px, 46%) + 24px); }
 }
 /* "👀 Left the lesson" steps down below the 💬 button on the teacher's tiles. */
 .vcWin[data-role="teacher"] .vcTile.vcOutNow::before { top: 44px; }
@@ -1508,3 +1505,285 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 .vcSideGrip:hover::after, .vcSideGrip.on::after { background: var(--accent-deep, #e8a54b); }
 @media (max-width: 760px) { .vcSideGrip { display: none; } }
 @media (prefers-reduced-motion: reduce) { .vcCtl.vcShare.vcShareLive { animation: none; } }
+
+/* =====================================================================
+   🪟 v1.249.0 — A window you can move, resize and fold, and a bar whose
+   buttons say what they do.
+   Zhi Kai: "Live lessons I still cannot minimise and resize the small
+   rectangle … gallery and unmute etc still not instinctive. Revamp".
+   - The title bar has a visible ⠿ grip and drags in EVERY size but full
+     screen (the small window used to be pinned to the corner).
+   - Every edge and corner resizes (.vcEdge); the bottom-right corner is a
+     visible grip so there is always one to find. Bigger on a finger.
+   - The four sizes are labelled buttons: ▬ Bar · ▭ Small · ▢ Window · ⤢ Full.
+   - The control bar is captioned groups, every button with a word.
+   ===================================================================== */
+
+/* ---------- the title bar: a grip, the sizes ---------- */
+.vcHead { container-type: inline-size; container-name: vchead; min-height: 54px; box-sizing: border-box; }
+.vcWin:not([data-view="full"]) .vcHead { cursor: grab; }
+.vcWin.vcMoving, .vcWin.vcMoving .vcHead { cursor: grabbing; }
+.vcWin.vcMoving { box-shadow: 0 18px 48px rgba(0, 0, 0, .28); transition: none; }
+.vcWin.vcMoving .vcBody, .vcWin.vcResizing .vcBody { pointer-events: none; }
+.vcMoveGrip {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 36px; margin-left: -6px;
+  border-radius: 9px;
+  color: var(--ink-faint, #8a8a84); font-size: 20px; line-height: 1; letter-spacing: -2px;
+  background: var(--bg-soft, #f6f5f2);
+  border: 1px dashed var(--line-strong, #d9d8d2);
+  cursor: grab; touch-action: none;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.vcMoveGrip[hidden] { display: none; }
+.vcHead:hover .vcMoveGrip, .vcMoveGrip:focus-visible { color: var(--ink, #1a1a1a); border-color: var(--accent-deep, #e8a54b); background: var(--accent, #ffe0b2); outline: none; }
+.vcViewSeg {
+  display: inline-flex; gap: 2px; padding: 3px;
+  border-radius: 12px; background: var(--bg-soft, #f2f1ed);
+  border: 1px solid var(--line, #ececea);
+}
+.vcViewBtn {
+  min-height: 32px; padding: 4px 10px; gap: 5px;
+  border: 0; border-radius: 9px; background: transparent;
+  font-size: 13px; font-weight: 700; color: var(--ink-soft, #55554f) !important;
+}
+.vcViewBtn:hover { background: var(--bg, #fff); box-shadow: none; color: var(--ink, #1a1a1a) !important; }
+.vcViewBtn.on { background: var(--bg, #fff); color: var(--ink, #1a1a1a) !important; box-shadow: 0 1px 4px rgba(0, 0, 0, .14); }
+.vcViewBtn[hidden] { display: none; }
+.vcViewIcon { font-size: 15px; line-height: 1; }
+/* A narrow title bar keeps the icons (each still has its words in its title). */
+@container vchead (max-width: 640px) {
+  .vcViewWord { display: none; }
+  .vcViewBtn { padding: 4px 8px; }
+}
+@container vchead (max-width: 420px) {
+  .vcNet { display: none; }
+}
+
+/* ---------- ▬ the folded bar ---------- */
+.vcHeadQuick { display: none; align-items: center; gap: 6px; flex: 0 0 auto; }
+.vcWin[data-view="bar"] .vcHeadQuick { display: flex; }
+.vcWin[data-view="bar"] .vcViewSeg { display: none; }
+.vcWin[data-view="bar"] .vcBody { display: none; }
+.vcWin[data-view="bar"] .vcHead { border-bottom: 0; height: 100%; padding-top: 8px; padding-bottom: 8px; }
+.vcWin[data-view="bar"] { border-radius: 999px; border-color: var(--accent-deep, #e8a54b); box-shadow: 0 8px 26px rgba(0, 0, 0, .2); }
+.vcWin[data-view="bar"][data-mode="live"] { border-width: 2px; }
+.vcWin[data-view="bar"] .vcTitle { cursor: pointer; }
+.vcWin[data-view="bar"] .vcMoveGrip { border-radius: 999px; margin-left: -4px; }
+.vcQuickBtn { min-height: 34px; padding: 4px 11px; font-size: 13px; border-radius: 999px; }
+.vcQuickBtn.off { background: #fdecea; border-color: #f3c3c1; }
+.vcQuickHot { background: var(--accent, #ffe0b2); border-color: var(--accent-deep, #e8a54b); }
+.vcQuickOpen { background: #1565c0; border-color: #0d47a1; color: #fff !important; }
+.vcQuickOpen:hover { background: #0d47a1; }
+.vcQuickChip { font-size: 12px; font-weight: 800; color: #c62828; white-space: nowrap; }
+@container vchead (max-width: 430px) {
+  .vcWin[data-view="bar"] .vcTitleText { display: none; }
+}
+
+/* ---------- resize from every edge and corner ---------- */
+.vcEdge { position: absolute; z-index: 9; touch-action: none; }
+.vcEdge[data-edge="n"] { top: 0; left: 18px; right: 18px; height: 6px; cursor: ns-resize; }
+.vcEdge[data-edge="s"] { bottom: 0; left: 18px; right: 28px; height: 8px; cursor: ns-resize; }
+.vcEdge[data-edge="e"] { right: 0; top: 18px; bottom: 28px; width: 8px; cursor: ew-resize; }
+.vcEdge[data-edge="w"] { left: 0; top: 18px; bottom: 18px; width: 8px; cursor: ew-resize; }
+.vcEdge[data-edge="ne"] { right: 0; top: 0; width: 18px; height: 18px; cursor: nesw-resize; }
+.vcEdge[data-edge="nw"] { left: 0; top: 0; width: 18px; height: 18px; cursor: nwse-resize; }
+.vcEdge[data-edge="sw"] { left: 0; bottom: 0; width: 18px; height: 18px; cursor: nesw-resize; }
+.vcEdge.vcGrip {
+  right: 0; bottom: 0; width: 28px; height: 28px; cursor: nwse-resize; z-index: 10;
+  border-top-left-radius: 10px;
+  background:
+    linear-gradient(135deg, transparent 46%, var(--ink-soft, #55554f) 46%, var(--ink-soft, #55554f) 52%, transparent 52%, transparent 62%, var(--ink-soft, #55554f) 62%, var(--ink-soft, #55554f) 68%, transparent 68%, transparent 78%, var(--ink-soft, #55554f) 78%, var(--ink-soft, #55554f) 84%, transparent 84%),
+    rgba(255, 255, 255, .82);
+  opacity: .8;
+  transition: opacity .15s, transform .15s;
+}
+.vcEdge.vcGrip:hover, .vcWin.vcResizing .vcEdge.vcGrip { opacity: 1; transform: scale(1.08); transform-origin: 100% 100%; }
+.vcWin.vcResizing { outline: 3px solid var(--accent-deep, #e8a54b); outline-offset: -3px; }
+.vcWin[data-view="full"] .vcEdge { display: none; }
+.vcWin[data-view="bar"] .vcEdge:not([data-edge="e"]):not([data-edge="w"]) { display: none; }
+.vcWin[data-view="bar"] .vcEdge[data-edge="e"], .vcWin[data-view="bar"] .vcEdge[data-edge="w"] { top: 8px; bottom: 8px; width: 12px; }
+@media (pointer: coarse) {
+  /* A fingertip is wider than a mouse pointer: fatter edges, a bigger grip. */
+  .vcEdge[data-edge="s"] { height: 14px; right: 40px; }
+  .vcEdge[data-edge="e"] { width: 14px; bottom: 40px; }
+  .vcEdge[data-edge="w"] { width: 14px; }
+  .vcEdge[data-edge="ne"], .vcEdge[data-edge="nw"], .vcEdge[data-edge="sw"] { width: 28px; height: 28px; }
+  .vcEdge.vcGrip { width: 40px; height: 40px; opacity: .95; }
+  .vcMoveGrip { width: 38px; height: 40px; }
+  .vcViewBtn { min-height: 38px; }
+}
+@keyframes vcSettle { from { transform: scale(.985); opacity: .7; } to { transform: none; opacity: 1; } }
+.vcWin.vcViewChanged { animation: vcSettle .18s ease-out; }
+
+/* ---------- ▭ the small window: the stage and the main buttons ---------- */
+.vcWin[data-view="mini"] .vcBar .vcCtl:not(.vcCore):not(.vcShare),
+.vcWin[data-view="mini"] .vcSegCtl,
+.vcWin[data-view="mini"] .vcGroupLabel,
+.vcWin[data-view="mini"] .vcCtl:not(.vcMicCtl):not(.vcMuteAll):not(.vcHandCtl) .vcCtlWord:not(.vcKeep) { display: none; }
+.vcWin[data-view="mini"] .vcGroup { padding: 0; border: 0; background: transparent; }
+.vcWin[data-view="mini"] .vcGroup:empty, .vcWin[data-view="mini"] .vcGroupTools { display: none; }
+.vcWin[data-view="mini"] .vcBarGap { display: block; }
+.vcWin[data-view="mini"] .vcBar { padding: 6px 8px; gap: 4px; justify-content: space-between; }
+
+/* ---------- the control bar: captioned groups, words beside icons ---------- */
+.vcBar { align-items: center; gap: 12px 8px; padding-top: 16px; container-type: inline-size; container-name: vcbar; }
+/* A group is a soft box with its caption sitting ON its top border, like a
+   fieldset legend, so the captions cost no height. */
+.vcGroup {
+  position: relative;
+  display: flex; align-items: center;
+  padding: 7px 6px 5px; border-radius: 12px;
+  background: var(--bg-soft, #f7f6f3);
+  border: 1px solid var(--line, #ececea);
+  min-width: 0;
+}
+.vcGroupLabel {
+  position: absolute; left: 10px; top: -8px;
+  padding: 0 5px; border-radius: 5px;
+  background: var(--bg, #fff);
+  font-size: 10px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; line-height: 14px;
+  color: var(--ink-faint, #8a8a84);
+  pointer-events: none;
+}
+.vcGroupBtns { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+/* Never squeeze a button narrower than its words (min-width would let it). */
+.vcGroupBtns > *, .vcBar > .vcCtl { flex: 0 0 auto; }
+.vcGroup .vcCtl { min-height: 38px; padding: 5px 10px; }
+.vcCtl { gap: 6px; }
+.vcCtl .vcCtlIcon { font-size: 16px; line-height: 1; }
+.vcCtl .vcCtlWord { font-size: 13.5px; font-weight: 700; }
+.vcCtl .vcCtlWord:empty { display: none; }
+.vcCtl.vcMicCtl.off, .vcCtl.vcCamCtl.off { color: #a12020; }
+.vcCtl.vcMicCtl:not(.off), .vcCtl.vcCamCtl:not(.off) { background: #e8f5ec; border-color: #9fd5b0; }
+.vcCtl.vcMuteAll { color: #a12020; }
+.vcGroup .vcCtl.vcWinShare { white-space: nowrap; width: auto; margin-left: 0; font-size: 13px; line-height: 1.2; padding: 5px 10px; }
+.vcCtl.vcMoreCtl { font-weight: 800; }
+.vcCtl.vcMoreCtl.vcMoreBusy { background: #fff6e6; border-color: var(--accent-deep, #e8a54b); }
+.vcBar .vcEnd { min-height: 42px; padding: 6px 18px; font-weight: 800; }
+
+/* ⋯ the More menu: whole buttons with their words and how things stand. */
+.vcMoreBox { width: min(330px, calc(100% - 24px)); gap: 6px; padding: 12px 12px 14px; }
+.vcMoreHead { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 4px 6px; }
+.vcMoreHead b { font-size: 15px; }
+.vcMoreItem { justify-content: flex-start; width: 100%; min-height: 46px; padding: 6px 12px; text-align: left; white-space: normal; gap: 12px; }
+.vcMoreItem .vcCtlIcon { font-size: 20px; width: 26px; text-align: center; }
+.vcMoreWords { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.vcMoreNote { font-size: 12px; font-weight: 500; color: var(--ink-soft, #55554f); }
+.vcMoreItem.on { background: var(--accent, #ffe0b2); border-color: var(--accent-deep, #e8a54b); }
+
+/* A switch that SAYS the rule: "Students can unmute" with a sliding knob. */
+.vcRuleSwitch { gap: 8px; padding-right: 8px; }
+.vcRuleKnob {
+  position: relative; flex: 0 0 auto;
+  width: 34px; height: 20px; border-radius: 999px;
+  background: #43a047; transition: background .15s;
+}
+.vcRuleKnob::after {
+  content: ''; position: absolute; top: 2px; left: 16px;
+  width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: left .15s;
+}
+.vcRuleSwitch.vcLocked .vcRuleKnob { background: #c62828; }
+.vcRuleSwitch.vcLocked .vcRuleKnob::after { left: 2px; }
+.vcCtl.vcRuleSwitch.on { background: #fdecea; }
+
+/* Two choices side by side, the one in use lit: Gallery | Speaker. */
+.vcSegCtl {
+  display: inline-flex; gap: 2px; padding: 3px;
+  border-radius: 11px; background: var(--bg, #fff); border: 1px solid var(--line, #ececea);
+}
+.vcSegOpt {
+  min-height: 34px; padding: 4px 10px; gap: 6px;
+  border: 0; border-radius: 8px; background: transparent;
+  font-size: 13px; color: var(--ink-soft, #55554f) !important;
+}
+.vcSegOpt:hover { box-shadow: none; background: var(--bg-soft, #f6f5f2); }
+.vcSegOpt.on { background: #1565c0; color: #fff !important; }
+.vcSegOpt.on:hover { background: #0d47a1; }
+.vcSegOpt .vcCtlIcon { font-size: 15px; }
+.vcSegOpt .vcCtlWord { font-weight: 700; }
+
+/* A narrow bar keeps the words on the buttons that matter most. */
+@container vcbar (max-width: 520px) {
+  .vcGroup .vcCtl:not(.vcMicCtl):not(.vcCamCtl):not(.vcMuteAll):not(.vcMicLockCtl) .vcCtlWord:not(.vcKeep) { display: none; }
+}
+
+/* ---------- 👥 the teacher's Speaker view ---------- */
+.vcGrid.vcSpeakerGrid { grid-template-rows: minmax(0, 1fr) auto; align-content: stretch; }
+.vcGrid.vcSpeakerGrid .vcTile { max-height: 140px; }
+.vcGrid.vcSpeakerGrid .vcTile.vcSpot { grid-column: 1 / -1; aspect-ratio: auto; max-height: none; min-height: 0; height: 100%; }
+.vcGrid.vcSpeakerGrid .vcTile.vcSpot .vcTileMedia .vcVideo { object-fit: contain; background: #000; }
+.vcTile.vcPinned { outline-color: #1565c0; }
+.vcTileBtn.vcPinBtn.hot { background: #1565c0; color: #fff; }
+
+/* ---------- the tile's own controls, with words when there is room ---------- */
+.vcTile { container-type: inline-size; container-name: vctile; }
+.vcTileCtl { opacity: 1; }
+.vcTileBtn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.vcTileWord { display: none; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+@container vctile (min-width: 300px) {
+  .vcTileWord { display: inline; }
+  .vcTileBtn { padding: 0 8px; }
+}
+@container vctile (max-width: 170px) {
+  .vcTileBtn { min-width: 24px; height: 24px; font-size: 12px; }
+}
+
+/* ---------- ◧ the side panel folded away ---------- */
+.vcWin.vcSideOff[data-mode="live"] .vcSide,
+.vcWin.vcSideOff[data-mode="live"] .vcSideGrip { display: none; }
+
+/* ---------- dark ---------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .vcGroup, :root:not([data-theme="light"]) .vcViewSeg { background: rgba(255, 255, 255, .05); }
+  :root:not([data-theme="light"]) .vcCtl.vcMicCtl:not(.off), :root:not([data-theme="light"]) .vcCtl.vcCamCtl:not(.off) { background: #1d3a26; border-color: #3b7a4d; }
+  :root:not([data-theme="light"]) .vcEdge.vcGrip { background-color: rgba(40, 40, 40, .85); }
+}
+:root[data-theme="dark"] .vcGroup, :root[data-theme="dark"] .vcViewSeg { background: rgba(255, 255, 255, .05); }
+:root[data-theme="dark"] .vcCtl.vcMicCtl:not(.off), :root[data-theme="dark"] .vcCtl.vcCamCtl:not(.off) { background: #1d3a26; border-color: #3b7a4d; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vcWin.vcViewChanged { animation: none; }
+  .vcRuleKnob, .vcRuleKnob::after { transition: none; }
+}
+
+/* 🎛 v1.249.0: the teacher's bar spans the whole window, under the students
+   and the side panel (.vcLiveRow holds those two side by side). */
+.vcWin[data-mode="live"][data-role="teacher"] .vcBody { flex-direction: column; }
+.vcLiveRow { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: row; }
+.vcWin[data-mode="live"][data-role="teacher"] .vcBar { border-top: 1px solid var(--line, #ececea); }
+@media (max-width: 760px) {
+  .vcLiveRow { flex-direction: column; }
+  .vcWin[data-role="teacher"] .vcLiveRow .vcLive { flex: 0 0 46%; }
+}
+.vcWin[data-view="mini"] .vcLiveRow .vcSide, .vcWin[data-view="mini"] .vcLiveRow .vcSideGrip { display: none; }
+
+/* 👥 Gallery | Speaker, top right of the picture. */
+.vcStageView { position: absolute; top: 10px; right: 10px; z-index: 7; }
+.vcStageView:empty { display: none; }
+.vcStageView .vcSegCtl { background: rgba(20, 22, 26, .72); border-color: rgba(255, 255, 255, .25); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+.vcStageView .vcSegOpt { color: #e8e9ec !important; }
+.vcStageView .vcSegOpt:hover { background: rgba(255, 255, 255, .14); }
+.vcStageView .vcSegOpt.on { background: #1565c0; color: #fff !important; }
+.vcWin[data-view="mini"] .vcStageView .vcCtlWord { display: none; }
+.vcWin[data-view="mini"] .vcStageView .vcSegCtl { display: inline-flex; }
+/* The tiles' own top-right Message button must never sit under it. */
+.vcWin[data-role="teacher"] .vcGrid { padding-top: 54px; }
+.vcWin[data-role="student"] .vcStage.vcGallery .vcGrid { padding-top: 54px; }
+.vcWin[data-role="student"] .vcStageView { right: auto; left: 10px; }
+/* The bar keeps clear of the window's resize grip in the corner. */
+.vcWin:not([data-view="full"]) .vcBar { padding-right: 36px; }
+.vcGroupView .vcSegCtl { background: var(--bg, #fff); }
+
+/* v1.249.0: the Student view never takes more than about half a small stage,
+   so the tiles beside it keep room for their buttons. */
+@media (min-width: 761px) { .vcPv:not(.min) { width: min(var(--pv-w, 340px), calc(100% - 24px), 46%); min-width: 0; } }
+/* Tighter groups so a normal window holds the bar in two rows. */
+.vcBar { gap: 12px 6px; }
+.vcGroup { padding: 7px 4px 4px; }
+.vcGroupBtns { gap: 4px; }
+.vcGroup .vcCtl { padding: 5px 8px; }
+.vcGroup .vcCtl.vcWinShare { padding: 5px 8px; }
+.vcBar > .vcCtl.vcMoreCtl { min-height: 38px; padding: 5px 10px; }

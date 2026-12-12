@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.247.0';
+  var VERSION = '1.249.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -2035,6 +2035,131 @@
     var y = Math.max(8, Math.min(vh - h - 8, Number(box.y) || 72));
     return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
   }
+
+  /* ---------- 🪟 v1.249.0: a window you can see how to move, resize and fold ----------
+     Zhi Kai, after v1.243.0: "I still cannot minimise and resize the small
+     rectangle … gallery and unmute etc still not instinctive. Revamp". The
+     small window (▁) was PINNED to the bottom-right corner: it could not be
+     dragged and had no resize handle at all, and the normal window could be
+     resized only from one faint 22px corner. Now every size but full screen
+     moves by its top bar (a visible ⠿ handle says so) and resizes from ANY
+     edge or corner, on a mouse and a finger alike, and the sizes are four
+     labelled buttons in the title bar instead of two cryptic icons:
+       ▬ Bar      — just the title bar, with the microphone and what waits
+       ▭ Small    — the stage and the main buttons
+       ▢ Window   — everything
+       ⤢ Full     — the whole screen
+     Each size remembers its own place on this device, so folding the class
+     away and back never loses where the teacher put it. */
+  var WIN_VIEWS = ['bar', 'mini', 'float', 'full'];
+  var WIN_VIEW_INFO = {
+    bar: { icon: '▬', label: 'Bar', title: 'Fold the class into a thin bar you can park anywhere — the class keeps running' },
+    mini: { icon: '▭', label: 'Small', title: 'A small window you can drag anywhere and resize from any edge' },
+    float: { icon: '▢', label: 'Window', title: 'The whole window: drag its top bar to move it, pull any edge or corner to resize it' },
+    full: { icon: '⤢', label: 'Full screen', title: 'Fill the whole screen' }
+  };
+  var WIN_BAR_H = 56;
+  var WIN_SNAP = 14;
+  var WIN_STEP = 24;
+  var WIN_EDGES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
+  var WIN_MIN = { bar: { w: 300, h: WIN_BAR_H }, mini: { w: 240, h: 170 }, teacher: { w: 520, h: 300 }, student: { w: 320, h: 300 } };
+  function cleanWinView(v) { return WIN_VIEWS.indexOf(v) !== -1 ? v : 'float'; }
+  // The smallest a window may be dragged down to, for its size and its person.
+  function winMin(view, role) {
+    view = cleanWinView(view);
+    if (view === 'bar') return { w: WIN_MIN.bar.w, h: WIN_MIN.bar.h };
+    if (view === 'mini') return { w: WIN_MIN.mini.w, h: WIN_MIN.mini.h };
+    var m = role === 'teacher' ? WIN_MIN.teacher : WIN_MIN.student;
+    return { w: m.w, h: m.h };
+  }
+  // Which edges a size can be pulled from: a bar only gets longer or
+  // shorter, full screen not at all.
+  function winEdgesFor(view) {
+    view = cleanWinView(view);
+    if (view === 'full') return [];
+    if (view === 'bar') return ['e', 'w'];
+    return WIN_EDGES.slice();
+  }
+  // Where a size first appears when nothing is remembered. The bar and the
+  // small window park bottom-right, out of the worksheet's way.
+  function winDefaultBox(view, vw, vh) {
+    vw = Math.max(320, Number(vw) || 1024); vh = Math.max(320, Number(vh) || 768);
+    view = cleanWinView(view);
+    if (view === 'bar') { var bw = Math.min(460, vw - 16); return { x: Math.round(vw - bw - 12), y: Math.round(vh - WIN_BAR_H - 12), w: Math.round(bw), h: WIN_BAR_H }; }
+    var mw = Math.min(400, vw - 16), mh = Math.min(300, vh - 16);
+    return { x: Math.round(vw - mw - 12), y: Math.round(vh - mh - 12), w: Math.round(mw), h: Math.round(mh) };
+  }
+  // A drag of the title bar: the window follows the pointer, never leaves
+  // the screen, and snaps flush to an edge it comes within WIN_SNAP of.
+  function moveWinBox(box, dx, dy, vw, vh, snap) {
+    var w = Math.max(1, Number(box.w) || 1), h = Math.max(1, Number(box.h) || 1);
+    snap = snap == null ? WIN_SNAP : snap;
+    var maxX = Math.max(8, vw - w - 8), maxY = Math.max(8, vh - h - 8);
+    var x = Math.max(8, Math.min(maxX, (Number(box.x) || 0) + (Number(dx) || 0)));
+    var y = Math.max(8, Math.min(maxY, (Number(box.y) || 0) + (Number(dy) || 0)));
+    if (snap > 0) {
+      if (x - 8 < snap) x = 8; else if (maxX - x < snap) x = maxX;
+      if (y - 8 < snap) y = 8; else if (maxY - y < snap) y = maxY;
+    }
+    return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+  }
+  // A pull on an edge or a corner, measured from where the pull STARTED.
+  // Only the pulled edges move (the opposite edge stays where it was), each
+  // stops at the smallest size, and none goes off the screen.
+  function resizeWinBox(box, edge, dx, dy, min, vw, vh) {
+    edge = WIN_EDGES.indexOf(edge) !== -1 ? edge : 'se';
+    min = min || { w: 240, h: 170 };
+    var l = Number(box.x) || 0, t = Number(box.y) || 0;
+    var r = l + (Number(box.w) || min.w), b = t + (Number(box.h) || min.h);
+    dx = Number(dx) || 0; dy = Number(dy) || 0;
+    if (edge.indexOf('e') !== -1) r = Math.min(Math.max(vw - 8, l + min.w), Math.max(l + min.w, r + dx));
+    if (edge.indexOf('w') !== -1) l = Math.max(Math.min(8, r - min.w), Math.min(r - min.w, l + dx));
+    if (edge.indexOf('s') !== -1) b = Math.min(Math.max(vh - 8, t + min.h), Math.max(t + min.h, b + dy));
+    if (edge.indexOf('n') !== -1) t = Math.max(Math.min(8, b - min.h), Math.min(b - min.h, t + dy));
+    return { x: Math.round(l), y: Math.round(t), w: Math.round(r - l), h: Math.round(b - t) };
+  }
+  // The arrow keys on the ⠿ handle: move by a step, or with Shift resize.
+  function winKeyStep(key, shift) {
+    var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+    if (!d) return null;
+    return shift ? { dx: 0, dy: 0, dw: d[0] * WIN_STEP, dh: d[1] * WIN_STEP } : { dx: d[0] * WIN_STEP, dy: d[1] * WIN_STEP, dw: 0, dh: 0 };
+  }
+  // The words on the title bar's grip, for each size.
+  function winGripWords(view) {
+    view = cleanWinView(view);
+    if (view === 'full') return 'Full screen — press ▢ Window to move it';
+    if (view === 'bar') return 'Drag to move the bar · tap it to open the class · pull its ends to make it longer';
+    return 'Drag here to move the window · pull any edge or corner to resize · arrow keys move it, Shift+arrows resize';
+  }
+
+  /* ---------- 👥 v1.249.0: the teacher's own Gallery / Speaker view ----------
+     The teacher could only see every student in equal tiles. Speaker view
+     puts ONE student big (the one pinned, else the one talking, else the
+     first hand up, else the first in the list) and the rest in a row under
+     them, as Zoom does. */
+  var TEACHER_VIEWS = ['gallery', 'speaker'];
+  function cleanTeacherView(v) { return TEACHER_VIEWS.indexOf(v) !== -1 ? v : 'gallery'; }
+  function spotlightPick(ids, pinned, talking, hands) {
+    ids = Array.isArray(ids) ? ids.filter(Boolean) : [];
+    if (!ids.length) return '';
+    if (pinned && ids.indexOf(pinned) !== -1) return pinned;
+    talking = talking || {}; hands = hands || {};
+    for (var i = 0; i < ids.length; i++) if (talking[ids[i]]) return ids[i];
+    for (var j = 0; j < ids.length; j++) if (hands[ids[j]]) return ids[j];
+    return ids[0];
+  }
+  // The bar's microphone and camera, in Zoom's own words: the button says
+  // what pressing it will DO, its icon says how things are now.
+  function micCtlWords(on, locked) {
+    if (on) return { icon: '🎤', label: 'Mute', title: 'You can be heard. Press to mute your microphone' };
+    if (locked) return { icon: '🔒🎤', label: 'Locked', title: 'Your teacher has turned off unmuting — raise your hand to ask to speak' };
+    return { icon: '🔇', label: 'Unmute', title: 'You are muted. Press to unmute your microphone' };
+  }
+  function camCtlWords(on, locked) {
+    if (on) return { icon: '📷', label: 'Stop video', title: 'Your camera is on. Press to turn it off' };
+    if (locked) return { icon: '🔒📷', label: 'Locked', title: 'Your teacher has turned cameras off for now' };
+    return { icon: '🚫', label: 'Start video', title: 'Your camera is off. Press to turn it on' };
+  }
   // A network quality word a child understands, from LiveKit's ConnectionQuality.
   function qualityWord(q) {
     q = str(q).toLowerCase();
@@ -2288,7 +2413,10 @@
       ptt: p.ptt !== false,
       // 🌐 v1.243.0: the teacher's side panel width (dragged, remembered) and
       // whether the students' videos show in their tiles (names only when off).
-      sideW: cleanSideW(p.sideW), tileVideo: p.tileVideo !== false };
+      sideW: cleanSideW(p.sideW), tileVideo: p.tileVideo !== false,
+      // 👥 v1.249.0: the teacher's Gallery / Speaker view, and the side panel
+      // folded away to give the class the whole window.
+      tview: cleanTeacherView(p.tview), sideOff: p.sideOff === true };
   }
   // The side panel's width in pixels, or 0 = the stylesheet's own (380).
   var SIDE_W = { min: 260, max: 760 };
@@ -3044,6 +3172,12 @@
     LEAVE_MIN_MS: LEAVE_MIN_MS, cleanLeaves: cleanLeaves, personLeave: personLeave, isAwayNow: isAwayNow, cleanOut: cleanOut, outForAnswer: outForAnswer, outWords: outWords, leaveSummary: leaveSummary,
     gridFor: gridFor, clampBox: clampBox, qualityWord: qualityWord, publishPlan: publishPlan, minuteMB: minuteMB, SCREEN: SCREEN, wantTrack: wantTrack,
     cleanSideW: cleanSideW, sideDrag: sideDrag, SIDE_W: SIDE_W,
+    // 🪟 v1.249.0: the window that moves, resizes and folds; the teacher's views.
+    WIN_VIEWS: WIN_VIEWS, WIN_VIEW_INFO: WIN_VIEW_INFO, WIN_BAR_H: WIN_BAR_H, WIN_SNAP: WIN_SNAP, WIN_EDGES: WIN_EDGES, WIN_MIN: WIN_MIN,
+    cleanWinView: cleanWinView, winMin: winMin, winEdgesFor: winEdgesFor, winDefaultBox: winDefaultBox, moveWinBox: moveWinBox,
+    resizeWinBox: resizeWinBox, winKeyStep: winKeyStep, winGripWords: winGripWords,
+    TEACHER_VIEWS: TEACHER_VIEWS, cleanTeacherView: cleanTeacherView, spotlightPick: spotlightPick,
+    micCtlWords: micCtlWords, camCtlWords: camCtlWords,
     shareConstraints: shareConstraints, windowShareConstraints: windowShareConstraints, shareWords: shareWords, surfaceWords: surfaceWords, WEB: WEB, WINDOW_SHARE: WINDOW_SHARE,
     filterNames: filterNames, cleanPrefs: cleanPrefs,
     cleanTrialCode: cleanTrialCode, trialFromSearch: trialFromSearch,
@@ -3125,7 +3259,7 @@
     var S = {
       mode: 'closed',          // closed | setup | start | wait | pick | joining | live | ended
       role: 'none',
-      win: null, box: null, view: 'float',
+      win: null, box: null, miniBox: null, barBox: null, view: 'float', lastOpenView: 'float', spotlight: '',
       LK: null, room: null, url: '', identity: '', name: '', kind: '', rosterId: '', slot: '', epoch: 0, room_name: '',
       prefs: cleanPrefs(storedPrefs),
       // 🧪 demo mode (v1.223.0): S.demo — this window is in the demo room;
@@ -3174,6 +3308,17 @@
       w.hidden = true;
 
       var head = el('div', 'vcHead');
+      S.head = head;
+      // 🪟 v1.249.0: a handle that LOOKS like something to hold. It is a
+      // button for the keyboard (arrows move, Shift+arrows resize) and the
+      // whole title bar around it drags just the same.
+      S.moveGrip = el('div', 'vcMoveGrip', '⠿');
+      S.moveGrip.tabIndex = 0;
+      S.moveGrip.setAttribute('role', 'button');
+      S.moveGrip.setAttribute('aria-label', 'Move the class window');
+      S.moveGrip.title = winGripWords('float');
+      S.moveGrip.addEventListener('keydown', function (e) { onMoveKey(e); });
+      head.appendChild(S.moveGrip);
       var title = el('div', 'vcTitle');
       title.appendChild(el('span', 'vcLiveDot'));
       // 🧪 Says DEMO on every demo window, so a demo is never mistaken for a class.
@@ -3186,19 +3331,46 @@
       S.netBadge = el('span', 'vcNet');
       title.appendChild(S.netBadge);
       head.appendChild(title);
+      // ▬ What the folded bar carries: the microphone, what is waiting, Open.
+      S.headQuick = el('div', 'vcHeadQuick');
+      head.appendChild(S.headQuick);
       var hb = el('div', 'vcHeadBtns');
-      S.miniBtn = btn('vcIcon', '▁', 'Make the window small', function () { setView(S.view === 'mini' ? 'float' : 'mini'); });
-      S.fullBtn = btn('vcIcon', '⤢', 'Full screen', function () { setView(S.view === 'full' ? 'float' : 'full'); });
+      // The four sizes, each a labelled button; the one in use is lit.
+      S.viewSeg = el('div', 'vcViewSeg');
+      S.viewSeg.setAttribute('role', 'group');
+      S.viewSeg.setAttribute('aria-label', 'Window size');
+      S.viewBtns = {};
+      WIN_VIEWS.forEach(function (v) {
+        var info = WIN_VIEW_INFO[v];
+        var b = btn('vcViewBtn', null, info.title, function () { setView(v === 'full' && S.view === 'full' ? 'float' : v); });
+        b.dataset.winView = v;
+        b.appendChild(el('span', 'vcViewIcon', info.icon));
+        b.appendChild(el('span', 'vcViewWord', info.label));
+        b.setAttribute('aria-label', info.label + ' — ' + info.title);
+        S.viewBtns[v] = b;
+        S.viewSeg.appendChild(b);
+      });
+      hb.appendChild(S.viewSeg);
       S.closeBtn = btn('vcIcon vcClose', '✕', 'Leave the class', function () { leaveAsk(); });
-      hb.appendChild(S.miniBtn); hb.appendChild(S.fullBtn); hb.appendChild(S.closeBtn);
+      hb.appendChild(S.closeBtn);
       head.appendChild(hb);
       w.appendChild(head);
 
       S.body = el('div', 'vcBody');
       w.appendChild(S.body);
-      S.grip = el('div', 'vcGrip');
-      S.grip.setAttribute('aria-hidden', 'true');
-      w.appendChild(S.grip);
+      // 🪟 Every edge and every corner pulls. The bottom-right corner is
+      // drawn as a visible grip (`.vcGrip`) so there is always one to find.
+      S.edges = {};
+      WIN_EDGES.forEach(function (edge) {
+        var h = el('div', edge === 'se' ? 'vcEdge vcGrip' : 'vcEdge');
+        h.dataset.edge = edge;
+        h.setAttribute('aria-hidden', 'true');
+        h.title = edge === 'se' ? 'Drag to resize the window' : '';
+        S.edges[edge] = h;
+        w.appendChild(h);
+        wireResize(h, edge);
+      });
+      S.grip = S.edges.se;
       S.audioBox = el('div', 'vcAudioBox');
       S.audioBox.setAttribute('aria-hidden', 'true');
       w.appendChild(S.audioBox);
@@ -3214,11 +3386,12 @@
           if (type === 'keydown' && e.key === 'Escape') {
             if (S.quick) { closeQuickMsg(); return; }
             if (S.setOpen) { S.setOpen = false; paintSettings(); paintControls(); return; }
+            if (S.moreOpen) { S.moreOpen = false; paintMoreBox(); paintControls(); return; }
             if (S.reactOpen) { S.reactOpen = false; paintReactBox(); paintControls(); return; }
             var t = e.target;
             if (S.bigPhoto) { closeBigPhoto(); return; }
             if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { t.blur(); return; }
-            if (S.mode === 'live') setView('mini');
+            if (S.mode === 'live' && S.view !== 'bar' && S.view !== 'mini') setView('mini');
           }
         });
       });
@@ -3227,7 +3400,6 @@
         w.addEventListener(type, function (e) { e.stopPropagation(); }, { passive: true });
       });
       wireDrag(head);
-      wireResize(S.grip);
       document.body.appendChild(w);
       S.win = w;
       root.addEventListener('resize', function () { if (!S.win.hidden) { placeWindow(); sizePip(); } });
@@ -3247,68 +3419,206 @@
       if (S.role === 'teacher') return { w: Math.min(1100, vw * 0.72), h: Math.min(760, vh * 0.8), x: vw * 0.26, y: 70 };
       return studentWinBox(vw, vh);
     }
+    // 🪟 The size actually drawn: a phone has no room for a floating window,
+    // so "Window" fills its screen (the bar and the small window still float).
+    function shownView() { return phone() && S.view === 'float' ? 'full' : S.view; }
+    function boxSlot(view) { return view === 'mini' ? 'miniBox' : view === 'bar' ? 'barBox' : 'box'; }
+    function boxKey(view) { return view === 'mini' ? winKey() + ':mini' : view === 'bar' ? winKey() + ':bar' : winKey(); }
+    // Each size keeps its own place: read once from this device, else the
+    // size's own default.
+    function boxOf(view) {
+      var slot = boxSlot(view);
+      if (!S[slot]) {
+        var vw = root.innerWidth || 1024, vh = root.innerHeight || 768;
+        var kept = S.demoAs ? null : readJson(local(), boxKey(view), null);
+        S[slot] = kept && typeof kept === 'object' ? kept : view === 'float' ? defaultBox() : winDefaultBox(view, vw, vh);
+      }
+      return S[slot];
+    }
+    function setBox(view, box) { S[boxSlot(view)] = box; }
     function placeWindow() {
       var w = S.win, vw = root.innerWidth || 1024, vh = root.innerHeight || 768;
-      w.dataset.view = phone() && S.view === 'float' ? 'full' : S.view;
+      var view = shownView();
+      w.dataset.view = view;
       w.dataset.role = S.role;
       w.dataset.mode = S.mode;
       w.dataset.demo = S.demo ? (S.demoAs ? 'student' : 'teacher') : '';
       if (S.demoTag) S.demoTag.hidden = !S.demo;
-      if (w.dataset.view === 'full') { w.style.left = w.style.top = w.style.width = w.style.height = ''; return; }
-      if (S.view === 'mini') {
-        var mw = Math.min(340, vw - 16), mh = 230;
-        var mb = clampBox({ x: vw - mw - 12, y: vh - mh - 12, w: mw, h: mh }, vw, vh, 220, 160);
-        w.style.left = mb.x + 'px'; w.style.top = mb.y + 'px'; w.style.width = mb.w + 'px'; w.style.height = mb.h + 'px';
-        return;
+      paintViewSeg();
+      if (view === 'full') { w.style.left = w.style.top = w.style.width = w.style.height = ''; return; }
+      var min = winMin(view, S.role);
+      var b = boxOf(view);
+      if (view === 'bar') b.h = WIN_BAR_H;
+      var cb = clampBox(b, vw, vh, Math.min(min.w, vw - 16), Math.min(min.h, vh - 16));
+      if (view === 'bar') cb.h = WIN_BAR_H;
+      setBox(view, cb);
+      w.style.left = cb.x + 'px'; w.style.top = cb.y + 'px'; w.style.width = cb.w + 'px'; w.style.height = cb.h + 'px';
+    }
+    // The four size buttons say which one is in use; the grip says what it does.
+    function paintViewSeg() {
+      if (!S.viewBtns) return;
+      var view = shownView();
+      WIN_VIEWS.forEach(function (v) {
+        var b = S.viewBtns[v];
+        var on = v === view;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        // On a phone "Window" IS the full screen: offer the three that differ.
+        b.hidden = phone() && v === 'float';
+      });
+      if (S.viewBtns.full) {
+        var full = view === 'full';
+        S.viewBtns.full.querySelector('.vcViewIcon').textContent = full ? '⤡' : '⤢';
+        S.viewBtns.full.title = full ? 'Leave full screen (back to the window)' : WIN_VIEW_INFO.full.title;
       }
-      if (!S.box) S.box = (S.demoAs ? null : readJson(local(), winKey(), null)) || defaultBox();
-      S.box = clampBox(S.box, vw, vh, S.role === 'teacher' ? 520 : 320, 300);
-      w.style.left = S.box.x + 'px'; w.style.top = S.box.y + 'px'; w.style.width = S.box.w + 'px'; w.style.height = S.box.h + 'px';
+      if (S.moveGrip) {
+        S.moveGrip.title = winGripWords(view);
+        S.moveGrip.hidden = view === 'full';
+      }
+      if (S.head) S.head.title = view === 'full' ? '' : winGripWords(view);
     }
     function setView(v) {
-      S.view = v === 'mini' || v === 'full' ? v : 'float';
-      S.miniBtn.textContent = S.view === 'mini' ? '▢' : '▁';
-      S.miniBtn.title = S.view === 'mini' ? 'Make the window bigger' : 'Make the window small';
-      S.fullBtn.textContent = S.view === 'full' ? '⤡' : '⤢';
-      placeWindow();
+      var before = S.view;
+      S.view = cleanWinView(v);
+      if (S.win) {
+        placeWindow();
+        S.win.classList.remove('vcViewChanged');
+        // A little settle so the eye follows the window to its new size.
+        void S.win.offsetWidth;
+        if (before !== S.view) S.win.classList.add('vcViewChanged');
+      }
+      paintHeadQuick();
       layout();
       sizePip();
+      if (S.view !== 'bar' && S.mode === 'live' && S.role === 'teacher' && typeof paintSide === 'function' && before === 'bar') paintSide(true);
     }
-    function rememberBox() { if (S.box && !S.demoAs) writeJson(local(), winKey(), S.box); }
+    function rememberBox(view) {
+      view = view || S.view;
+      if (view === 'full' || S.demoAs) return;
+      var b = S[boxSlot(view)];
+      if (b) writeJson(local(), boxKey(view), b);
+    }
     function wireDrag(handle) {
       var drag = null;
+      function noDrag(t) { return !!(t && t.closest && t.closest('button, input, select, textarea, a, .vcHeadQuick .vcQuickBtn')); }
       handle.addEventListener('pointerdown', function (e) {
-        if (e.button > 0 || S.view !== 'float' || phone() || (e.target && e.target.closest && e.target.closest('button'))) return;
-        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, bx: S.box.x, by: S.box.y };
+        var view = shownView();
+        if (e.button > 0 || view === 'full' || noDrag(e.target)) return;
+        var b = boxOf(view);
+        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, box: { x: b.x, y: b.y, w: b.w, h: b.h }, view: view, moved: false };
         try { handle.setPointerCapture(e.pointerId); } catch (err) {}
         e.preventDefault();
       });
       handle.addEventListener('pointermove', function (e) {
         if (!drag || e.pointerId !== drag.id) return;
-        S.box.x = drag.bx + e.clientX - drag.x; S.box.y = drag.by + e.clientY - drag.y;
+        var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        // A grab is not yet a move: a finger is never perfectly still.
+        if (!drag.moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+        if (!drag.moved) { drag.moved = true; S.win.classList.add('vcMoving'); }
+        setBox(drag.view, moveWinBox(drag.box, dx, dy, root.innerWidth || 1024, root.innerHeight || 768, WIN_SNAP));
         placeWindow();
       });
-      function end(e) { if (drag && e.pointerId === drag.id) { drag = null; rememberBox(); } }
+      function end(e) {
+        if (!drag || e.pointerId !== drag.id) return;
+        var d = drag;
+        drag = null;
+        S.win.classList.remove('vcMoving');
+        if (d.moved) { rememberBox(d.view); return; }
+        // ▬ A tap on the folded bar (not a drag) opens the class again.
+        if (e.type === 'pointerup' && d.view === 'bar') setView(S.lastOpenView || 'float');
+      }
       handle.addEventListener('pointerup', end);
       handle.addEventListener('pointercancel', end);
-      handle.addEventListener('dblclick', function (e) { if (!(e.target && e.target.closest && e.target.closest('button'))) setView(S.view === 'full' ? 'float' : 'full'); });
+      handle.addEventListener('dblclick', function (e) {
+        if (noDrag(e.target) || S.view === 'bar') return;
+        setView(S.view === 'full' ? 'float' : 'full');
+      });
     }
-    function wireResize(grip) {
-      var rs = null;
-      grip.addEventListener('pointerdown', function (e) {
-        if (e.button > 0 || S.view !== 'float') return;
-        rs = { id: e.pointerId, x: e.clientX, y: e.clientY, w: S.box.w, h: S.box.h };
-        try { grip.setPointerCapture(e.pointerId); } catch (err) {}
+    function wireResize(handle, edge) {
+      var rs = null, raf = 0;
+      handle.addEventListener('pointerdown', function (e) {
+        var view = shownView();
+        if (e.button > 0 || winEdgesFor(view).indexOf(edge) === -1) return;
+        var b = boxOf(view);
+        rs = { id: e.pointerId, x: e.clientX, y: e.clientY, box: { x: b.x, y: b.y, w: b.w, h: b.h }, view: view };
+        try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+        S.win.classList.add('vcResizing');
         e.preventDefault();
+        e.stopPropagation();
       });
-      grip.addEventListener('pointermove', function (e) {
+      handle.addEventListener('pointermove', function (e) {
         if (!rs || e.pointerId !== rs.id) return;
-        S.box.w = rs.w + e.clientX - rs.x; S.box.h = rs.h + e.clientY - rs.y;
-        placeWindow(); layout();
+        var vw = root.innerWidth || 1024, vh = root.innerHeight || 768;
+        var nb = resizeWinBox(rs.box, edge, e.clientX - rs.x, e.clientY - rs.y, winMin(rs.view, S.role), vw, vh);
+        if (rs.view === 'bar') { nb.h = WIN_BAR_H; nb.y = rs.box.y; }
+        setBox(rs.view, nb);
+        placeWindow();
+        if (!raf) raf = (root.requestAnimationFrame || setTimeout)(function () { raf = 0; layout(); placeQuickMsg(); });
       });
-      function end(e) { if (rs && e.pointerId === rs.id) { rs = null; rememberBox(); sizePip(); } }
-      grip.addEventListener('pointerup', end);
-      grip.addEventListener('pointercancel', end);
+      function end(e) {
+        if (!rs || e.pointerId !== rs.id) return;
+        var v = rs.view;
+        rs = null;
+        S.win.classList.remove('vcResizing');
+        rememberBox(v); layout(); sizePip();
+      }
+      handle.addEventListener('pointerup', end);
+      handle.addEventListener('pointercancel', end);
+    }
+    // ⌨ The ⠿ handle: arrows move the window, Shift+arrows resize it,
+    // Enter / Space fold it to the bar and back.
+    function onMoveKey(e) {
+      var view = shownView();
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault(); e.stopPropagation();
+        setView(view === 'bar' ? (S.lastOpenView || 'float') : 'bar');
+        return;
+      }
+      var st = winKeyStep(e.key, e.shiftKey);
+      if (!st || view === 'full') return;
+      e.preventDefault(); e.stopPropagation();
+      var vw = root.innerWidth || 1024, vh = root.innerHeight || 768;
+      var b = boxOf(view), nb;
+      if (st.dw || st.dh) nb = resizeWinBox(b, st.dw ? 'e' : 's', st.dw, st.dh, winMin(view, S.role), vw, vh);
+      else nb = moveWinBox(b, st.dx, st.dy, vw, vh, 0);
+      if (view === 'bar') nb.h = WIN_BAR_H;
+      setBox(view, nb);
+      placeWindow(); layout(); rememberBox(view);
+    }
+    /* ▬ The folded bar's own buttons: the microphone, what waits for the
+       teacher (hands, messages) or the child (the question, a hand), and
+       ▢ Open. Painted with the control bar, so it never says something the
+       bar does not. */
+    function paintHeadQuick() {
+      var q = S.headQuick;
+      if (!q) return;
+      clear(q);
+      if (S.view !== 'bar') { S.lastOpenView = S.view === 'full' ? S.lastOpenView || 'float' : S.view; return; }
+      var live = S.mode === 'live' && S.room;
+      if (live && !answerOnlyHere()) {
+        var lp = S.room.localParticipant;
+        var micOn = !!(lp && lp.isMicrophoneEnabled);
+        var locked = S.role === 'student' && !micOn && !myPerm('mic');
+        var mw = micCtlWords(micOn, locked);
+        var mic = btn('vcQuickBtn' + (micOn ? '' : ' off'), mw.icon + ' ' + mw.label, mw.title, function (e) { e.stopPropagation(); toggleMic(); });
+        q.appendChild(mic);
+      }
+      if (live && S.role === 'teacher') {
+        if (S.shareTrack) q.appendChild(el('span', 'vcQuickChip vcQuickShare', '🔴 Sharing'));
+        var hands = Object.keys(S.hands || {}).length;
+        if (hands) q.appendChild(btn('vcQuickBtn vcQuickHot', '✋ ' + hands, hands + ' hand' + (hands === 1 ? '' : 's') + ' up — press to see who', function (e) { e.stopPropagation(); S.tab = 'people'; setView('float'); paintSide(); }));
+        var cun = S.session ? unreadAll() : 0;
+        if (cun) q.appendChild(btn('vcQuickBtn vcQuickHot', '💬 ' + cun, cun + ' new message' + (cun === 1 ? '' : 's') + ' — press to read', function (e) {
+          e.stopPropagation();
+          var first = firstUnread(); if (first) S.chatWho = first;
+          S.tab = 'chat'; setView('float'); paintSide();
+        }));
+      }
+      if (live && S.role === 'student') {
+        q.appendChild(btn('vcQuickBtn' + (S.handUp ? ' vcQuickHot' : ''), S.handUp ? '✋ Hand up' : '✋', S.handUp ? 'Put your hand down' : 'Raise your hand', function (e) { e.stopPropagation(); toggleHand(); }));
+        if (openQuestions().length) q.appendChild(btn('vcQuickBtn vcQuickHot', '❓ Question', 'Open the class to answer the question', function (e) { e.stopPropagation(); S.popMin = false; setView(S.lastOpenView || 'float'); paintQuestion(); }));
+      }
+      q.appendChild(btn('vcQuickBtn vcQuickOpen', '▢ Open', 'Open the class window again', function (e) { e.stopPropagation(); setView(S.lastOpenView || 'float'); }));
     }
 
     function show() {
@@ -3316,8 +3626,8 @@
       if (!S.win.parentNode && root.document && document.body) document.body.appendChild(S.win);
       S.role = role();
       S.win.hidden = false;
-      if (phone()) S.view = 'full';
       placeWindow();
+      paintHeadQuick();
     }
     function hideWindow() {
       if (!S.win) return;
@@ -3331,7 +3641,7 @@
     function open() {
       var r = role();
       if (r !== 'teacher' && r !== 'student') { say('Sign in to join the live class.'); return; }
-      if (S.mode === 'live' || S.mode === 'joining') { show(); if (S.view === 'mini') setView('float'); return; }
+      if (S.mode === 'live' || S.mode === 'joining') { show(); if (S.view === 'mini' || S.view === 'bar') setView('float'); return; }
       S.role = r;
       show();
       if (S.demoAs) return openDemoStudent();
@@ -5079,10 +5389,27 @@
       S.setBox.hidden = true;
       S.stage.appendChild(S.reactBox);
       S.stage.appendChild(S.setBox);
+      // 👥 v1.249.0: Gallery | Speaker sits at the top right of the picture,
+      // where Zoom keeps its View button.
+      S.stageView = el('div', 'vcStageView');
+      S.stage.appendChild(S.stageView);
+      // ⋯ v1.249.0: the teacher's More menu, over the stage like the others.
+      S.moreBox = el('div', 'vcPop vcMoreBox');
+      S.moreBox.setAttribute('role', 'menu');
+      S.moreBox.hidden = true;
+      S.stage.appendChild(S.moreBox);
       live.appendChild(S.stage);
       S.bar = el('div', 'vcBar');
-      live.appendChild(S.bar);
-      S.body.appendChild(live);
+      // 🎛 v1.249.0: the teacher's bar runs the WHOLE width of the window,
+      // under the students AND the side panel, as Zoom's does — so its
+      // labelled groups sit in two rows instead of five.
+      var holder = S.body;
+      if (S.role === 'teacher') {
+        S.liveRow = el('div', 'vcLiveRow');
+        S.body.appendChild(S.liveRow);
+        holder = S.liveRow;
+      } else live.appendChild(S.bar);
+      holder.appendChild(live);
       if (S.role === 'teacher') {
         // 👁 Student view: the class's screen, in the corner of the stage.
         S.pvBox = el('div', 'vcPv');
@@ -5095,9 +5422,11 @@
         S.sideGrip.setAttribute('role', 'separator');
         S.sideGrip.setAttribute('aria-orientation', 'vertical');
         S.sideGrip.title = 'Drag to make the side panel wider or narrower (double-tap to reset)';
-        S.body.appendChild(S.sideGrip);
+        S.liveRow.appendChild(S.sideGrip);
         S.side = el('div', 'vcSide');
-        S.body.appendChild(S.side);
+        S.liveRow.appendChild(S.side);
+        S.body.appendChild(S.bar);
+        if (S.win) S.win.classList.toggle('vcSideOff', !!S.prefs.sideOff);
         applySideW();
         wireSideGrip(S.sideGrip);
         paintSide();
@@ -5145,150 +5474,264 @@
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       return b;
     }
+    /* 🎛 v1.249.0: the bar is GROUPS with a caption each — You · Share ·
+       Students · Lesson tools for the teacher; You · Class · View for a
+       child — and every button says what it does in a word beside its icon.
+       A button marked core (`vcCore`) is one the ▭ Small window keeps. */
+    function group(label, cls) {
+      var g = el('div', 'vcGroup' + (cls ? ' ' + cls : ''));
+      g.setAttribute('role', 'group');
+      g.setAttribute('aria-label', label);
+      g.appendChild(el('div', 'vcGroupLabel', label));
+      var row = el('div', 'vcGroupBtns');
+      g.appendChild(row);
+      S.bar.appendChild(g);
+      return row;
+    }
+    // A bar button with its icon and a word (the word hides on a small window).
+    function lctl(cls, icon, word, title, on, onClick) {
+      var b = ctl(cls, null, title, on, onClick);
+      b.appendChild(el('span', 'vcCtlIcon', icon));
+      if (word) b.appendChild(el('span', 'vcCtlWord', word));
+      b.setAttribute('aria-label', (word ? word + ' — ' : '') + title);
+      return b;
+    }
+    // Two choices side by side, the one in use lit: what a view switch is.
+    function segCtl(cls, items, value, onPick) {
+      var seg = el('div', 'vcSegCtl' + (cls ? ' ' + cls : ''));
+      seg.setAttribute('role', 'radiogroup');
+      items.forEach(function (it) {
+        var on = it.v === value;
+        var b = btn('vcSegOpt' + (on ? ' on' : ''), null, it.title, function () { if (!on) onPick(it.v); });
+        b.dataset.v = it.v;
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+        b.appendChild(el('span', 'vcCtlIcon', it.icon));
+        b.appendChild(el('span', 'vcCtlWord', it.label));
+        seg.appendChild(b);
+      });
+      return seg;
+    }
     function paintControls() {
       tellShare();
       if (!S.bar || !S.room) return;
       clear(S.bar);
       var lp = S.room.localParticipant;
       var micOn = !!(lp && lp.isMicrophoneEnabled), camOn = !!(lp && lp.isCameraEnabled), shareOn = !!(lp && lp.isScreenShareEnabled);
-      if (answerOnlyHere()) return paintAnswerOnlyBar();
+      if (answerOnlyHere()) { paintAnswerOnlyBar(); paintHeadQuick(); return; }
       // 🎛 v1.228.0: a student the teacher has stopped from unmuting sees a
       // locked button that says why (LiveKit refuses the track anyway).
       var micLocked = S.role === 'student' && !micOn && !myPerm('mic');
       var camLocked = S.role === 'student' && !camOn && !myPerm('cam');
-      S.bar.appendChild(ctl(micOn ? '' : micLocked ? 'off vcLocked' : 'off', micOn ? '🎤' : micLocked ? '🔒🎤' : '🔇',
-        (micOn ? 'Mute your microphone' : micLocked ? 'Your teacher has turned off unmuting — raise your hand to ask to speak' : 'Unmute your microphone') + ' (Alt+A' + (S.prefs.ptt && !micLocked ? ', or hold Space to talk' : '') + ')', micOn, function () {
+      var mw = micCtlWords(micOn, micLocked), cw = camCtlWords(camOn, camLocked);
+      var you = group(S.role === 'teacher' ? 'You' : 'You', 'vcGroupYou');
+      you.appendChild(lctl('vcCore vcMicCtl' + (micOn ? '' : micLocked ? ' off vcLocked' : ' off'), mw.icon, mw.label,
+        mw.title + ' (Alt+A' + (S.prefs.ptt && !micLocked ? ', or hold Space to talk' : '') + ')', micOn, function () {
         toggleMic();
       }));
-      S.bar.appendChild(ctl(camOn ? '' : camLocked ? 'off vcLocked' : 'off', camOn ? '📷' : camLocked ? '🔒📷' : '🚫',
-        (camOn ? 'Turn your camera off' : camLocked ? 'Your teacher has turned cameras off for now' : 'Turn your camera on') + ' (Alt+V)', camOn, function () {
+      you.appendChild(lctl('vcCore vcCamCtl' + (camOn ? '' : camLocked ? ' off vcLocked' : ' off'), cw.icon, cw.label,
+        cw.title + ' (Alt+V)', camOn, function () {
         toggleCam();
       }));
-      if (S.role === 'student') {
-        var unread = myUnread();
-        var chatBtn = ctl('vcChatCtl' + (unread ? ' vcHands' : ''), '💬 Teacher' + (unread ? ' · ' + unread : ''), (unread ? unread + ' new message' + (unread === 1 ? '' : 's') + ' from your teacher' : 'Message your teacher — only your teacher sees it') + ' (Alt+H)', !!S.chatOpen, function () {
-          toggleChat();
-        });
-        S.bar.appendChild(chatBtn);
-      }
       if (S.role === 'teacher') {
+        /* ---- Share ---- */
+        var share = group('Share', 'vcGroupShare');
         var canShare = !!(root.navigator && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
         var sw = shareWords(shareKind(), true);
-        if (canShare) S.bar.appendChild(ctl('vcShare' + (S.shareTrack ? ' vcShareLive' : ''), S.shareTrack ? '🔴 Sharing' : '🖥 Share worksheet', sw.title, !!(shareOn || S.shareTrack), function () {
+        if (canShare) share.appendChild(ctl('vcCore vcShare' + (S.shareTrack ? ' vcShareLive' : ''), S.shareTrack ? '🔴 Sharing' : '🖥 Share worksheet', sw.title, !!(shareOn || S.shareTrack), function () {
           if (S.shareTrack || shareOn) stopShare(); else startShare();
         }));
         // 🖥 v1.245.0: the whole screen, a window or a tab is ALWAYS beside
         // Sharing (it used to be folded behind ▾ as "🪟 Share a tab", and the
         // teacher could not find a way to share the desktop). Chrome's chooser
         // opens on "Entire screen"; the recording follows whatever is shared.
-        if (canShare) S.bar.appendChild(ctl('vcWinShare' + (S.shareKind === 'window' ? ' on' : ''), S.shareKind === 'window' ? '📄 Back to worksheet' : '🖥 Screen / window / tab',
+        if (canShare) share.appendChild(ctl('vcWinShare' + (S.shareKind === 'window' ? ' on' : ''), S.shareKind === 'window' ? '📄 Back to worksheet' : '🖥 Screen / window / tab',
           S.shareKind === 'window' ? 'Stop sharing your screen and share the worksheet again' : 'Share your entire screen, a window or another tab (the recording records it too)',
           S.shareKind === 'window', function () {
             S.shareMore = false;
             if (S.shareKind === 'window') { stopShareTrack(); startShare(); paintControls(); }
             else { startWindowShare(); paintControls(); }
           }));
-        // 🌐 The ▾ that folded 🌐 Web page away is gone (v1.245.0): the bar
-        // must keep its rows (a fourth row puts the Student view over the
-        // tiles' buttons), and 🌐 Web page is on the page's own toolbar
-        // (#webShareBtn) and inside the share's window.
+        // 🌐 The ▾ that folded 🌐 Web page away is gone (v1.245.0): 🌐 Web
+        // page is on the page's own toolbar (#webShareBtn) and inside the
+        // share's window.
         var rec = S.rec ? S.rec.info() : null;
-        S.bar.appendChild(ctl(rec ? 'vcRecOn' : '', rec ? '⏺ ' + fmtRecClock(rec.elapsed) + (rec.pieces ? ' · ☁ ' + rec.sent + '/' + rec.pieces : '') : '⏺ Record',
+        share.appendChild(ctl(rec ? 'vcRecOn' : '', rec ? fmtRecClock(rec.elapsed) + (rec.pieces ? ' · ☁ ' + rec.sent + '/' + rec.pieces : '') : '⏺ Record',
           rec ? 'Recording the class to Ans Key — each half minute goes up as you teach. Press to stop recording.' : 'Record the class: it is saved to Ans Key\'s cloud and put on the worksheet', !!rec, function () {
           if (S.rec) { stopRecording(true); S.prefs.record = false; savePrefs(); }
           else { S.prefs.record = true; savePrefs(); startRecording(); }
         }));
-        var z = S.zoom;
-        // 🎙 The transcript of the teacher's speech (v1.222.0).
-        var tk = S.talk && S.talk.on;
-        S.bar.appendChild(ctl(tk ? 'vcTalkOn' : '', tk ? (S.talk.status === 'paused' ? '🎙 Paused' : '🎙 Listening') : '🎙 Transcript',
-          tk ? 'Your words are being written out. Press to see them and make a question.' : 'Write out what you say, and make questions from it for the class', !!tk, function () {
-          S.tab = 'talk';
-          if (!tk) talkStart();
-          paintSide();
-        }));
-        S.bar.appendChild(ctl(z ? 'vcZoomOn' : '', z ? '📞 Zoom on' : '📞 Zoom', z ? 'The Zoom room’s sound is in the class. Press for the Zoom settings.' : 'Bring a Zoom meeting’s sound into the class, and the setup guide', !!z, function () {
-          S.tab = 'zoom'; paintSide();
-        }));
-        if (S.door && !S.door.open) S.bar.appendChild(ctl('vcDoor', '🚪 Let students in now', S.door.message ? 'Students are waiting: ' + S.door.message : 'Let students join before the lesson time', false, letIn));
-        S.bar.appendChild(ctl('', '🔇 All', 'Mute every student’s microphone', false, function () {
+        /* ---- Students ---- */
+        var kids = group('Students', 'vcGroupKids');
+        if (S.door && !S.door.open) kids.appendChild(ctl('vcCore vcDoor', '🚪 Let students in now', S.door.message ? 'Students are waiting: ' + S.door.message : 'Let students join before the lesson time', false, letIn));
+        // 👥 Gallery (everyone the same size) or Speaker (one student big).
+        var tv = cleanTeacherView(S.prefs.tview);
+        if (S.stageView) clear(S.stageView);
+        var tvg = el('div', 'vcGroup vcGroupView');
+        tvg.setAttribute('role', 'group');
+        tvg.setAttribute('aria-label', 'View');
+        tvg.appendChild(el('div', 'vcGroupLabel', 'View'));
+        // The view group goes between Share and Students.
+        S.bar.insertBefore(tvg, kids.parentNode);
+        tvg.appendChild(segCtl('vcTViewSeg', [
+          { v: 'gallery', icon: '🔳', label: 'Gallery', title: 'Gallery: every student the same size' },
+          { v: 'speaker', icon: '👤', label: 'Speaker', title: 'Speaker: the student talking (or the one you pin with 📌) big, the rest in a row' }
+        ], tv, function (v) { S.prefs.tview = v; savePrefs(); layout(); paintControls(); say(v === 'speaker' ? 'Speaker view: the student talking is big. 📌 on a tile pins one.' : 'Gallery view: every student the same size.'); }));
+        kids.appendChild(lctl('vcCore vcMuteAll', '🔇', 'Mute all', 'Mute every student’s microphone now (they can unmute again unless you turn unmuting off)', false, function () {
           call('mute', { all: true }).then(function (r) { say(r.muted ? 'Muted ' + r.muted + ' microphone' + (r.muted === 1 ? '' : 's') + '.' : 'Every student is already muted.'); }, function (e) { say((e && e.message) || 'Could not mute.'); });
         }));
         // 🎛 v1.228.0: keep the class muted, and the students' own controls.
+        // v1.249.0: a SWITCH that says the rule in words, not "🔓 Unmute on".
         var cpm = S.classPerms || {};
-        S.bar.appendChild(ctl('vcMicLockCtl' + (cpm.mic ? ' vcLocked' : ''), cpm.mic ? '🔒 Unmute off' : '🔓 Unmute on',
-          cpm.mic ? 'Students cannot unmute themselves. Press to let them.' : 'Students may unmute themselves. Press to stop that (you can still let one speak).', !!cpm.mic, function () { setPerm(null, 'mic', !!cpm.mic); }));
+        var sw2 = lctl('vcMicLockCtl vcRuleSwitch' + (cpm.mic ? ' vcLocked' : ''), cpm.mic ? '🔒' : '🔓', cpm.mic ? 'Can’t unmute' : 'Can unmute',
+          cpm.mic ? 'Students cannot unmute themselves (you can still let one speak from their tile). Press to let them unmute.' : 'Students may unmute themselves. Press to stop that — you can still let one speak.', !!cpm.mic, function () { setPerm(null, 'mic', !!cpm.mic); });
+        sw2.setAttribute('role', 'switch');
+        sw2.setAttribute('aria-checked', cpm.mic ? 'false' : 'true');
+        var knob = el('span', 'vcRuleKnob');
+        knob.setAttribute('aria-hidden', 'true');
+        sw2.appendChild(knob);
+        kids.appendChild(sw2);
+        var hands = Object.keys(S.hands).length;
+        kids.appendChild(lctl('vcCore vcHandsCtl' + (hands ? ' vcHands' : ''), '✋ ' + hands, hands ? 'up' : '', hands ? hands + ' hand' + (hands === 1 ? '' : 's') + ' up — press to see who' : 'No hands up', !!hands, function () { S.tab = 'people'; showSide(true); paintSide(); }));
         var cun = S.session ? unreadAll() : 0;
-        S.bar.appendChild(ctl('vcStudentsCtl', '🎛 Students', 'Mute, allow or stop unmuting and cameras — for each student', S.tab === 'people', function () {
-          S.tab = 'people'; paintSide();
-        }));
         // 💬 v1.233.0: Messages has its own button on the bar, labelled, with
         // what is waiting. It opens the child who wrote first.
-        S.bar.appendChild(ctl('vcMsgCtl' + (cun ? ' vcHands' : ''), cun ? '💬 ' + cun + ' new' : '💬 Message',
+        var msgB = ctl('vcCore vcMsgCtl' + (cun ? ' vcHands' : ''), null,
           cun ? cun + ' new message' + (cun === 1 ? '' : 's') + ' from your students — press to read and reply' : 'Message one student (only they see it), or everyone', S.tab === 'chat', function () {
             if (cun) { var first = firstUnread(); if (first) S.chatWho = first; }
-            S.tab = 'chat'; S.chatFocus = true; paintSide();
-          }));
-        var hands = Object.keys(S.hands).length;
-        S.bar.appendChild(ctl(hands ? 'vcHands' : '', '✋ ' + hands, hands ? hands + ' hand' + (hands === 1 ? '' : 's') + ' up' : 'No hands up', !!hands, function () { S.tab = 'people'; paintSide(); }));
-        // 🔳 v1.243.0: the students' videos in their tiles, on or off (names,
-        // marks, mute and message stay either way).
-        var tv = S.prefs.tileVideo !== false;
-        S.bar.appendChild(ctl('vcTileVidCtl', tv ? '🔳' : '🔲', tv ? 'Students’ videos are showing. Press to show names only.' : 'Showing names only. Press to see every student’s video.', tv, function () {
-          S.prefs.tileVideo = !tv; savePrefs(); layout(); paintControls();
-        }));
+            S.tab = 'chat'; S.chatFocus = true; showSide(true); paintSide();
+          });
+        msgB.appendChild(el('span', 'vcCtlIcon', '💬'));
+        msgB.appendChild(el('span', 'vcCtlWord vcKeep', cun ? cun + ' new' : 'Message'));
+        kids.appendChild(msgB);
         var pvOn = S.prefs.studentView !== false;
-        S.bar.appendChild(ctl('vcPvCtl', '👁 Student view', pvOn ? 'Hide what your students see' : 'See each question as your students see it', pvOn, function () { setStudentView(!pvOn); }));
-        if (S.demo) {
-          // 🧪 Be a student in your own demo: a window here, or another tab.
-          var kidsHere = liveKids().length;
-          S.bar.appendChild(ctl('vcDemoAdd', '👤 + Student' + (kidsHere ? ' (' + kidsHere + ')' : ''), 'Join your demo as a student, in a window on this screen (up to ' + DEMO_HERE_MAX + ')', false, function () { addDemoStudent(''); paintControls(); }));
-          S.bar.appendChild(ctl('vcDemoTab', '↗ Student tab', 'Open a demo student in a new tab (or copy the link for your phone from the start screen)', false, function () {
-            try { root.open(demoLinkHere(), '_blank', 'noopener'); } catch (e) {}
-          }));
-        }
-        // 😀 v1.229.0: reactions and the children's feedback.
-        var tally = statusTally(S.statuses);
-        S.bar.appendChild(ctl('vcReactCtl', '😀' + (tally.length ? ' ' + tally.map(function (x) { return x.icon + x.n; }).join(' ') : ''),
-          tally.length ? 'Students are saying: ' + tally.map(function (x) { return x.n + ' ' + x.word; }).join(', ') + '. Press to react, or see People.' : 'Send a reaction to the class', !!S.reactOpen, function () {
-          S.reactOpen = !S.reactOpen; S.setOpen = false; paintSettings(); paintReactBox(); paintControls();
-        }));
-        S.bar.appendChild(ctl('vcSetCtl', '⚙', 'Camera, microphone and speaker', !!S.setOpen, function () { S.reactOpen = false; paintReactBox(); openSettings(); paintControls(); }));
+        kids.appendChild(ctl('vcPvCtl', '👁 Student view', pvOn ? 'Hide what your students see' : 'See each question as your students see it', pvOn, function () { setStudentView(!pvOn); }));
+        /* ---- ⋯ More: what a lesson needs now and then ---- */
+        var tk = S.talk && S.talk.on, z = S.zoom, tally = statusTally(S.statuses);
+        var busyMarks = (tk ? '🎙' : '') + (z ? '📞' : '') + (tally.length ? '😀' : '') + (S.prefs.sideOff ? '◧' : '');
+        var more = lctl('vcMoreCtl' + (busyMarks ? ' vcMoreBusy' : ''), '⋯', 'More' + (busyMarks ? ' ' + busyMarks : ''),
+          'More: each student, videos or names, transcript, Zoom, reactions, the side panel, camera and microphone settings', !!S.moreOpen, function () {
+            S.moreOpen = !S.moreOpen; S.reactOpen = false; S.setOpen = false; paintReactBox(); paintSettings(); paintMoreBox(); paintControls();
+          });
+        more.setAttribute('aria-haspopup', 'true');
+        more.setAttribute('aria-expanded', S.moreOpen ? 'true' : 'false');
+        S.bar.appendChild(more);
         S.bar.appendChild(el('span', 'vcBarGap'));
-        S.bar.appendChild(ctl('vcEnd', S.demo ? 'End demo' : 'End class', S.demo ? 'End the demo (only your demo students are in it)' : 'End the class for everyone', false, endClass));
+        S.bar.appendChild(ctl('vcCore vcEnd', S.demo ? 'End demo' : 'End class', S.demo ? 'End the demo (only your demo students are in it)' : 'End the class for everyone', false, endClass));
       } else {
-        S.bar.appendChild(ctl(S.handUp ? 'vcHandUp' : '', S.handUp ? '✋ Hand up' : '✋', (S.handUp ? 'Put your hand down' : 'Raise your hand') + ' (Alt+Y)', S.handUp, function () { toggleHand(); }));
+        you.appendChild(lctl('vcSetCtl', '⚙', 'Settings', 'Settings: camera, microphone, speaker, keys', !!S.setOpen, function () { S.reactOpen = false; paintReactBox(); if (!S.setOpen) S.chatOpen = false; paintChatBox(); openSettings(); paintControls(); }));
+        /* ---- Class ---- */
+        var cls = group('Class', 'vcGroupClass');
+        cls.appendChild(lctl('vcCore vcHandCtl' + (S.handUp ? ' vcHandUp' : ''), '✋', S.handUp ? 'Hand up' : 'Raise hand', (S.handUp ? 'Put your hand down' : 'Raise your hand') + ' (Alt+Y)', S.handUp, function () { toggleHand(); }));
+        var unread = myUnread();
+        cls.appendChild(ctl('vcCore vcChatCtl' + (unread ? ' vcHands' : ''), '💬 Teacher' + (unread ? ' · ' + unread : ''), (unread ? unread + ' new message' + (unread === 1 ? '' : 's') + ' from your teacher' : 'Message your teacher — only your teacher sees it') + ' (Alt+H)', !!S.chatOpen, function () {
+          toggleChat();
+        }));
         // 😀 v1.229.0: Zoom's basics — reactions and feedback, the views, settings.
-        S.bar.appendChild(ctl('vcReactCtl' + (S.myStatus ? ' vcHasStatus' : ''), S.myStatus ? STATUS_ICON[S.myStatus] : '😀',
+        cls.appendChild(lctl('vcReactCtl' + (S.myStatus ? ' vcHasStatus' : ''), S.myStatus ? STATUS_ICON[S.myStatus] : '😀', S.myStatus ? 'Change' : 'React',
           S.myStatus ? 'Your teacher sees: ' + STATUS_WORDS[S.myStatus] + '. Press to change it, or to react.' : 'Reactions: 👍 👏 ❤️ 😂 😮 🎉, and ✅ yes ❌ no 🐢 slower 🐇 faster', !!S.reactOpen, function () {
           S.reactOpen = !S.reactOpen; S.setOpen = false; paintSettings(); if (S.reactOpen) S.chatOpen = false; paintChatBox(); paintReactBox(); paintControls();
         }));
+        var qCount = openQuestions().length;
+        if (qCount && S.popMin) cls.appendChild(ctl('vcCore vcQPill', '❓ Question', 'Show the question', true, function () { S.popMin = false; paintQuestion(); paintControls(); }));
+        /* ---- View ---- */
+        var view = group('View', 'vcGroupView');
         var gal = S.prefs.view === 'gallery';
-        S.bar.appendChild(ctl('vcViewCtl', gal ? '🔳' : '🔲', gal ? 'Gallery view: everyone in tiles. Press for speaker view (your teacher big).' : 'Speaker view: your teacher big. Press for gallery view (everyone in tiles).', gal, function () {
-          S.prefs.view = gal ? 'speaker' : 'gallery'; savePrefs(); applySubscriptions(); layout(); paintControls();
-          say(gal ? 'Speaker view: your teacher is big.' : 'Gallery view: everyone in tiles. When your teacher shares the worksheet, it comes first.');
+        if (S.stageView) clear(S.stageView);
+        if (S.stageView) S.stageView.appendChild(segCtl('vcViewCtl', [
+          { v: 'speaker', icon: '👩‍🏫', label: 'Teacher big', title: 'Speaker view: your teacher big' },
+          { v: 'gallery', icon: '🔳', label: 'Everyone', title: 'Gallery view: everyone in tiles (a shared worksheet still comes first)' }
+        ], gal ? 'gallery' : 'speaker', function (v) {
+          S.prefs.view = v; savePrefs(); applySubscriptions(); layout(); paintControls();
+          say(v === 'speaker' ? 'Speaker view: your teacher is big.' : 'Gallery view: everyone in tiles. When your teacher shares the worksheet, it comes first.');
         }));
-        if (!gal) S.bar.appendChild(ctl('', '👥', S.prefs.classmates ? 'Hide classmates' : 'See classmates', S.prefs.classmates, function () {
+        if (!gal) view.appendChild(lctl('vcMatesCtl', '👥', S.prefs.classmates ? 'Hide classmates' : 'Classmates', S.prefs.classmates ? 'Hide classmates' : 'See classmates', S.prefs.classmates, function () {
           S.prefs.classmates = !S.prefs.classmates; savePrefs(); applySubscriptions(); layout(); paintControls();
         }));
-        S.bar.appendChild(ctl('', S.prefs.hideSelf ? '🙈' : '🙂', S.prefs.hideSelf ? 'Show my own video (your teacher still sees you)' : 'Hide my own video from my screen (your teacher still sees you)', !S.prefs.hideSelf, function () {
+        view.appendChild(lctl('vcSelfCtl', S.prefs.hideSelf ? '🙈' : '🙂', S.prefs.hideSelf ? 'Me hidden' : 'Me shown', S.prefs.hideSelf ? 'Show my own video (your teacher still sees you)' : 'Hide my own video from my screen (your teacher still sees you)', !S.prefs.hideSelf, function () {
           S.prefs.hideSelf = !S.prefs.hideSelf; savePrefs(); layout(); paintControls();
         }));
-        S.bar.appendChild(ctl('', '📶', S.prefs.lowData ? 'Low data is on: the teacher’s camera is hidden so the screen and voice stay clear' : 'Low data: hide the teacher’s camera on weak wifi', S.prefs.lowData, function () {
+        view.appendChild(lctl('vcLowCtl', '📶', S.prefs.lowData ? 'Low data on' : 'Low data', S.prefs.lowData ? 'Low data is on: the teacher’s camera is hidden so the screen and voice stay clear' : 'Low data: hide the teacher’s camera on weak wifi', S.prefs.lowData, function () {
           setLowData(!S.prefs.lowData, false);
         }));
-        S.bar.appendChild(ctl('vcSetCtl', '⚙', 'Settings: camera, microphone, speaker, keys', !!S.setOpen, function () { S.reactOpen = false; paintReactBox(); if (!S.setOpen) S.chatOpen = false; paintChatBox(); openSettings(); paintControls(); }));
-        var qCount = openQuestions().length;
-        if (qCount && S.popMin) S.bar.appendChild(ctl('vcQPill', '❓ Question', 'Show the question', true, function () { S.popMin = false; paintQuestion(); paintControls(); }));
         if (S.demoAs) {
           var quiet = quietHere();
-          S.bar.appendChild(ctl('vcDemoSound' + (quiet ? ' off' : ''), quiet ? '🔇 Sound' : '🔊 Sound', quiet ? 'This demo student plays no sound (so your speakers do not echo into your microphone). Press to hear the class — wear headphones.' : 'Mute this demo student window', !quiet, function () {
+          view.appendChild(ctl('vcDemoSound' + (quiet ? ' off' : ''), quiet ? '🔇 Sound' : '🔊 Sound', quiet ? 'This demo student plays no sound (so your speakers do not echo into your microphone). Press to hear the class — wear headphones.' : 'Mute this demo student window', !quiet, function () {
             S.prefs.quiet = !quiet; savePrefs(); applyQuiet(); paintControls();
           }));
         }
         S.bar.appendChild(el('span', 'vcBarGap'));
-        S.bar.appendChild(ctl('vcEnd', 'Leave', 'Leave the class', false, leaveAsk));
+        S.bar.appendChild(ctl('vcCore vcEnd', 'Leave', 'Leave the class', false, leaveAsk));
       }
+      paintHeadQuick();
+    }
+    /* ⋯ v1.249.0: the teacher's More menu. Every row is a whole button
+       with its words, and says how things stand ("🎙 Transcript — listening").
+       A press does the thing and folds the menu away. */
+    function paintMoreBox() {
+      if (!S.moreBox) return;
+      S.moreBox.hidden = !S.moreOpen || S.role !== 'teacher';
+      if (S.moreBox.hidden) return;
+      clear(S.moreBox);
+      var head = el('div', 'vcMoreHead');
+      head.appendChild(el('b', null, 'More'));
+      head.appendChild(btn('vcIcon', '✕', 'Close', function () { S.moreOpen = false; paintMoreBox(); paintControls(); }));
+      S.moreBox.appendChild(head);
+      function item(cls, icon, word, note, title, on, act) {
+        var b = btn('vcCtl vcMoreItem' + (cls ? ' ' + cls : '') + (on ? ' on' : ''), null, title, function () {
+          S.moreOpen = false; paintMoreBox();
+          act();
+          paintControls();
+        });
+        b.setAttribute('role', 'menuitem');
+        b.appendChild(el('span', 'vcCtlIcon', icon));
+        var words = el('span', 'vcMoreWords');
+        words.appendChild(el('span', 'vcCtlWord', word));
+        if (note) words.appendChild(el('span', 'vcMoreNote', note));
+        b.appendChild(words);
+        S.moreBox.appendChild(b);
+        return b;
+      }
+      item('vcStudentsCtl', '🎛', 'Each student', 'mute, unmute and cameras one by one', 'Mute, allow or stop unmuting and cameras — for each student', S.tab === 'people', function () { S.tab = 'people'; showSide(true); paintSide(); });
+      var tvid = S.prefs.tileVideo !== false;
+      item('vcTileVidCtl', tvid ? '🎞' : '🏷', tvid ? 'Show names only' : 'Show students’ videos', tvid ? 'videos are showing' : 'names only now — saves data', tvid ? 'Students’ videos are showing. Press to show names only (saves data on weak wifi).' : 'Showing names only. Press to see every student’s video.', !tvid, function () {
+        S.prefs.tileVideo = !tvid; savePrefs(); layout();
+      });
+      var tk = S.talk && S.talk.on;
+      item(tk ? 'vcTalkOn' : '', '🎙', 'Transcript', tk ? (S.talk.status === 'paused' ? 'paused' : 'listening') : 'write out what you say', tk ? 'Your words are being written out. Press to see them and make a question.' : 'Write out what you say, and make questions from it for the class', !!tk, function () {
+        S.tab = 'talk';
+        if (!tk) talkStart();
+        showSide(true);
+        paintSide();
+      });
+      var z = S.zoom;
+      item(z ? 'vcZoomOn' : '', '📞', 'Zoom', z ? 'the Zoom room’s sound is in' : 'bring a Zoom meeting’s sound in', z ? 'The Zoom room’s sound is in the class. Press for the Zoom settings.' : 'Bring a Zoom meeting’s sound into the class, and the setup guide', !!z, function () {
+        S.tab = 'zoom'; showSide(true); paintSide();
+      });
+      var tally = statusTally(S.statuses);
+      item('vcReactCtl', '😀', 'React', tally.length ? tally.map(function (x) { return x.icon + ' ' + x.n; }).join('  ') : 'send a reaction to the class', tally.length ? 'Students are saying: ' + tally.map(function (x) { return x.n + ' ' + x.word; }).join(', ') + '. Press to react.' : 'Send a reaction to the class', false, function () {
+        S.reactOpen = true; S.setOpen = false; paintSettings(); paintReactBox();
+      });
+      var sideOn = !S.prefs.sideOff;
+      item('vcSidePanelCtl', sideOn ? '◨' : '◧', sideOn ? 'Hide the side panel' : 'Show the side panel', sideOn ? 'students fill the window' : 'Ask, Answers, People, Messages…', sideOn ? 'Hide the side panel (Ask, Answers, People…) so the students fill the window' : 'Show the side panel: Ask, Answers, People, Messages, Reports', !sideOn, function () { showSide(!sideOn); });
+      item('vcSetCtl', '⚙', 'Settings', 'camera, microphone and speaker', 'Camera, microphone and speaker', false, function () { S.reactOpen = false; paintReactBox(); openSettings(); });
+      if (S.demo) {
+        // 🧪 Be a student in your own demo: a window here, or another tab.
+        var kidsHere = liveKids().length;
+        item('vcDemoAdd', '👤', '+ Student' + (kidsHere ? ' (' + kidsHere + ')' : ''), 'a demo student on this screen', 'Join your demo as a student, in a window on this screen (up to ' + DEMO_HERE_MAX + ')', false, function () { addDemoStudent(''); });
+        item('vcDemoTab', '↗', 'Student tab', 'a demo student in a new tab', 'Open a demo student in a new tab (or copy the link for your phone from the start screen)', false, function () {
+          try { root.open(demoLinkHere(), '_blank', 'noopener'); } catch (e) {}
+        });
+      }
+    }
+    // ◧ v1.249.0: the teacher's side panel shown or folded away (remembered).
+    function showSide(on) {
+      on = !!on;
+      if (on && (S.view === 'mini' || S.view === 'bar')) setView('float');
+      if (S.prefs.sideOff === !on) { if (S.win) S.win.classList.toggle('vcSideOff', !on); return; }
+      S.prefs.sideOff = !on; savePrefs();
+      if (S.win) S.win.classList.toggle('vcSideOff', !on);
+      layout(); placeQuickMsg(); paintControls();
     }
     // 📱 The answer-only bar: a Zoom child needs their hand, the question
     // and a way out — nothing that sends or plays the lesson a second time.
@@ -6041,25 +6484,40 @@
       if (!t || !t.ctl || S.role !== 'teacher') return;
       var pm = permOf(identity), micLive = micLiveOf(identity), camLive = camLiveOf(identity);
       var busy = S.permBusy || {};
-      var sig = [pm.mic, pm.cam, micLive, camLive, !!busy[identity + ':mic'], !!busy[identity + ':cam'], S.mode].join('|');
+      var speaker = cleanTeacherView(S.prefs.tview) === 'speaker';
+      var pinned = S.spotlight === identity;
+      var sig = [pm.mic, pm.cam, micLive, camLive, !!busy[identity + ':mic'], !!busy[identity + ':cam'], S.mode, speaker, pinned].join('|');
       if (t.ctlSig === sig) return;
       t.ctlSig = sig;
       clear(t.ctl);
       var who = nameOf(identity);
-      t.ctl.appendChild(btn('vcTileBtn' + (micLive ? ' live' : ''), micLive ? '🎤' : '🔇',
+      // 🎛 v1.249.0: each button carries a word beside its icon (shown once
+      // the tile is wide enough to hold it), so "🔓" is never a riddle.
+      function tbtn(cls, icon, word, title, onClick) {
+        var b = btn('vcTileBtn' + (cls ? ' ' + cls : ''), null, title, onClick);
+        b.appendChild(el('span', 'vcTileIcon', icon));
+        b.appendChild(el('span', 'vcTileWord', word));
+        return b;
+      }
+      t.ctl.appendChild(tbtn(micLive ? 'live' : '', micLive ? '🎤' : '🔇', micLive ? 'Mute' : pm.mic ? 'Ask to talk' : 'Let talk',
         micLive ? 'Mute ' + who + ' now' : pm.mic ? who + ' is muted — press to ask them to unmute' : who + ' is muted and cannot unmute — press to let them speak',
         function () { if (micLive) muteNow(identity, 'microphone'); else letSpeak(identity); }));
-      var micLock = btn('vcTileBtn' + (pm.mic ? '' : ' lock'), pm.mic ? '🔓' : '🔒',
+      var micLock = tbtn(pm.mic ? '' : 'lock', pm.mic ? '🔓' : '🔒', pm.mic ? 'Can unmute' : 'Can’t unmute',
         pm.mic ? who + ' may unmute themselves — press to stop that' : who + ' cannot unmute — press to allow it',
         function () { setPerm(identity, 'mic', !pm.mic); });
       micLock.disabled = !!busy[identity + ':mic'];
       t.ctl.appendChild(micLock);
-      var camB = btn('vcTileBtn' + (pm.cam ? (camLive ? ' live' : '') : ' lock'), pm.cam ? (camLive ? '📷' : '🚫') : '🔒📷',
+      var camB = tbtn(pm.cam ? (camLive ? 'live' : '') : 'lock', pm.cam ? (camLive ? '📷' : '🚫') : '🔒📷', !pm.cam ? 'Allow cam' : camLive ? 'Cam off' : 'Block cam',
         !pm.cam ? who + '’s camera is turned off by you — press to allow it' : camLive ? 'Turn ' + who + '’s camera off (they may turn it on again)' : who + '’s camera is off — press to stop them turning it on',
         function () { if (!pm.cam) setPerm(identity, 'cam', true); else if (camLive) muteNow(identity, 'camera'); else setPerm(identity, 'cam', false); });
       camB.disabled = !!busy[identity + ':cam'];
       t.ctl.appendChild(camB);
-      t.ctl.appendChild(btn('vcTileBtn', '⋯', 'Everything for ' + who + ' (ask just them, remove…)', function () { S.focusPerson = identity; S.tab = 'people'; paintSide(); }));
+      // 📌 In Speaker view a tile can be pinned big (a second press lets the
+      // view follow whoever is talking again).
+      if (speaker) t.ctl.appendChild(tbtn('vcPinBtn' + (pinned ? ' hot' : ''), '📌', pinned ? 'Unpin' : 'Pin big',
+        pinned ? 'Stop pinning ' + who + ' — the view follows whoever talks' : 'Keep ' + who + ' big in Speaker view',
+        function () { S.spotlight = pinned ? '' : identity; layout(); }));
+      t.ctl.appendChild(tbtn('', '⋯', 'More', 'Everything for ' + who + ' (ask just them, remove…)', function () { S.focusPerson = identity; S.tab = 'people'; showSide(true); paintSide(); }));
     }
     // 💬 v1.233.0: the tile's message button — "💬 Message", or "💬 2 new"
     // in orange when the child has written and the teacher has not read it.
@@ -6101,9 +6559,17 @@
           if (ha !== hb) return ha - hb;
           return (S.tiles[a].name.textContent || '').localeCompare(S.tiles[b].name.textContent || '');
         });
+        // 👥 v1.249.0: Speaker view puts one student first and big.
+        var speakerView = cleanTeacherView(S.prefs.tview) === 'speaker' && ids.length > 1;
+        var spot = speakerView ? speakerSpot(ids) : '';
+        S.spotNow = spot;
+        if (spot) ids = [spot].concat(ids.filter(function (x) { return x !== spot; }));
+        S.grid.classList.toggle('vcSpeakerGrid', !!spot);
         ids.forEach(function (id) {
           var t = S.tiles[id];
           put(S.grid, t.el);
+          t.el.classList.toggle('vcSpot', id === spot);
+          t.el.classList.toggle('vcPinned', !!spot && id === S.spotlight);
           var v = media(id, 'camera');
           var pub = null;
           try { var rp = S.room.getParticipantByIdentity ? S.room.getParticipantByIdentity(id) : null; pub = rp && S.LK ? rp.getTrackPublication(S.LK.Track.Source.Camera) : null; } catch (e) {}
@@ -6133,7 +6599,7 @@
         placeQuickMsg();
         if (ids.length && S.mainEmpty.parentNode) S.mainEmpty.remove();
         var g = gridFor(ids.length, S.grid.clientWidth || 600, S.grid.clientHeight || 400);
-        S.grid.style.gridTemplateColumns = 'repeat(' + g.cols + ', minmax(0, 1fr))';
+        S.grid.style.gridTemplateColumns = 'repeat(' + (spot ? Math.max(4, ids.length - 1) : g.cols) + ', minmax(0, 1fr))';
         S.grid.dataset.count = String(ids.length);
         if (selfCam) put(S.self, selfCam);
         S.self.hidden = !selfCam;
@@ -6189,6 +6655,23 @@
       // 💬 The message box lives on the stage, which a repaint replaces.
       if (S.chatBox && S.chatBox.parentNode !== S.stage) paintChatBox();
       if (S.talking) onSpeakers(S.talking);
+    }
+    // 👥 Who is big in the teacher's Speaker view: the pinned student, else
+    // whoever was big already unless someone ELSE is talking now, else the
+    // pure pick (talking → hand up → first). Sticky, so a cough elsewhere
+    // does not throw the picture about.
+    function speakerSpot(ids) {
+      if (S.spotlight && ids.indexOf(S.spotlight) !== -1) return S.spotlight;
+      var talking = S.talking || {};
+      var someoneTalks = ids.some(function (id) { return talking[id]; });
+      if (S.spotNow && ids.indexOf(S.spotNow) !== -1 && (!someoneTalks || talking[S.spotNow])) return S.spotNow;
+      return spotlightPick(ids, '', talking, S.hands);
+    }
+    function speakerFollow() {
+      if (S.role !== 'teacher' || S.mode !== 'live' || cleanTeacherView(S.prefs.tview) !== 'speaker' || S.spotlight) return;
+      var ids = Object.keys(S.tiles);
+      if (ids.length < 2) return;
+      if (speakerSpot(ids) !== S.spotNow) layout();
     }
     function micMutedFor(identity) {
       try {
@@ -6910,7 +7393,7 @@
       }
       if (isNew) {
         S.popMin = false;
-        if (S.view === 'mini') setView('float');
+        if (S.view === 'mini' || S.view === 'bar') setView(S.view === 'bar' ? (S.lastOpenView || 'float') : 'float');
         chime();
       }
       paintQuestion(); paintControls();
@@ -8108,6 +8591,7 @@
     }
     function onSpeakers(ids) {
       S.talking = ids;
+      speakerFollow();
       Object.keys(S.tiles).forEach(function (id) { S.tiles[id].el.classList.toggle('speaking', !!ids[id]); });
       if (S.role === 'student') {
         var tid = teacherIdentity();
@@ -10688,7 +11172,7 @@
       S.chat = []; S.chatOpen = false; S.chatSeen = 0; S.chatWho = ''; S.perm = null; S.perms = {}; S.classPerms = { mic: false, cam: false };
       if (S.chatBox) { try { S.chatBox.remove(); } catch (e) {} S.chatBox = null; }
       S.progress = null; S.progressState = '';
-      S.status = null; S.lists = null; S.box = null; S.me = null; S.passOff = false; S.trialOff = false;
+      S.status = null; S.lists = null; S.box = null; S.miniBox = null; S.barBox = null; S.me = null; S.passOff = false; S.trialOff = false;
     }
     // A change of person on this device ends everything that was theirs:
     // the call, the camera, the class record held in memory.
