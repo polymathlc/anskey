@@ -29,7 +29,7 @@ const HERE = 'https://polymathlc.com.sg/anskey/';
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof W.create, 'function');
-  assert.equal(P.VERSION, '1.244.0');
+  assert.equal(P.VERSION, '1.245.0');
   assert.equal(P.STORE_KEY, 'polymath.webShare.v1');
 });
 
@@ -159,7 +159,7 @@ test('shareWords is the one place the share button is worded', () => {
   assert.equal(LC.shareWords('', true).label, '🖥 Share screen');
   assert.match(LC.shareWords('worksheet', true).label, /^🔴 Students see: worksheet/);
   assert.match(LC.shareWords('web', true).label, /web page/);
-  assert.match(LC.shareWords('window', true).label, /another tab/);
+  assert.match(LC.shareWords('window', true).label, /your screen/);
 });
 
 test('🪟 a tab share never takes this tab or the system sound (the class would hear itself)', () => {
@@ -208,8 +208,8 @@ test('the share button stays in the small live window', () => {
 const glue = html.slice(html.indexOf('/* ================= 🌐 Web pages in Ans Key — glue'), html.indexOf('/* ================= End web pages in Ans Key glue'));
 test('the glue: present, teacher-gated, wired to the live class', () => {
   assert.ok(glue.length > 1500);
-  assert.match(html, /<link rel="stylesheet" href="web-share\.css\?v=1\.244\.0">/);
-  assert.ok(html.indexOf('<script src="web-share.js?v=1.244.0"></script>') < html.indexOf('<script>webShareInit();</script>'));
+  assert.match(html, /<link rel="stylesheet" href="web-share\.css\?v=1\.245\.0">/);
+  assert.ok(html.indexOf('<script src="web-share.js?v=1.245.0"></script>') < html.indexOf('<script>webShareInit();</script>'));
   assert.match(html, /id="classShareBtn"/);
   assert.match(html, /id="webShareBtn"/);
   assert.match(html, /shareTarget: function \(\) \{ return webShareTarget\(\) \|\| \$\('viewerArea'\); \}/);
@@ -218,7 +218,7 @@ test('the glue: present, teacher-gated, wired to the live class', () => {
   assert.equal((glue.match(/if \(!webShareTeacher\(\)\) return;/g) || []).length, 3, 'both buttons and webShareOpen ask again');
   assert.match(glue, /liveClass\.toggleShare\(\);   \/\/ in the tap/);
   assert.match(html, /if \(typeof webShareRoleChanged === 'function'\) webShareRoleChanged\(\);/);
-  assert.match(html, /var APP_VERSION = 'v1\.244\.0'/);
+  assert.match(html, /var APP_VERSION = 'v1\.245\.0'/);
 });
 
 /* ---------- 🖥 v1.244.0: the share button is always there and impossible to miss ---------- */
@@ -233,4 +233,25 @@ test('the share worksheet button: always shown to the teacher, solid and labelle
   assert.match(css, /prefers-reduced-motion: reduce\) \{ #classShareBtn\.live::before, #classShareBtn\.ready \{ animation: none; \}/);
   const lcss = fs.readFileSync(new URL('../live-class.css', import.meta.url), 'utf8');
   assert.match(lcss, /\.vcCtl\.vcShare \{[^}]*background: #1565c0;/);
+});
+
+/* ---------- 🖥 v1.245.0: the whole screen, a window or a tab, beside Sharing, recorded ---------- */
+test('🖥 Screen / window / tab is always beside Sharing, opens on Entire screen, and the recording follows it', () => {
+  const c = plain(LC.windowShareConstraints());
+  assert.equal(c.video.displaySurface, 'monitor', 'Chrome’s chooser opens on “Entire screen”');
+  assert.equal(c.monitorTypeSurfaces, 'include', 'the whole screen may be picked');
+  assert.equal(c.selfBrowserSurface, 'exclude');
+  assert.equal(c.systemAudio, 'exclude', 'the class must never hear itself back');
+  assert.equal(LC.surfaceWords('monitor'), 'your whole screen');
+  assert.equal(LC.surfaceWords('window'), 'the window you chose');
+  assert.equal(LC.surfaceWords('browser'), 'the tab you chose');
+  const src = fs.readFileSync(new URL('../live-class.js', import.meta.url), 'utf8');
+  const bar = src.slice(src.indexOf("ctl('vcWinShare'") - 400, src.indexOf("ctl('vcWinShare'") + 200);
+  assert.ok(!/S\.shareMore \|\| S\.shareKind === 'window'\)/.test(src), 'no longer folded behind ▾');
+  assert.match(bar, /if \(canShare\) S\.bar\.appendChild\(ctl\('vcWinShare'/);
+  assert.match(src, /🖥 Screen \/ window \/ tab/);
+  // the recording records the shared picture AND its sound
+  const sync = src.slice(src.indexOf('function syncRecorder()'), src.indexOf('function showAudioGate'));
+  assert.match(sync, /h\.setVideo\('screen', S\.shareTrack/);
+  assert.match(sync, /h\.setAudio\('windowsound', S\.shareAudio \|\| null\)/);
 });

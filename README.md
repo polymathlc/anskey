@@ -5,6 +5,13 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🖥 v1.245.0 — Share your whole screen, a window or a tab, and the recording records it
+
+- In the live box, **🖥 Screen / window / tab** is now always beside **Sharing**; it is no longer hidden behind ▾.
+  Chrome's picker opens on **Entire screen**. You can still pick a window or a tab from the same picker.
+- The lesson recording records whatever you share, your desktop included. A shared tab's or window's sound now goes into the recording too.
+- **📄 Back to worksheet** returns the class to the worksheet. The class's own voices are never sent back to them.
+
 ## 🖥 v1.244.0 — The Share worksheet button is always on the toolbar, and impossible to miss
 
 - Zhi Kai (12 Dec 2026): "Can I check the share worksheet button is still there and is very obvious if not make it so."

@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.244.0';
+  var VERSION = '1.245.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -2000,8 +2000,11 @@
   // window: never this tab (the class's own sound and the answers are in it),
   // the system's sound never (it carries every child's voice back to them),
   // and the teacher may switch to another tab from Chrome's own bar.
+  // v1.245.0: Chrome's chooser opens on its "Entire screen" pane
+  // (`displaySurface: 'monitor'` is only the pane it starts on — a window or
+  // a tab can still be picked from the same chooser).
   function windowShareConstraints() {
-    return { video: { frameRate: { ideal: WINDOW_SHARE.fps, max: WINDOW_SHARE.fps } },
+    return { video: { displaySurface: 'monitor', frameRate: { ideal: WINDOW_SHARE.fps, max: WINDOW_SHARE.fps } },
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
       preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: 'exclude',
       monitorTypeSurfaces: 'include', windowAudio: 'window' };
@@ -2012,9 +2015,17 @@
   function shareWords(kind, live) {
     if (!live) return { label: '🖥 Share screen', title: 'Start the live class first, then share your screen with the class', state: 'off' };
     if (kind === 'web') return { label: '🔴 Students see: web page', title: 'The class sees the web page open in Ans Key. Press to stop sharing.', state: 'web' };
-    if (kind === 'window') return { label: '🔴 Students see: another tab', title: 'The class sees the tab or window you chose (with its sound). Press to stop sharing.', state: 'window' };
+    if (kind === 'window') return { label: '🔴 Students see: your screen', title: 'The class sees the screen, window or tab you chose (and the recording follows it). Press to stop sharing.', state: 'window' };
     if (kind === 'worksheet') return { label: '🔴 Students see: worksheet', title: 'The class sees the worksheet (only the worksheet). Press to stop sharing.', state: 'worksheet' };
     return { label: '🖥 Share screen', title: 'Show the worksheet to the class — only the worksheet, never this window or the toolbars (choose “This tab”)', state: 'ready' };
+  }
+  // v1.245.0: what a granted 🖥 share really is, from the track's own
+  // settings ('monitor' | 'window' | 'browser'), in words for the toast.
+  function surfaceWords(surface) {
+    if (surface === 'monitor') return 'your whole screen';
+    if (surface === 'window') return 'the window you chose';
+    if (surface === 'browser') return 'the tab you chose';
+    return 'what you chose';
   }
   function publishPlan(role, lowData) {
     if (role === 'teacher') return { camera: { w: 320, h: 180, fps: 15, bps: 150000 }, screen: SCREEN, audioBps: 24000 };
@@ -2970,7 +2981,7 @@
     LEAVE_MIN_MS: LEAVE_MIN_MS, cleanLeaves: cleanLeaves, personLeave: personLeave, isAwayNow: isAwayNow, cleanOut: cleanOut, outForAnswer: outForAnswer, outWords: outWords, leaveSummary: leaveSummary,
     gridFor: gridFor, clampBox: clampBox, qualityWord: qualityWord, publishPlan: publishPlan, minuteMB: minuteMB, SCREEN: SCREEN, wantTrack: wantTrack,
     cleanSideW: cleanSideW, sideDrag: sideDrag, SIDE_W: SIDE_W,
-    shareConstraints: shareConstraints, windowShareConstraints: windowShareConstraints, shareWords: shareWords, WEB: WEB, WINDOW_SHARE: WINDOW_SHARE,
+    shareConstraints: shareConstraints, windowShareConstraints: windowShareConstraints, shareWords: shareWords, surfaceWords: surfaceWords, WEB: WEB, WINDOW_SHARE: WINDOW_SHARE,
     filterNames: filterNames, cleanPrefs: cleanPrefs,
     cleanTrialCode: cleanTrialCode, trialFromSearch: trialFromSearch,
     cleanPassCode: cleanPassCode, passFromSearch: passFromSearch, cleanPinInput: cleanPinInput, passLink: passLink, studyLink: studyLink, studyBase: studyBase,
@@ -5102,23 +5113,21 @@
         if (canShare) S.bar.appendChild(ctl('vcShare' + (S.shareTrack ? ' vcShareLive' : ''), S.shareTrack ? '🔴 Sharing' : '🖥 Share worksheet', sw.title, !!(shareOn || S.shareTrack), function () {
           if (S.shareTrack || shareOn) stopShare(); else startShare();
         }));
-        // 🌐 v1.243.0: ▾ beside it opens the other things to show — a web
-        // page inside Ans Key (the class sees it through the same share), and
-        // 🪟 another tab or window for a site that will not open inside
-        // another page. Folded behind ▾ so the bar keeps its rows.
-        if (canShare) S.bar.appendChild(ctl('vcShareMore' + (S.shareMore ? ' on' : ''), S.shareMore ? '▴' : '▾', 'More to share: a web page, or another tab or window', !!S.shareMore, function () {
-          S.shareMore = !S.shareMore; paintControls(); layout();
-        }));
-        if (canShare && (S.shareMore || S.shareKind === 'window')) {
-          if (typeof env.openWeb === 'function') S.bar.appendChild(ctl('vcWebCtl', '🌐 Web page', 'Open a website inside Ans Key — while you share, the class sees it', false, function () { S.shareMore = false; paintControls(); env.openWeb(); }));
-          S.bar.appendChild(ctl('vcWinShare' + (S.shareKind === 'window' ? ' on' : ''), S.shareKind === 'window' ? '🖥 Back to worksheet' : '🪟 Share a tab',
-            S.shareKind === 'window' ? 'Stop sharing the other tab and share the worksheet again' : 'Share another tab or window (with its sound) — for a site that will not open inside Ans Key',
-            S.shareKind === 'window', function () {
-              S.shareMore = false;
-              if (S.shareKind === 'window') { stopShareTrack(); startShare(); paintControls(); }
-              else { startWindowShare(); paintControls(); }
-            }));
-        }
+        // 🖥 v1.245.0: the whole screen, a window or a tab is ALWAYS beside
+        // Sharing (it used to be folded behind ▾ as "🪟 Share a tab", and the
+        // teacher could not find a way to share the desktop). Chrome's chooser
+        // opens on "Entire screen"; the recording follows whatever is shared.
+        if (canShare) S.bar.appendChild(ctl('vcWinShare' + (S.shareKind === 'window' ? ' on' : ''), S.shareKind === 'window' ? '📄 Back to worksheet' : '🖥 Screen / window / tab',
+          S.shareKind === 'window' ? 'Stop sharing your screen and share the worksheet again' : 'Share your entire screen, a window or another tab (the recording records it too)',
+          S.shareKind === 'window', function () {
+            S.shareMore = false;
+            if (S.shareKind === 'window') { stopShareTrack(); startShare(); paintControls(); }
+            else { startWindowShare(); paintControls(); }
+          }));
+        // 🌐 The ▾ that folded 🌐 Web page away is gone (v1.245.0): the bar
+        // must keep its rows (a fourth row puts the Student view over the
+        // tiles' buttons), and 🌐 Web page is on the page's own toolbar
+        // (#webShareBtn) and inside the share's window.
         var rec = S.rec ? S.rec.info() : null;
         S.bar.appendChild(ctl(rec ? 'vcRecOn' : '', rec ? '⏺ ' + fmtRecClock(rec.elapsed) + (rec.pieces ? ' · ☁ ' + rec.sent + '/' + rec.pieces : '') : '⏺ Record',
           rec ? 'Recording the class to Ans Key — each half minute goes up as you teach. Press to stop recording.' : 'Record the class: it is saved to Ans Key\'s cloud and put on the worksheet', !!rec, function () {
@@ -5427,7 +5436,7 @@
        granted, so a cancelled chooser leaves the class seeing what it saw. */
     function startWindowShare() {
       if (!isTeacher()) return false;
-      if (!S.room || S.mode !== 'live') { say('Start the live class first, then share a tab.'); return false; }
+      if (!S.room || S.mode !== 'live') { say('Start the live class first, then share your screen.'); return false; }
       var md = root.navigator && navigator.mediaDevices;
       if (!md || !md.getDisplayMedia) { say('This browser cannot share a tab or window — use Chrome or Edge on a computer. On an iPad, open the site in 🌐 Web page instead.'); return false; }
       var room = S.room, LK = S.LK;
@@ -5444,13 +5453,15 @@
         return room.localParticipant.publishTrack(video, opts).then(function () {
           if (S.room !== room) { drop(); return; }
           S.shareTrack = video; S.shareKind = 'window'; S.shareHow = 'window'; S.shareTarget = null; S.sharing = true; S.shareFps = WINDOW_SHARE.fps;
-          video.addEventListener('ended', function () { if (S.shareTrack === video) { stopShare(); say('Stopped sharing the tab.'); } });
+          var surface = ''; try { surface = (video.getSettings && video.getSettings().displaySurface) || ''; } catch (e) {}
+          S.shareSurface = surface;
+          video.addEventListener('ended', function () { if (S.shareTrack === video) { stopShare(); say('Stopped sharing ' + surfaceWords(surface) + '.'); } });
           var sound = audio ? room.localParticipant.publishTrack(audio, { source: LK.Track.Source.ScreenShareAudio, name: WINDOW_SHARE.audioName, dtx: false, red: false, audioPreset: { maxBitrate: WINDOW_SHARE.audioBps } }).then(function () {
             if (S.shareTrack === video) S.shareAudio = audio; else { try { audio.stop(); } catch (e) {} }
           }, function () { try { audio.stop(); } catch (e) {} }) : Promise.resolve();
           return sound.then(function () {
             syncRecorder();
-            say('🪟 The class sees the ' + (audio ? 'tab you chose, with its sound' : 'window you chose (no sound came with it — tick “Also share tab audio” for a video)') + '. Press “🔴 Students see” to stop.');
+            say('🖥 The class sees ' + surfaceWords(surface) + (audio ? ', with its sound' : (surface === 'browser' ? ' (no sound came with it — tick “Also share tab audio” for a video)' : '')) + (S.rec ? ' — and the recording records it' : '') + '. Press “📄 Back to worksheet” or “🔴 Sharing” to stop.');
             tellShare(); paintControls(); layout();
           });
         }).catch(function (e) { drop(); throw e; });
@@ -5710,6 +5721,8 @@
         h.setVideo('screen', S.shareTrack || trackOf(lp.getTrackPublication(T.ScreenShare), false));
         h.setAudio('self', trackOf(lp.getTrackPublication(T.Microphone), false));
         h.setAudio('zoom', S.zoom && S.zoom.track ? S.zoom.track : null);
+        // v1.245.0: a shared tab's or window's own sound goes into the recording too.
+        h.setAudio('windowsound', S.shareAudio || null);
         var keys = {};
         S.room.remoteParticipants.forEach(function (p) {
           var a = p.getTrackPublication(T.Microphone);

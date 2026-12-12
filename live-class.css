@@ -1494,7 +1494,14 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 @keyframes vcSharePulse { 50% { box-shadow: 0 0 0 5px rgba(211, 47, 47, .3); } }
 .vcCtl.vcShareMore { min-width: 34px; padding: 6px 8px; margin-left: -4px; }
 .vcWin[data-view="mini"] .vcShareMore { display: none; }
-.vcCtl.vcWebCtl, .vcCtl.vcWinShare { white-space: nowrap; }
+.vcCtl.vcWebCtl { white-space: nowrap; }
+/* 🖥 v1.245.0: always beside Sharing, so it folds its words onto two short
+   lines rather than adding a row to the bar (a fourth row puts the Student
+   view over the tiles' buttons). */
+.vcCtl.vcWinShare { color: #1565c0; border: 2px solid #1565c0; white-space: normal; width: 56px; min-width: 0; margin-left: -4px; font-size: 10px; line-height: 1.1; padding: 2px 3px; text-align: center; font-weight: 700; }
+.vcCtl.vcShare { padding-left: 8px; padding-right: 8px; }
+.vcCtl.vcRecOn { padding-left: 8px; padding-right: 8px; }
+.vcWin[data-view="mini"] .vcCtl.vcWinShare { display: none; }
 .vcCtl.vcWinShare.on { background: #fff4e0; border-color: var(--accent-deep, #e8a54b); }
 /* The splitter between the class and the side panel. */
 .vcSideGrip { flex: 0 0 8px; width: 8px; cursor: col-resize; touch-action: none; position: relative; background: transparent; margin: 0 -4px; z-index: 6; }
