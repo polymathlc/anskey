@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.246.0');
+  assert.equal(P.VERSION, '1.247.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.246\.0/);
+  assert.match(html, /live-class\.js\?v=1\.247\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -335,7 +335,7 @@ test('every class is .vc*, never live cams\' .lc*', () => {
   assert.ok(classes.size > 80);
   assert.equal(/'lc[A-Z]/.test(src), false);
   assert.equal(/\.lc[A-Z]/.test(css), false);
-  for (const c of ['vcWin', 'vcStage', 'vcQ', 'vcOpt', 'vcSide', 'vcTile', 'vcName', 'vcConfirm', 'vcAns', 'vcRep', 'vcBar', 'vcCtl', 'vcLiveNow', 'vcAudioGate']) {
+  for (const c of ['vcWin', 'vcStage', 'vcQ', 'vcOpt', 'vcSide', 'vcTile', 'vcNameInput', 'vcConfirm', 'vcAns', 'vcRep', 'vcBar', 'vcCtl', 'vcLiveNow', 'vcAudioGate']) {
     assert.ok(classes.has(c), c + ' is used');
     assert.match(css, new RegExp('\\.' + c + '\\b'), c + ' is styled');
   }
@@ -347,8 +347,13 @@ test('the stylesheet: phone-sized inputs, reduced motion, hidden in print', () =
   assert.match(css, /@media print \{ \.vcWin \{ display: none !important; \} \}/);
 });
 
-test('the student\'s Confirm names who they are choosing', () => {
-  assert.match(src, /'I am ' \+ \(S\.pick\.label \|\| S\.pick\.name\) \+ ' — Confirm'/);
+test('🪪 the live name is a box filled in from the account, never a list to pick from', () => {
+  assert.match(src, /'Join as ' \+ S\.pick\.name/, 'the button names the name they will join as');
+  assert.match(src, /S\.accountName = oneLine\(res\.account \|\| res\.suggestTrial \|\| '', 60\)/, 'filled in from the account');
+  assert.match(src, /kind: 'account', name: v/, 'the pick is the account, with the name typed');
+  assert.doesNotMatch(src, /btn\('vcName/, 'no list of other children\'s names to tap');
+  assert.doesNotMatch(src, /res\.suggest \|\| \(last && last\.epoch/, 'never preselected from the device\'s last pick');
+  assert.match(src, /strangerPass\(res\.account, res\.me\.listName \|\| res\.me\.name\)/, 'a remembered link for another child is forgotten');
 });
 
 test('sending a report is always behind a confirm naming the addresses', () => {
@@ -361,9 +366,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.246.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.247.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.246\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.247\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 

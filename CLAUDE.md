@@ -118,6 +118,13 @@ toolbar were cluttered (the toolbar's ⋯ More menu is its own change).
 - `live-book.js` shares the live class version. Run `node --test tools/live-class-tests.mjs tools/live-book-tests.mjs`;
   browser: `tools/live-class-check.mjs` (3b2).
 
+## 🪪 Live class: the name is the account's, in a box the child may change (v1.247.0)
+
+- Zhi Kai: "my student is javen but he says he has been given a nambe jayven lim zhi qiang … their account name should be their name in live lessons", then "Allow them a box to type their own name. but default is their account student name". The live name used to be the /office roster name of whatever entry was confirmed in a list (a remembered pick, a suggestion, a personal link left on a shared iPad).
+- **Server** (`functions/live-class.js`): `accountOf(actor)` reads `studentProfiles/{uid}` (never for an anonymous actor) → `{name, profileName, officeId}`; name = profile name, else `guestName`, else the Google name. `accountRosterId` = the profile's (or token's) `officeId` when that child is enrolled, else ONE exact `matchRosterName`, else '' (anonymous: always ''). `whoIs` kind `'account'`: shown name = `typedName(pick.name)` (≤ `ACCOUNT_NAME_MAX`) || account name, else 400 `name_required`; no roster id → a trial `g:<uid>`. A pass/PIN keeps its roster identity but its NAME is the typed one, or the account name only when the pass is the account's own child (`ownId`), else the roster name. `roster` and `pass` answer `account` (and `me.listName`).
+- **Client** (`live-class.js`): the join card's tabs are 'My name' + '🔢 PIN'; the name list, search, Make-up and Trial tabs are gone. One `.vcNameInput` (maxLength 60) filled from `S.accountName` unless `S.nameTyped`; `.vcConfirm` reads "Join as <name>" and is disabled empty; Enter joins. `paintMe` (a personal link) has the same box (`S.meName`; typing cancels the auto join). `strangerPass(account, listName)`: `checkPassCode` forgets a remembered link whose child is not this account's. The tile, messages, answers, reports and recordings all use the token's `who.name` — never pick a second name on the client.
+- Run `node --test tools/live-class-tests.mjs`, `npm --prefix functions test` and `node tools/live-class-check.mjs` (CI: Amy's box says her profile name, empty disables Join, an anonymous phone types Bella Koh, the "is it really you?" takeover). Needs the `ansKeyLiveClass` deploy.
+
 ## 🔤 Live class MCQ options wrap (v1.238.0)
 
 - Every option on the question card is a `.vcBtn` (nowrap, centred), and the start card's settings reuse the names
