@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.247.0');
+  assert.equal(P.VERSION, '1.249.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.247\.0/);
+  assert.match(html, /live-class\.js\?v=1\.249\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -311,7 +311,7 @@ test('identities: teacher, roster child, trial guest — nothing else', () => {
   assert.equal(P.validIdentity('r:../../x'), false);
   assert.match(P.randomId('q'), /^q[A-Za-z0-9_-]+$/);
   assert.notEqual(P.randomId('q'), P.randomId('q'));
-  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, aiSendType: 'auto', aiSendNote: '', aiSendShot: true, lockSecs: 10, autoCount: true, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34, view: 'speaker', camId: '', micId: '', spkId: '', ptt: true, sideW: 0, tileVideo: true });
+  assert.deepEqual(plain(P.cleanPrefs({ lowData: true, lastKind: 'evil' })), { classmates: false, lowData: true, mirror: true, autoLow: true, cameraOff: false, record: true, hideSelf: false, lastKind: 'mcq', aiMark: true, aiReview: false, aiSendType: 'auto', aiSendNote: '', aiSendShot: true, lockSecs: 10, autoCount: true, answerOnly: false, keyAuto: true, zoomGain: 1, zoomDuck: true, talkEngine: 'auto', talkSource: 'class', talkSpan: 2, talkUse: 'talk', makeWant: 'any', quiet: true, studentView: true, pvSize: 'phone', pipW: 0.34, view: 'speaker', camId: '', micId: '', spkId: '', ptt: true, sideW: 0, tileVideo: true, tview: 'gallery', sideOff: false });
   assert.equal(P.cleanPrefs({ record: false }).record, false, 'recording can be switched off');
 });
 
@@ -366,9 +366,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.247.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.249.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.247\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.249\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -2315,7 +2315,7 @@ test('💬 the window: its own button on every tile, the bar, answers and hands;
   assert.match(src, /paintTileCtl\(id, t\);\n\s*paintTileMsg\(id, t\);/);
   const strip = src.slice(src.indexOf('function paintTileCtl('), src.indexOf('function paintTileMsg('));
   assert.doesNotMatch(strip, /'💬'/, '💬 is no longer one grey icon among the controls');
-  assert.match(src, /ctl\('vcMsgCtl'/, 'the bar has its own 💬 Message button');
+  assert.match(src, /ctl\('vcCore vcMsgCtl'/, 'the bar has its own 💬 Message button');
   assert.match(src, /btn\('vcAnsMsg'/, 'a 💬 on each answer');
   assert.match(src, /QUICK_MSGS\.forEach/);
   const from = src.indexOf('THE QUICK BOX (v1.233.0)');
@@ -2488,4 +2488,119 @@ test('🔗 every chat line is drawn by chatTextNode, with safe links', () => {
   assert.match(src, /hasLink\(msg\.x\) \? '💬 Your teacher sent you a link/);
   const css = fs.readFileSync(new URL('live-class.css', root), 'utf8');
   assert.match(css, /\.vcChatLink \{/);
+});
+
+/* ---------- 🪟 v1.249.0: the window you can move, resize and fold at every size ---------- */
+test('🪟 four sizes, each with its own words, and a phone has no separate Window', () => {
+  assert.deepEqual(plain(P.WIN_VIEWS), ['bar', 'mini', 'float', 'full']);
+  assert.equal(P.cleanWinView('nonsense'), 'float');
+  assert.equal(P.cleanWinView('bar'), 'bar');
+  for (const v of P.WIN_VIEWS) {
+    assert.ok(P.WIN_VIEW_INFO[v].label, v);
+    assert.ok(P.WIN_VIEW_INFO[v].title.length > 10, v);
+  }
+  assert.equal(P.WIN_VIEW_INFO.mini.label, 'Small');
+  assert.equal(P.WIN_VIEW_INFO.full.label, 'Full screen');
+  assert.match(P.winGripWords('float'), /Drag/);
+  assert.match(P.winGripWords('bar'), /tap it to open/);
+});
+
+test('🪟 every size but full screen can be pulled; a bar only longer or shorter', () => {
+  assert.deepEqual(plain(P.winEdgesFor('full')), []);
+  assert.deepEqual(plain(P.winEdgesFor('bar')), ['e', 'w']);
+  assert.deepEqual(plain(P.winEdgesFor('mini')).sort(), ['e', 'n', 'ne', 'nw', 's', 'se', 'sw', 'w']);
+  assert.deepEqual(plain(P.winEdgesFor('float')).sort(), ['e', 'n', 'ne', 'nw', 's', 'se', 'sw', 'w']);
+  assert.deepEqual(plain(P.winMin('bar', 'teacher')), { w: 300, h: 56 });
+  assert.deepEqual(plain(P.winMin('mini', 'student')), { w: 240, h: 170 });
+  assert.ok(P.winMin('float', 'teacher').w > P.winMin('float', 'student').w);
+});
+
+test('🪟 the bar and the small window first appear bottom-right, on the screen', () => {
+  for (const [vw, vh] of [[1280, 800], [1024, 768], [390, 760]]) {
+    for (const v of ['bar', 'mini']) {
+      const b = P.winDefaultBox(v, vw, vh);
+      assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= vw && b.y + b.h <= vh, v + ' ' + vw);
+      assert.ok(b.x + b.w > vw - 40 && b.y + b.h > vh - 40, 'bottom-right ' + v + ' ' + vw);
+    }
+  }
+  assert.equal(P.winDefaultBox('bar', 1280, 800).h, P.WIN_BAR_H);
+});
+
+test('🪟 a drag moves the box, keeps it on the screen and snaps to an edge', () => {
+  const b = { x: 300, y: 200, w: 400, h: 300 };
+  assert.deepEqual(plain(P.moveWinBox(b, 50, -40, 1280, 800, 0)), { x: 350, y: 160, w: 400, h: 300 });
+  // Off the screen: stops 8px in.
+  assert.deepEqual(plain(P.moveWinBox(b, 5000, 5000, 1280, 800, 0)), { x: 872, y: 492, w: 400, h: 300 });
+  assert.deepEqual(plain(P.moveWinBox(b, -5000, -5000, 1280, 800, 0)), { x: 8, y: 8, w: 400, h: 300 });
+  // Within the snap of the left edge: flush to it.
+  assert.equal(P.moveWinBox(b, -285, 0, 1280, 800, 14).x, 8);
+  // Further away: no snap.
+  assert.equal(P.moveWinBox(b, -200, 0, 1280, 800, 14).x, 100);
+  // The size never changes on a move.
+  const m = P.moveWinBox(b, 123, 45, 1280, 800);
+  assert.equal(m.w, 400); assert.equal(m.h, 300);
+});
+
+test('🪟 a pull moves only the edges pulled, stops at the smallest size and the screen', () => {
+  const b = { x: 300, y: 200, w: 400, h: 300 };
+  const min = { w: 240, h: 170 };
+  assert.deepEqual(plain(P.resizeWinBox(b, 'e', 60, 99, min, 1280, 800)), { x: 300, y: 200, w: 460, h: 300 });
+  assert.deepEqual(plain(P.resizeWinBox(b, 'w', 60, 99, min, 1280, 800)), { x: 360, y: 200, w: 340, h: 300 });
+  assert.deepEqual(plain(P.resizeWinBox(b, 'n', 99, -50, min, 1280, 800)), { x: 300, y: 150, w: 400, h: 350 });
+  assert.deepEqual(plain(P.resizeWinBox(b, 's', 99, 40, min, 1280, 800)), { x: 300, y: 200, w: 400, h: 340 });
+  assert.deepEqual(plain(P.resizeWinBox(b, 'nw', -20, -20, min, 1280, 800)), { x: 280, y: 180, w: 420, h: 320 });
+  assert.deepEqual(plain(P.resizeWinBox(b, 'se', 30, 30, min, 1280, 800)), { x: 300, y: 200, w: 430, h: 330 });
+  // Too small: the far edge stays and the size stops at the minimum.
+  assert.deepEqual(plain(P.resizeWinBox(b, 'se', -9999, -9999, min, 1280, 800)), { x: 300, y: 200, w: 240, h: 170 });
+  assert.deepEqual(plain(P.resizeWinBox(b, 'nw', 9999, 9999, min, 1280, 800)), { x: 460, y: 330, w: 240, h: 170 });
+  // Too big: stops 8px inside the screen.
+  const big = P.resizeWinBox(b, 'se', 9999, 9999, min, 1280, 800);
+  assert.equal(big.x + big.w, 1272); assert.equal(big.y + big.h, 792);
+  const big2 = P.resizeWinBox(b, 'nw', -9999, -9999, min, 1280, 800);
+  assert.equal(big2.x, 8); assert.equal(big2.y, 8);
+  assert.equal(big2.x + big2.w, 700);
+  // An unknown edge is the corner.
+  assert.deepEqual(plain(P.resizeWinBox(b, 'zz', 10, 10, min, 1280, 800)), { x: 300, y: 200, w: 410, h: 310 });
+});
+
+test('🪟 arrow keys on the ⠿ handle move, Shift+arrows resize', () => {
+  assert.deepEqual(plain(P.winKeyStep('ArrowLeft', false)), { dx: -24, dy: 0, dw: 0, dh: 0 });
+  assert.deepEqual(plain(P.winKeyStep('ArrowDown', true)), { dx: 0, dy: 0, dw: 0, dh: 24 });
+  assert.equal(P.winKeyStep('Enter', false), null);
+});
+
+test('👥 Gallery or Speaker, and who is big in Speaker view', () => {
+  assert.deepEqual(plain(P.TEACHER_VIEWS), ['gallery', 'speaker']);
+  assert.equal(P.cleanTeacherView('speaker'), 'speaker');
+  assert.equal(P.cleanTeacherView('odd'), 'gallery');
+  assert.equal(P.cleanPrefs({}).tview, 'gallery');
+  assert.equal(P.cleanPrefs({ tview: 'speaker' }).tview, 'speaker');
+  const ids = ['a', 'b', 'c'];
+  assert.equal(P.spotlightPick([], 'a'), '');
+  assert.equal(P.spotlightPick(ids, 'c', { b: true }, { a: true }), 'c', 'a pin wins');
+  assert.equal(P.spotlightPick(ids, 'gone', { b: true }, { a: true }), 'b', 'then whoever is talking');
+  assert.equal(P.spotlightPick(ids, '', {}, { c: true }), 'c', 'then a hand up');
+  assert.equal(P.spotlightPick(ids, '', {}, {}), 'a', 'else the first');
+});
+
+test('🎤 the mic and camera buttons say what a press will DO', () => {
+  assert.deepEqual(plain(P.micCtlWords(true, false)).label, 'Mute');
+  assert.deepEqual(plain(P.micCtlWords(false, false)).label, 'Unmute');
+  assert.equal(P.micCtlWords(false, true).label, 'Locked');
+  assert.match(P.micCtlWords(false, true).title, /raise your hand/);
+  assert.equal(P.camCtlWords(true, false).label, 'Stop video');
+  assert.equal(P.camCtlWords(false, false).label, 'Start video');
+  assert.equal(P.camCtlWords(false, true).label, 'Locked');
+});
+
+test('🪟 the window wiring: grips everywhere, pointer capture, touch and remembered boxes', () => {
+  assert.match(src, /S\.edges\[edge\] = h|S\.edges = \{\}/);
+  assert.match(src, /setPointerCapture\(e\.pointerId\)/);
+  assert.match(src, /boxKey\(view\)/);
+  assert.match(src, /winKey\(\) \+ ':mini'|':' \+ view/);
+  assert.match(css, /\.vcEdge\[data-edge="nw"\]|\.vcEdge\[data-edge=nw\]/);
+  assert.match(css, /touch-action: ?none/);
+  assert.match(css, /@media \(pointer: coarse\)/);
+  // No more "only the Window can move".
+  assert.doesNotMatch(src, /S\.view !== 'float'\) return;/);
 });

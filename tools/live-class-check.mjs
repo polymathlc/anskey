@@ -546,9 +546,29 @@ try {
   await T.locator('#webShare .wbClose').click();
   ok('✕ closes it and the class is on the worksheet', await until(() => T.evaluate(() => window.lc.state().shareKind === 'worksheet' && !document.querySelector('#webShare .wbFrame')), 10000));
   /* 🖥 v1.243.0: the share button stays in the small window, the splitter resizes the side panel. */
-  await T.locator('#vcWin .vcIcon', { hasText: '▁' }).click();
+  await T.locator('#vcWin .vcViewBtn[data-win-view="mini"]').click();
   ok('▁ the small live window still shows the share button', await until(() => T.locator('.vcCtl.vcShare').isVisible(), 5000));
-  await T.locator('#vcWin .vcIcon', { hasText: '▢' }).click();
+  /* 🪟 v1.249.0: the Small window keeps the controls that matter, and moves. */
+  ok('🪟 the Small window keeps Mute, Mute all, hands and Message in words', await until(async () =>
+    await T.locator('#vcWin .vcCtl.vcMicCtl').isVisible() && await T.locator('#vcWin .vcCtl.vcMuteAll').isVisible()
+    && await T.locator('#vcWin .vcCtl.vcMsgCtl').isVisible() && /Mute/.test(await T.locator('#vcWin .vcCtl.vcMicCtl').innerText()), 5000));
+  await shot(T, '06z-teacher-small-live');
+  {
+    const g = await T.locator('#vcWin .vcMoveGrip').boundingBox();
+    const w0 = await T.locator('#vcWin').boundingBox();
+    await T.mouse.move(g.x + g.width / 2, g.y + g.height / 2); await T.mouse.down();
+    await T.mouse.move(g.x + g.width / 2 - 300, g.y + g.height / 2 - 200, { steps: 8 }); await T.mouse.up();
+    const w1 = await T.locator('#vcWin').boundingBox();
+    ok('🪟 the live Small window moves when dragged', Math.abs(w1.x - (w0.x - 300)) < 6 && Math.abs(w1.y - (w0.y - 200)) < 6, JSON.stringify([w0, w1]));
+  }
+  await T.locator('#vcWin .vcViewBtn[data-win-view="bar"]').click();
+  ok('🪟 ▬ Bar keeps Mute and "Sharing" on the strip', await until(async () =>
+    await T.locator('#vcWin .vcHeadQuick .vcQuickBtn').first().isVisible() && await T.locator('#vcWin .vcQuickShare').isVisible(), 5000));
+  ok('🪟 the Bar is one slim strip', (await T.locator('#vcWin').boundingBox()).height <= 64);
+  await shot(T, '06z-teacher-bar-live');
+  await T.locator('#vcWin .vcQuickOpen').click();
+  ok('🪟 ▢ Open on the Bar opens it back to the Small window', await until(() => T.evaluate(() => document.querySelector('#vcWin').dataset.view === 'mini'), 5000));
+  await T.locator('#vcWin .vcViewBtn[data-win-view="float"]').click();
   await until(() => T.locator('.vcSideGrip').isVisible(), 5000);
   const sideW0 = await T.evaluate(() => document.querySelector('.vcSide').getBoundingClientRect().width);
   const gb = await T.evaluate(() => { var r = document.querySelector('.vcSideGrip').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
@@ -1152,7 +1172,8 @@ try {
   ok('…a student asking the server sees no class and no demo', !sStatus.open && !('demo' in sStatus) && !/demo/i.test(JSON.stringify(sStatus)), JSON.stringify(sStatus));
   const sDemo = await S1.evaluate(() => fetch('/api', { method: 'POST', headers: { 'content-type': 'application/json', 'x-who': 's1' }, body: JSON.stringify({ action: 'demo', op: 'join', n: 1 }) }).then(r => r.status));
   ok('…and cannot join it', sDemo === 403, String(sDemo));
-  await T.locator('.vcCtl.vcDemoAdd').click();
+  await T.locator('.vcCtl.vcMoreCtl').click();
+  await T.locator('.vcMoreBox .vcCtl.vcDemoAdd').click();
   ok('👤 + Student opens a demo STUDENT window on the same screen', await until(() => T.evaluate(() => { var w = document.getElementById('vcWinDemo1'); return !!(w && w.dataset.demo === 'student' && w.dataset.mode === 'live'); }), 30000),
     await T.evaluate(() => { var w = document.getElementById('vcWinDemo1'); return w ? w.dataset.mode + ' ' + w.textContent.slice(0, 200) : 'no window'; }));
   ok('…the teacher sees Demo student 1 join, tagged 🧪 Demo', await until(() => T.evaluate(() => Object.values(window.lc.state().session.people).some(p => p.kind === 'demo' && p.name === 'Demo student 1')), 20000));

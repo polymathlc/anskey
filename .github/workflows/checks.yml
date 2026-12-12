@@ -108,6 +108,7 @@ jobs:
           node tools/record-nudge-check.mjs
           node tools/class-summary-check.mjs
           node tools/receipts-check.mjs
+          node tools/live-class-window-check.mjs
           node tools/live-class-check.mjs
           node tools/live-class-record-check.mjs
           node tools/screen-record-check.mjs

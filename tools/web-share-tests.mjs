@@ -218,7 +218,7 @@ test('the glue: present, teacher-gated, wired to the live class', () => {
   assert.equal((glue.match(/if \(!webShareTeacher\(\)\) return;/g) || []).length, 3, 'both buttons and webShareOpen ask again');
   assert.match(glue, /liveClass\.toggleShare\(\);   \/\/ in the tap/);
   assert.match(html, /if \(typeof webShareRoleChanged === 'function'\) webShareRoleChanged\(\);/);
-  assert.match(html, /var APP_VERSION = 'v1\.248\.0'/);
+  assert.match(html, /var APP_VERSION = 'v1\.(2(4[8-9]|[5-9]\d)|[3-9]\d\d)\.\d+'/);
 });
 
 /* ---------- 🖥 v1.244.0: the share button is always there and impossible to miss ---------- */
@@ -248,7 +248,7 @@ test('🖥 Screen / window / tab is always beside Sharing, opens on Entire scree
   const src = fs.readFileSync(new URL('../live-class.js', import.meta.url), 'utf8');
   const bar = src.slice(src.indexOf("ctl('vcWinShare'") - 400, src.indexOf("ctl('vcWinShare'") + 200);
   assert.ok(!/S\.shareMore \|\| S\.shareKind === 'window'\)/.test(src), 'no longer folded behind ▾');
-  assert.match(bar, /if \(canShare\) S\.bar\.appendChild\(ctl\('vcWinShare'/);
+  assert.match(bar, /if \(canShare\) share\.appendChild\(ctl\('vcWinShare'/);
   assert.match(src, /🖥 Screen \/ window \/ tab/);
   // the recording records the shared picture AND its sound
   const sync = src.slice(src.indexOf('function syncRecorder()'), src.indexOf('function showAudioGate'));
