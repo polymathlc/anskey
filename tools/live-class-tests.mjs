@@ -11,7 +11,7 @@ const css = fs.readFileSync(new URL('live-class.css', root), 'utf8');
 const html = fs.readFileSync(new URL('index.html', root), 'utf8');
 
 function load() {
-  const sandbox = { console, TextEncoder, TextDecoder, Date, Math, JSON };
+  const sandbox = { console, TextEncoder, TextDecoder, Date, Math, JSON, URL };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox, { filename: 'live-class.js' });
@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.245.0');
+  assert.equal(P.VERSION, '1.246.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.245\.0/);
+  assert.match(html, /live-class\.js\?v=1\.246\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -361,9 +361,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.245.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.246.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.245\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.246\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -2442,4 +2442,45 @@ test('✍ the composer folds away until it is needed, and the CSS has every new 
   ['.vcAiNote', '.vcAiPreset', '.vcAiShot', '.vcSwitch', '.vcSwitchKnob', '.vcOwn', '.vcShotPrivate', '.vcThumbPrivate'].forEach(sel => {
     assert.ok(css.includes(sel + ' ') || css.includes(sel + '{') || css.includes(sel + ','), 'css for ' + sel);
   });
+});
+
+test('🔗 a link in a message is a real link; nothing else ever is', () => {
+  const parts = (t) => plain(P.linkParts(t));
+  assert.deepEqual(parts('Do the quiz: https://forms.gle/AbC123.'), [
+    { t: 'text', x: 'Do the quiz: ' },
+    { t: 'link', x: 'https://forms.gle/AbC123', href: 'https://forms.gle/AbC123' },
+    { t: 'text', x: '.' }
+  ]);
+  assert.deepEqual(parts('www.blooket.com/play?id=55'), [{ t: 'link', x: 'www.blooket.com/play?id=55', href: 'https://www.blooket.com/play?id=55' }]);
+  assert.deepEqual(parts('(see https://en.wikipedia.org/wiki/Heat_(physics))'), [
+    { t: 'text', x: '(see ' },
+    { t: 'link', x: 'https://en.wikipedia.org/wiki/Heat_(physics)', href: 'https://en.wikipedia.org/wiki/Heat_(physics)' },
+    { t: 'text', x: ')' }
+  ]);
+  const two = P.linkParts('A http://a.com/x and https://b.org!').filter((p) => p.t === 'link');
+  assert.deepEqual(plain(two.map((p) => p.x)), ['http://a.com/x', 'https://b.org']);
+  for (const bad of ['javascript:alert(1)', 'data:text/html,<b>x</b>', 'file:///etc/passwd', 'https://user:pw@evil.com/', 'mailto:a@b.com', 'https://', 'Well done everyone', 'xhttps://a.com', 'https://nodot']) {
+    assert.equal(P.hasLink(bad), false, bad);
+  }
+  assert.equal(P.linkParts('').length, 0);
+  assert.equal(P.linkHref('https://a.com/<script>'), 'https://a.com/%3Cscript%3E');
+  // Every word comes back: joining the parts gives the message unchanged.
+  const msg = 'Join https://gimkit.com/join now, then www.kahoot.it (pin 12345)';
+  assert.equal(P.linkParts(msg).map((p) => p.x).join(''), msg);
+  // A long quiz link is not cut short.
+  assert.ok(P.CHAT.chars >= 500);
+});
+
+test('🔗 every chat line is drawn by chatTextNode, with safe links', () => {
+  assert.equal((src.match(/el\('span', 'vcChatText', m\.x\)/g) || []).length, 0, 'no chat line is plain text any more');
+  assert.equal((src.match(/row\.appendChild\(chatTextNode\(m\.x\)\)/g) || []).length, 3);
+  const fn = src.slice(src.indexOf('function chatTextNode('), src.indexOf('function readJson('));
+  assert.match(fn, /a\.rel = 'noopener noreferrer'/);
+  assert.match(fn, /a\.target = '_blank'/);
+  assert.match(fn, /a\.href = p\.href/);
+  assert.match(fn, /createTextNode\(p\.x\)/);
+  assert.doesNotMatch(fn, /innerHTML|outerHTML|insertAdjacentHTML/);
+  assert.match(src, /hasLink\(msg\.x\) \? '💬 Your teacher sent you a link/);
+  const css = fs.readFileSync(new URL('live-class.css', root), 'utf8');
+  assert.match(css, /\.vcChatLink \{/);
 });
