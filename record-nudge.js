@@ -71,6 +71,18 @@
   var UNSAVED_DOC = 'unsaved';           // the snooze key for a sheet with no id yet
   var GAP_PX = 12;                       // from the top of the worksheet area
 
+  // v1.248.0 — 🖥 IN A LIVE LESSON IT ASKS FOR THE SHARE, NOT THE RECORDING.
+  // Zhi Kai: "I forgot to share my worksheet in the live lesson for a long
+  // time today. I want a reminder to share worksheet instead of record
+  // video." A live lesson is recorded anyway, so in one the card stops
+  // talking about recording at all and asks for the worksheet share instead:
+  // after LIVE_GRACE_MS live with nothing shared, or at once on the first
+  // mark while nothing is shared. "Hide" puts it away for LIVE_AGAIN_MS,
+  // and the tick box quiets it for that lesson only (its epoch, in this tab).
+  var LIVE_GRACE_MS = 60 * 1000;         // live this long with nothing shared
+  var LIVE_AGAIN_MS = 3 * 60 * 1000;     // "Hide" in a live lesson: this long
+  var LIVE_IGNORE_KEY = 'polymath.shareNudge.ignore.v1';
+
   // What counts as WRITING: the lesson recorder's own list (LESSON_TYPES).
   // A picture, a card, a lasso or an eraser pass is arranging, not writing.
   var INK_TYPES = ['pen', 'highlight', 'text', 'rect', 'ellipse', 'line', 'arrow', 'brace'];
@@ -98,7 +110,9 @@
     window: 'window-open',       // the Record window (or the export) is up
     dialog: 'dialog-open',       // another dialog came up over a card already shown
     pages: 'no-pages',           // no worksheet open at all
-    ink: 'not-ink'               // what was made is not writing
+    ink: 'not-ink',              // what was made is not writing
+    sharing: 'sharing',          // live: something is shared — the whole point
+    liveOff: 'live-off'          // live: "Not sharing in this lesson" is ticked
   };
 
   /* ---------------------------------------------------------------------
@@ -170,6 +184,18 @@
      `dialog` are deliberately NOT read here (see WHY above). */
   function gate(ctx) {
     var c = ctx || {};
+    // In a live lesson the question is the SHARE, so the recording switches
+    // ("Don't warn me", "Ignore for this session", a recording going down)
+    // say nothing here — the lesson is recorded anyway.
+    if (c.live) {
+      if (!c.teacher) return WHY.teacher;
+      if (c.liveIgnored) return WHY.liveOff;
+      if (c.sharing) return WHY.sharing;
+      if (c.windowOpen) return WHY.window;
+      if (!c.pages) return WHY.pages;
+      if ('ann' in c && !isInk(c.ann)) return WHY.ink;
+      return '';
+    }
     if (c.on === false) return WHY.off;
     if (c.session) return WHY.session;
     if (!c.teacher) return WHY.teacher;
@@ -190,14 +216,15 @@
   }
 
   function initialState() {
-    return { key: '', marks: [], shown: false, shownAt: 0, snooze: {}, shows: 0, last: '' };
+    return { key: '', marks: [], shown: false, shownAt: 0, snooze: {}, shows: 0, last: '', mode: 'record', liveAt: 0 };
   }
 
   function copy(state) {
     var s = state || initialState();
     return {
       key: s.key || '', marks: (s.marks || []).slice(), shown: !!s.shown, shownAt: s.shownAt || 0,
-      snooze: Object.assign({}, s.snooze || {}), shows: s.shows || 0, last: s.last || ''
+      snooze: Object.assign({}, s.snooze || {}), shows: s.shows || 0, last: s.last || '',
+      mode: s.mode === 'share' ? 'share' : 'record', liveAt: s.liveAt || 0
     };
   }
 
@@ -211,6 +238,9 @@
        { type:'later', now }              "Hide" (until the next mark)
        { type:'record', now }             "Record now"
        { type:'off' } / { type:'on' }     the device switch
+       { type:'live', now, key, why, hold }  every second of a live lesson
+       { type:'share', now }              "Share worksheet" was pressed
+       { type:'liveoff', now }            "Not sharing in this lesson"
   */
   function step(state, ev) {
     var s = copy(state), e = ev || {}, now = typeof e.now === 'number' ? e.now : 0;
@@ -244,6 +274,7 @@
         s.marks = trimMarks(s.marks.concat([now]), now, WINDOW_MS);
         if (s.marks.length >= STROKES) {
           s.shown = true; s.shownAt = now; s.shows++; s.marks = [];
+          s.mode = e.mode === 'share' ? 'share' : 'record';
           return { state: s, effect: 'show' };
         }
         return { state: s, effect: '' };
@@ -252,16 +283,49 @@
         if (e.key !== s.key) {
           // The worksheet or the person changed: a warning about the old one
           // must not stand over the new one.
-          var r = hide(0); r.state.key = e.key || ''; return r;
+          var r = hide(0); r.state.key = e.key || ''; r.state.liveAt = 0; return r;
         }
         if (e.why) { s.last = e.why; return s.shown ? hide(0) : { state: s, effect: '' }; }
         return { state: s, effect: '' };
       }
+      case 'live': {
+        // A new lesson (or a new person): the grace starts again from now.
+        if (e.key !== s.key) {
+          var lr = hide(0); lr.state.key = e.key || '';
+          lr.state.liveAt = e.why ? 0 : now;
+          if (e.why) lr.state.last = e.why;
+          return lr;
+        }
+        if (e.why) {
+          // Shared (or not the teacher, or quieted): the grace starts again
+          // the next time nothing is shared, so stopping a share for a moment
+          // does not bring the card straight up.
+          s.liveAt = 0; s.last = e.why;
+          return s.shown ? hide(0) : { state: s, effect: '' };
+        }
+        if (s.shown) return { state: s, effect: '' };
+        if (!s.liveAt) { s.liveAt = now; return { state: s, effect: '' }; }
+        if (e.hold) return { state: s, effect: '' };      // a dialog is up: wait
+        if (snoozedUntil(s, s.key, now)) { s.last = 'snoozed'; return { state: s, effect: '' }; }
+        if (now - s.liveAt >= LIVE_GRACE_MS) {
+          s.shown = true; s.shownAt = now; s.shows++; s.marks = []; s.last = ''; s.mode = 'share';
+          return { state: s, effect: 'show' };
+        }
+        return { state: s, effect: '' };
+      }
+      case 'share': {
+        // The share picker is up. If it is cancelled, the card comes back
+        // after the grace — never at once over the picker.
+        var sr = hide(0); sr.state.liveAt = now; sr.state.last = ''; return sr;
+      }
+      case 'liveoff':
+        s.last = WHY.liveOff;
+        return hide(0);
       case 'tick':
         if (SHOW_MS > 0 && s.shown && now - s.shownAt >= SHOW_MS) return hide(IDLE_SNOOZE_MS);
         return { state: s, effect: '' };
       case 'later':
-        return hide(LATER_SNOOZE_MS);
+        return hide(s.mode === 'share' ? LIVE_AGAIN_MS : LATER_SNOOZE_MS);
       case 'record':
         return hide(RECORD_SNOOZE_MS);
       case 'off':
@@ -293,7 +357,8 @@
     STROKES: STROKES, WINDOW_MS: WINDOW_MS, SHOW_MS: SHOW_MS, IDLE_SNOOZE_MS: IDLE_SNOOZE_MS,
     LATER_SNOOZE_MS: LATER_SNOOZE_MS, RECORD_SNOOZE_MS: RECORD_SNOOZE_MS, MARKS_MAX: MARKS_MAX,
     SNOOZE_MAX: SNOOZE_MAX, PREF_KEY: PREF_KEY, SESSION_KEY: SESSION_KEY, UNSAVED_DOC: UNSAVED_DOC,
-    GAP_PX: GAP_PX, INK_TYPES: INK_TYPES.slice(), WHY: WHY,
+    GAP_PX: GAP_PX, LIVE_GRACE_MS: LIVE_GRACE_MS, LIVE_AGAIN_MS: LIVE_AGAIN_MS,
+    LIVE_IGNORE_KEY: LIVE_IGNORE_KEY, INK_TYPES: INK_TYPES.slice(), WHY: WHY,
     isInk: isInk, docKey: docKey, trimMarks: trimMarks, pruneSnooze: pruneSnooze,
     snoozedUntil: snoozedUntil, cleanPref: cleanPref, cleanSession: cleanSession, subText: subText,
     gate: gate, standWhy: standWhy, initialState: initialState, step: step, place: place
@@ -304,6 +369,7 @@
      --------------------------------------------------------------------- */
   var memoryPref = null;   // where storage is blocked, the switch lives here
   var memorySession = null; // and the session switch here
+  var memoryLive = '';       // and the lesson that is not being shared
 
   function readPref() {
     try {
@@ -326,6 +392,23 @@
       else window.sessionStorage.removeItem(SESSION_KEY);
     } catch (e) {}
   }
+  // "Not sharing in this lesson": the lesson's own key, so the next lesson
+  // asks again by itself.
+  function readLiveIgnored(liveKey) {
+    if (!liveKey) return false;
+    try {
+      var raw = window.sessionStorage.getItem(LIVE_IGNORE_KEY);
+      if (raw !== null) return raw === String(liveKey);
+    } catch (e) {}
+    return memoryLive === String(liveKey);
+  }
+  function writeLiveIgnored(liveKey) {
+    memoryLive = String(liveKey || '');
+    try {
+      if (liveKey) window.sessionStorage.setItem(LIVE_IGNORE_KEY, String(liveKey));
+      else window.sessionStorage.removeItem(LIVE_IGNORE_KEY);
+    } catch (e) {}
+  }
   function writePref(on) {
     memoryPref = { on: !!on };
     try {
@@ -343,6 +426,8 @@
      env.docId() / env.uid() / env.pages()
      env.area()         → the worksheet area's DOMRect (or null)
      env.record()       → press the record button (lessonOpen)
+     env.live()         → null, or { sharing, key } while the teacher is live
+     env.share()        → start the worksheet share (inside the tap)
      env.now()          → Date.now by default
   */
   function create(env) {
@@ -366,10 +451,24 @@
         docId: call('docId', ''),
         pages: !!call('pages', false)
       };
+      var lv = call('live', null);
+      if (lv) {
+        c.live = true;
+        c.sharing = !!lv.sharing;
+        c.liveKey = String(lv.key || 'live');
+        c.liveIgnored = readLiveIgnored(c.liveKey);
+      }
       if (arguments.length) c.ann = ann;
       return c;
     }
-    function key() { return docKey(call('uid', ''), call('docId', '')); }
+    function liveKey() {
+      var lv = call('live', null);
+      return lv ? String(lv.key || 'live') : '';
+    }
+    function key() {
+      var lk = liveKey();
+      return lk ? 'live:' + docKey(call('uid', ''), lk) : docKey(call('uid', ''), call('docId', ''));
+    }
 
     function build() {
       if (root || destroyed || typeof document === 'undefined') return root;
@@ -438,7 +537,8 @@
 
       box.addEventListener('change', function (e) {
         e.stopPropagation();
-        if (box.checked) ignoreSession();
+        if (!box.checked) return;
+        if (state.mode === 'share') ignoreLive(); else ignoreSession();
       });
 
       root.addEventListener('click', function (e) {
@@ -447,6 +547,7 @@
         e.preventDefault(); e.stopPropagation();
         var what = b.getAttribute('data-rn');
         if (what === 'record') recordNow();
+        else if (what === 'share') shareNow();
         else if (what === 'later') later_();
         else if (what === 'off') turnOff();
       });
@@ -495,11 +596,49 @@
       else if (result.effect === 'hide') hideBox();
     }
 
+    // The same box says one of two things. Everything is written with
+    // textContent except the record button's own static dot.
+    function paintMode() {
+      var share = state.mode === 'share';
+      root.classList.toggle('rnShareMode', share);
+      var title = root.querySelector('.rnTitle');
+      var sub = root.querySelector('.rnSub');
+      var btn = root.querySelector('.rnRec');
+      var later = root.querySelector('.rnLater');
+      var sess = root.querySelector('.rnSession');
+      var word = sess && sess.querySelector('span');
+      var off = root.querySelector('.rnOff');
+      if (share) {
+        if (title) title.textContent = 'Worksheet not shared';
+        if (sub) sub.textContent = 'Your class can’t see your worksheet.';
+        if (btn) {
+          btn.setAttribute('data-rn', 'share');
+          btn.title = 'Show your worksheet to the class';
+          btn.textContent = '🖥 Share worksheet';
+        }
+        if (later) { later.title = 'Hide it for 3 minutes'; later.textContent = 'Hide'; }
+        if (sess) sess.title = 'No more share reminders until this lesson ends';
+        if (word) word.textContent = 'Not sharing in this lesson';
+        if (off) off.hidden = true;
+      } else {
+        if (title) title.textContent = 'Not recording';
+        if (sub) sub.textContent = subText(!!call('docId', ''));
+        if (btn) {
+          btn.setAttribute('data-rn', 'record');
+          btn.title = 'Open Record lesson (Shift+R)';
+          btn.innerHTML = '<span class="rnRecDot" aria-hidden="true"></span>Record now';
+        }
+        if (later) { later.title = 'Hide it until you write or type again — tick the box below to stop it'; later.textContent = 'Hide'; }
+        if (sess) sess.title = 'No more recording warnings until you close this tab';
+        if (word) word.textContent = 'Ignore for this session';
+        if (off) off.hidden = false;
+      }
+    }
+
     function show() {
       if (!build()) return;
       root.hidden = false;
-      var sub = root.querySelector('.rnSub');
-      if (sub) sub.textContent = subText(!!call('docId', ''));
+      paintMode();
       var sb = root.querySelector('.rnSessionBox');
       if (sb) sb.checked = false;
       root.classList.remove('rnIn');
@@ -510,7 +649,7 @@
       startClock();
     }
     function hideBox() {
-      stopClock();
+      if (!liveKey()) stopClock();
       if (!root) return;
       root.classList.remove('rnIn');
       root.hidden = true;
@@ -518,25 +657,38 @@
       if (root.contains(document.activeElement) && document.activeElement.blur) document.activeElement.blur();
     }
 
+    // One look, every second while the card is up — and, in a live
+    // lesson, every second whether it is up or not, because the share
+    // reminder comes up by itself.
+    function look() {
+      var c = ctx();
+      // Something around it changed while it was up (a recording started
+      // by Shift+R, a dialog opened, the role changed): it goes.
+      apply(step(state, { type: 'context', now: now(), key: key(), why: standWhy(c) }));
+      if (c.live) apply(step(state, { type: 'live', now: now(), key: key(), why: gate(c), hold: !!c.dialog }));
+      apply(step(state, { type: 'tick', now: now() }));
+      if (!c.live && !state.shown) stopClock();
+    }
     function startClock() {
-      stopClock();
-      timer = setInterval(function () {
-        // Something around it changed while it was up (a recording started
-        // by Shift+R, a dialog opened, the role changed): it goes.
-        apply(step(state, { type: 'context', now: now(), key: key(), why: standWhy(ctx()) }));
-        apply(step(state, { type: 'tick', now: now() }));
-      }, 1000);
+      if (timer) return;
+      timer = setInterval(function () { if (!destroyed) look(); }, 1000);
     }
     function stopClock() { if (timer) { clearInterval(timer); timer = 0; } }
 
     /* ---- what the page tells it ---- */
     function ink(ann) {
       if (destroyed) return;
-      apply(step(state, { type: 'ink', now: now(), key: key(), why: gate(ctx(ann)) }));
+      var c = ctx(ann);
+      apply(step(state, { type: 'ink', now: now(), key: key(), why: gate(c), mode: c.live ? 'share' : 'record' }));
     }
     function changed() {
       if (destroyed) return;
-      apply(step(state, { type: 'context', now: now(), key: key(), why: standWhy(ctx()) }));
+      var c = ctx();
+      apply(step(state, { type: 'context', now: now(), key: key(), why: standWhy(c) }));
+      if (c.live) {
+        apply(step(state, { type: 'live', now: now(), key: key(), why: gate(c), hold: !!c.dialog }));
+        startClock();
+      } else if (!state.shown) stopClock();
     }
 
     /* ---- what the teacher tells it ---- */
@@ -546,6 +698,23 @@
       apply(step(state, { type: 'record', now: now() }));
       if (typeof env.record === 'function') {
         try { env.record(); } catch (e) {}
+      }
+    }
+    // "Share worksheet": the share is started INSIDE the tap (the browser's
+    // picker needs it), then the card steps aside.
+    function shareNow() {
+      if (!call('teacher', false)) { apply(step(state, { type: 'context', now: now(), key: key(), why: WHY.teacher })); return; }
+      if (typeof env.share === 'function') {
+        try { env.share(); } catch (e) {}
+      }
+      apply(step(state, { type: 'share', now: now() }));
+    }
+    function ignoreLive() {
+      var lk = liveKey();
+      if (lk) writeLiveIgnored(lk);
+      apply(step(state, { type: 'liveoff', now: now() }));
+      if (typeof env.toast === 'function') {
+        try { env.toast('No more share reminders in this lesson.'); } catch (e) {}
       }
     }
     function later_() { apply(step(state, { type: 'later', now: now() })); }
@@ -595,6 +764,9 @@
       ink: ink,
       changed: changed,
       recordNow: recordNow,
+      shareNow: shareNow,
+      ignoreLive: ignoreLive,
+      mode: function () { return state.mode; },
       later: later_,
       turnOff: turnOff,
       ignoreSession: ignoreSession,

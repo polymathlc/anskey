@@ -136,6 +136,33 @@
 /* The Record window's switch that brings the warning back. */
 .lessonNudgeRow { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: .82rem; color: #6b5a3a; cursor: pointer; }
 
+/* 🖥 In a live lesson it asks for the worksheet share instead (v1.248.0).
+   Bigger, blue, and ABOVE the live class window (.vcWin is 4200), because
+   the whole point is that it cannot be missed while the class sees nothing. */
+#recNudge.rnShareMode {
+  --rn-bg: #EAF2FF;
+  --rn-border: #1E63D6;
+  --rn-ink: #12305f;
+  --rn-soft: #34548a;
+  --rn-red: #1E63D6;
+  --rn-red-deep: #164ba6;
+  z-index: 4300;
+  max-width: min(640px, calc(100vw - 16px));
+  padding: 16px 20px;
+  border-width: 2px;
+  font-size: .95rem;
+  box-shadow: 0 14px 36px rgba(18, 48, 95, .28), 0 0 0 4px rgba(30, 99, 214, .14);
+}
+#recNudge.rnShareMode.rnIn { animation: rnSharePulse 2.4s ease-in-out infinite; }
+#recNudge.rnShareMode .rnTitle { font-size: 1.08rem; }
+#recNudge.rnShareMode .rnSub { font-size: .88rem; }
+#recNudge.rnShareMode .rnDot { border-color: #1E63D6; background: #1E63D6; box-shadow: 0 0 0 4px rgba(30, 99, 214, .2); }
+#recNudge.rnShareMode .rnRec { min-height: 40px; padding: 8px 18px; font-size: 1rem; }
+@keyframes rnSharePulse {
+  0%, 100% { box-shadow: 0 14px 36px rgba(18, 48, 95, .28), 0 0 0 4px rgba(30, 99, 214, .14); }
+  50% { box-shadow: 0 14px 36px rgba(18, 48, 95, .28), 0 0 0 10px rgba(30, 99, 214, .06); }
+}
+
 /* A phone: the card takes the width and its buttons stay big enough to hit. */
 @media (max-width: 560px) {
   #recNudge { padding: 12px 14px; gap: 10px; }
@@ -151,6 +178,7 @@ body.lessonScreenRec #recNudge { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   #recNudge { transition: none; transform: none; }
+  #recNudge.rnShareMode.rnIn { animation: none; }
   #lessonStartBtn.rnCue { animation: none; outline: 3px solid rgba(229, 57, 53, .45); outline-offset: 2px; }
 }
 

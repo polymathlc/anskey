@@ -950,6 +950,16 @@ reads `profile.tutorMistakes` (maths only) and passes `onRow`/`onSheet`/`onPract
   Show / Hide / undo) and `node tools/living-library-check.mjs` (questions fold, the badge's square is the viewer
   link's QR).
 
+## 🖥 Live lessons: the warning becomes "share your worksheet" (v1.248.0)
+
+- Zhi Kai: "I want a reminder to share worksheet instead of record video from now onwards since I have live lesson recording anyway." `record-nudge.js` keeps ONE card with two modes (`state.mode` 'record' | 'share').
+- **`gate(ctx)` opens with a live branch** when `ctx.live` (= `env.live()` = glue `recNudgeLive()`: `{sharing: !!webShareLive.kind, key}` while `webShareLive.live`, else null). In it the recording switches are ignored: teacher → `liveIgnored` (`live-off`) → sharing (`sharing`) → window-open → no-pages. Ink is not needed.
+- `step` events: `live {now, key, why, hold}` (a new key restarts the grace; shows after `LIVE_GRACE_MS` 60 s), `share` (hides, restarts the grace: a cancelled picker comes back a minute later), `liveoff`. Hide in share mode snoozes `LIVE_AGAIN_MS` (3 min). The clock ticks every second only while live.
+- The key is `live:` + the lesson epoch, cached in `recNudgeLiveEpoch` (`liveClass.state()` JSON-copies the whole session, so it is read once per lesson, not every tick). `webShareLiveChanged` calls `recNudgeChanged()`.
+- **🖥 Share worksheet = `recNudgeShare()` = `liveClass.toggleShare()` called synchronously in the tap** (getDisplayMedia needs the user gesture), teacher only, never when already sharing. record-nudge.js itself never calls `toggleShare` (the test pins it).
+- ☐ Ignore for this lesson: `LIVE_IGNORE_KEY` `polymath.shareNudge.ignore.v1` in sessionStorage (memory fallback). `#recNudge.rnShareMode` is blue, pulses, and sits at z 4300 above the live class window (4200); reduced motion stops the pulse. Both files load with `?v=1.248.0`.
+- Run `node --test tools/record-nudge-tests.mjs tools/web-share-tests.mjs` and `node tools/record-nudge-check.mjs`.
+
 ## ⏺ Writing without recording: the "Not recording" warning (v1.173.0, v1.174.0, v1.183.0)
 
 - `record-nudge.js` / `record-nudge.css` own it (`window.RecordNudge`: `create(env)`, `pure`). index.html holds only the glue between `⏺ Writing without recording — glue` and `End writing without recording glue` (`recNudgeInit`, `recNudgeTeacher`, `recNudgeWindowOpen`, `recNudgeInk`, `recNudgeChanged`, `recNudgeSyncSwitch`, `recNudgeRecord`), `#lessonNudgeAgain` in the Record lesson window and `<script>recNudgeInit();</script>` after the module's tag.

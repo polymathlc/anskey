@@ -356,7 +356,8 @@ test('record-nudge.js opens no device, starts no recorder and writes nothing but
   // The session switch is the ONLY thing in sessionStorage.
   const sess = SRC.match(/sessionStorage\.(setItem|removeItem)\(([^,)]*)/g) || [];
   assert.ok(sess.length > 0);
-  assert.ok(sess.every(w => /SESSION_KEY/.test(w)), sess.join(' | '));
+  assert.ok(sess.every(w => /SESSION_KEY|LIVE_IGNORE_KEY/.test(w)), sess.join(' | '));
+  assert.ok(!/toggleShare/.test(SRC), 'the share is started by the page, through env.share');
   assert.ok(!/indexedDB/.test(SRC));
 });
 
@@ -382,11 +383,11 @@ const between = (a, b) => {
 };
 
 test('the module is loaded after its glue is defined, and its CSS is linked', () => {
-  const tag = HTML.indexOf('<script src="record-nudge.js"></script>');
+  const tag = HTML.indexOf('<script src="record-nudge.js?v=1.248.0"></script>');
   const init = HTML.indexOf('<script>recNudgeInit();</script>');
   const glue = HTML.indexOf('function recNudgeInit()');
   assert.ok(tag > 0 && init > tag && glue > 0 && glue < tag);
-  assert.ok(HTML.includes('<link rel="stylesheet" href="record-nudge.css">'));
+  assert.ok(HTML.includes('<link rel="stylesheet" href="record-nudge.css?v=1.248.0">'));
   const syntax = fs.readFileSync(path.join(ROOT, 'tools/check-syntax.mjs'), 'utf8');
   assert.ok(syntax.includes("'record-nudge.js'"), 'check-syntax lists it');
 });
@@ -478,4 +479,114 @@ test('the version and the notes say so', () => {
   assert.ok(/Not recording/.test(readme));
   const claude = fs.readFileSync(path.join(ROOT, 'CLAUDE.md'), 'utf8');
   assert.ok(/record-nudge\.js/.test(claude));
+});
+
+
+/* ---------------- 🖥 live lessons: share the worksheet (v1.248.0) ---------------- */
+const LIVE = { live: true, teacher: true, sharing: false, pages: true, liveIgnored: false, windowOpen: false };
+// Times start at T: a clock never reads 0, and 0 means "not started".
+const T = 1000;
+const live = (now, key = 'live:u/e1', why = '', hold = false) => ({ type: 'live', now: T + now, key, why, hold });
+
+test('live gate: the recording switches say nothing, the share decides', () => {
+  assert.equal(P.gate(LIVE), '');
+  // "Don't warn me", "Ignore for this session" and a recording are about recording.
+  assert.equal(P.gate(Object.assign({}, LIVE, { on: false, session: true, recording: true })), '');
+  assert.equal(P.gate(Object.assign({}, LIVE, { teacher: false })), 'not-teacher');
+  assert.equal(P.gate(Object.assign({}, LIVE, { liveIgnored: true })), 'live-off');
+  assert.equal(P.gate(Object.assign({}, LIVE, { sharing: true })), 'sharing');
+  assert.equal(P.gate(Object.assign({}, LIVE, { windowOpen: true })), 'window-open');
+  assert.equal(P.gate(Object.assign({}, LIVE, { pages: false })), 'no-pages');
+  // Outside a live lesson nothing changed.
+  assert.equal(P.gate(Object.assign({}, OK, { live: false, sharing: false })), '');
+  assert.equal(P.gate(Object.assign({}, OK, { recording: true })), 'recording');
+});
+
+test('live: the card comes up by itself after the grace with nothing shared, in share mode', () => {
+  const t0 = 1000;
+  let r = run([live(t0), live(t0 + P.LIVE_GRACE_MS - 1)]);
+  assert.deepEqual(r.effects, ['', '']);
+  r = run([live(t0 + P.LIVE_GRACE_MS)], r.state);
+  assert.deepEqual(r.effects, ['show']);
+  assert.equal(r.state.mode, 'share');
+  // It stays up while nothing is shared.
+  r = run([live(t0 + P.LIVE_GRACE_MS + 600000)], r.state);
+  assert.deepEqual(r.effects, ['']);
+  assert.equal(r.state.shown, true);
+});
+
+test('live: a dialog holds the grace, sharing takes the card down at once', () => {
+  let r = run([live(0), live(P.LIVE_GRACE_MS + 5, 'live:u/e1', '', true)]);
+  assert.deepEqual(r.effects, ['', ''], 'never over a dialog');
+  r = run([live(P.LIVE_GRACE_MS + 10)], r.state);
+  assert.deepEqual(r.effects, ['show']);
+  r = run([live(P.LIVE_GRACE_MS + 20, 'live:u/e1', 'sharing')], r.state);
+  assert.deepEqual(r.effects, ['hide']);
+  // Stopping the share for a moment does not bring it straight back.
+  r = run([live(P.LIVE_GRACE_MS + 30), live(P.LIVE_GRACE_MS + 40)], r.state);
+  assert.deepEqual(r.effects, ['', '']);
+});
+
+test('live: one mark while nothing is shared brings it up in share mode', () => {
+  const r = run([{ type: 'ink', now: 5, key: 'live:u/e1', why: '', mode: 'share' }]);
+  assert.deepEqual(r.effects, ['show']);
+  assert.equal(r.state.mode, 'share');
+  const rec = run([{ type: 'ink', now: 5, key: 'u/doc1', why: '' }]);
+  assert.equal(rec.state.mode, 'record', 'outside a lesson it is the recording card');
+});
+
+test('live: Hide waits LIVE_AGAIN_MS, Share worksheet restarts the grace, Not sharing ends it for the lesson', () => {
+  let r = run([live(0), live(P.LIVE_GRACE_MS)]);
+  assert.deepEqual(r.effects, ['', 'show']);
+  const hidAt = P.LIVE_GRACE_MS + 1;
+  r = run([{ type: 'later', now: T + hidAt }], r.state);
+  assert.deepEqual(r.effects, ['hide']);
+  r = run([live(hidAt + P.LIVE_AGAIN_MS - 10)], r.state);
+  assert.deepEqual(r.effects, ['']);
+  r = run([live(hidAt + P.LIVE_AGAIN_MS + 10)], r.state);
+  assert.deepEqual(r.effects, ['show']);
+  // The share picker: down at once, back only after another grace (a cancelled picker).
+  const at = hidAt + P.LIVE_AGAIN_MS + 20;
+  r = run([{ type: 'share', now: T + at }, live(at + 1000)], r.state);
+  assert.deepEqual(r.effects, ['hide', '']);
+  r = run([live(at + P.LIVE_GRACE_MS)], r.state);
+  assert.deepEqual(r.effects, ['show']);
+  r = run([{ type: 'liveoff', now: T + at + P.LIVE_GRACE_MS + 1 }, live(at + 99999999, 'live:u/e1', 'live-off')], r.state);
+  assert.deepEqual(r.effects, ['hide', '']);
+  assert.ok(P.LIVE_GRACE_MS >= 30000 && P.LIVE_AGAIN_MS > P.LIVE_GRACE_MS);
+});
+
+test('live: a new lesson starts the grace again and drops the old card', () => {
+  let r = run([live(0, 'live:u/e1'), live(P.LIVE_GRACE_MS, 'live:u/e1')]);
+  assert.deepEqual(r.effects, ['', 'show']);
+  r = run([live(P.LIVE_GRACE_MS + 1, 'live:u/e2'), live(P.LIVE_GRACE_MS + 2, 'live:u/e2')], r.state);
+  assert.deepEqual(r.effects, ['hide', '']);
+});
+
+test('the share-mode card: its own words, a Share button, "Not sharing in this lesson"', () => {
+  assert.ok(/Worksheet not shared/.test(SRC));
+  assert.ok(/Share worksheet/.test(SRC) && /data-rn', 'share'/.test(SRC));
+  assert.ok(/Not sharing in this lesson/.test(SRC) && /ignoreLive\(\)/.test(SRC));
+  // The share is started inside the tap, before anything awaits.
+  const sn = SRC.slice(SRC.indexOf('function shareNow()'), SRC.indexOf('function ignoreLive()'));
+  assert.ok(sn.indexOf('env.share()') < sn.indexOf("type: 'share'"));
+  assert.ok(!/await|setTimeout|\.then\(/.test(sn));
+});
+
+test('the share-mode CSS sits over the live class window and can be told apart', () => {
+  const m = CSS.match(/#recNudge\.rnShareMode\s*\{[^}]*z-index:\s*(\d+)/);
+  assert.ok(m && Number(m[1]) > 4200, 'above .vcWin');
+  assert.ok(/#recNudge\.rnShareMode\.rnIn\s*\{\s*animation:\s*none/.test(CSS), 'reduced motion stops the pulse');
+});
+
+test('the glue: the live lesson comes from webShareLive, the share from the live class window', () => {
+  const lv = between('function recNudgeLive() {', '\n}\n');
+  assert.ok(/webShareLive/.test(lv) && /st\.kind/.test(lv));
+  const sh = between('function recNudgeShare() {', '\n}\n');
+  assert.ok(/recNudgeTeacher\(\)/.test(sh) && /toggleShare\(\)/.test(sh));
+  assert.ok(/webShareLive\.kind/.test(sh), 'never stops a share that is already up');
+  const init = between('function recNudgeInit() {', '\nfunction recNudgeTyping');
+  assert.ok(/live: recNudgeLive/.test(init) && /share: recNudgeShare/.test(init));
+  const wsc = between('function webShareLiveChanged(', '\n}\n');
+  assert.ok(/typeof recNudgeChanged === 'function'\) recNudgeChanged\(\)/.test(wsc));
 });

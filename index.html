@@ -4112,7 +4112,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <!-- 🔎 Command search: find any button by name (command-search.js). -->
 <link rel="stylesheet" href="command-search.css">
 <!-- ⏺ The "Not recording" warning while the teacher writes (record-nudge.js). -->
-<link rel="stylesheet" href="record-nudge.css">
+<link rel="stylesheet" href="record-nudge.css?v=1.248.0">
 <!-- 🔳 Read QR: drag over a QR code, open it in a window here (qr-reader.js). -->
 <link rel="stylesheet" href="qr-reader.css">
 <!-- 👋 Guest sign-in for a lesson: a child picks their name from /office's class list (guest-signin.js). -->
@@ -6169,7 +6169,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.247.0';
+var APP_VERSION = 'v1.248.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -34462,6 +34462,7 @@ function webShareLiveChanged(st) {
   webShareLive = { live: !!(st && st.live), kind: (st && st.kind) || '', how: (st && st.how) || '' };
   if (webShare) webShare.shareChanged(webShareLive);
   webSharePaintButton();
+  if (typeof recNudgeChanged === 'function') recNudgeChanged();
 }
 function webSharePaintButton() {
   var b = $('classShareBtn');
@@ -39274,6 +39275,29 @@ function cmdSearchRoleChanged() {
 var recNudge = null;
 var RECNUDGE_CUE_MS = 3600;
 
+// 🖥 v1.248.0: in a live lesson the warning asks for the worksheet share
+// instead of a recording (the live class records itself). What the live
+// class last told the page (webShareLive) is the one answer; the lesson's
+// epoch keys "Not sharing in this lesson" so the next lesson asks again.
+var recNudgeLiveEpoch = '';
+function recNudgeLive() {
+  var st = typeof webShareLive !== 'undefined' ? webShareLive : null;
+  if (!st || !st.live) { recNudgeLiveEpoch = ''; return null; }
+  if (!recNudgeLiveEpoch) {
+    var ep = 0;
+    try { ep = liveClass && liveClass.state ? liveClass.state().epoch : 0; } catch (e) { ep = 0; }
+    if (ep) recNudgeLiveEpoch = String(ep);
+  }
+  return { sharing: !!st.kind, key: recNudgeLiveEpoch || 'live' };
+}
+// "Share worksheet" on the card: the live class's own share, started inside
+// the tap (the browser's picker needs it). Never a second way to share.
+function recNudgeShare() {
+  if (!recNudgeTeacher()) return;
+  if (typeof webShareLive !== 'undefined' && webShareLive && webShareLive.kind) return;
+  if (liveClass && typeof liveClass.toggleShare === 'function') liveClass.toggleShare();
+}
+
 function recNudgeTeacher() {
   return typeof lessonTeacher === 'function' && !!currentUser && lessonTeacher();
 }
@@ -39321,6 +39345,8 @@ function recNudgeInit() {
       return a ? a.getBoundingClientRect() : null;
     },
     record: recNudgeRecord,
+    live: recNudgeLive,
+    share: recNudgeShare,
     toast: function (m) { if (typeof toast === 'function') toast(m, 4500); }
   });
   var box = $('lessonNudgeAgain');
@@ -48682,7 +48708,7 @@ loadAiNotePrefs();
 <script>rdoorInit();</script>
 <script src="command-search.js"></script>
 <script>cmdSearchInit();</script>
-<script src="record-nudge.js"></script>
+<script src="record-nudge.js?v=1.248.0"></script>
 <script>recNudgeInit();</script>
 <script src="qr-reader.js"></script>
 <script>qrReadInit();</script>
