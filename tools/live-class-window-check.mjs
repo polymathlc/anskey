@@ -229,6 +229,19 @@ try {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await sleep(80);
   }
+  // A finger tap on a button, after the last gesture has fully settled
+  // (a tap straight after a touch drag can be read as part of it on a slow
+  // machine), then wait for the window to show the view it asked for.
+  async function fingerTap(sel, view) {
+    await sleep(400);
+    const c = await center(tpage, sel);
+    const pt = [{ x: c.x, y: c.y, id: 2, radiusX: 6, radiusY: 6, force: 1 }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt });
+    await sleep(40);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    for (let i = 0; i < 30; i++) { if ((await box(tpage)).view === view) break; await sleep(50); }
+    await sleep(100);
+  }
   const grip = await tpage.locator('.vcWin .vcEdge.vcGrip').boundingBox();
   ok('on a touch screen the corner grip is finger-sized (≥ 36px)', grip.width >= 36 && grip.height >= 36, JSON.stringify(grip));
   const t0 = await box(tpage);
@@ -238,8 +251,7 @@ try {
   await touchDrag({ x: grip.x + grip.width / 2 - 150, y: grip.y + grip.height / 2 + 30 }, -100, -60);
   const t2 = await box(tpage);
   ok('a finger on the corner resizes the Window', near(t2.w, t1.w - 100, 6) && near(t2.h, t1.h - 60, 6), JSON.stringify([t1, t2]));
-  await tpage.tap('.vcWin .vcViewBtn[data-win-view="mini"]');
-  await sleep(250);
+  await fingerTap('.vcWin .vcViewBtn[data-win-view="mini"]', 'mini');
   const tm0 = await box(tpage);
   ok('tapping Small makes it small', tm0.view === 'mini');
   await touchDrag(await headSpot(tpage), -400, -250);
@@ -249,8 +261,7 @@ try {
   await touchDrag(tg, 90, 70);
   const tm2 = await box(tpage);
   ok('a finger resizes the Small window', near(tm2.w, tm1.w + 90, 6) && near(tm2.h, tm1.h + 70, 6), JSON.stringify([tm1, tm2]));
-  await tpage.tap('.vcWin .vcViewBtn[data-win-view="bar"]');
-  await sleep(250);
+  await fingerTap('.vcWin .vcViewBtn[data-win-view="bar"]', 'bar');
   const tb0 = await box(tpage);
   await touchDrag(await headSpot(tpage), -300, -400);
   const tb1 = await box(tpage);
