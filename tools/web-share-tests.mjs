@@ -29,7 +29,7 @@ const HERE = 'https://polymathlc.com.sg/anskey/';
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof W.create, 'function');
-  assert.equal(P.VERSION, '1.243.0');
+  assert.equal(P.VERSION, '1.244.0');
   assert.equal(P.STORE_KEY, 'polymath.webShare.v1');
 });
 
@@ -208,8 +208,8 @@ test('the share button stays in the small live window', () => {
 const glue = html.slice(html.indexOf('/* ================= 🌐 Web pages in Ans Key — glue'), html.indexOf('/* ================= End web pages in Ans Key glue'));
 test('the glue: present, teacher-gated, wired to the live class', () => {
   assert.ok(glue.length > 1500);
-  assert.match(html, /<link rel="stylesheet" href="web-share\.css\?v=1\.243\.0">/);
-  assert.ok(html.indexOf('<script src="web-share.js?v=1.243.0"></script>') < html.indexOf('<script>webShareInit();</script>'));
+  assert.match(html, /<link rel="stylesheet" href="web-share\.css\?v=1\.244\.0">/);
+  assert.ok(html.indexOf('<script src="web-share.js?v=1.244.0"></script>') < html.indexOf('<script>webShareInit();</script>'));
   assert.match(html, /id="classShareBtn"/);
   assert.match(html, /id="webShareBtn"/);
   assert.match(html, /shareTarget: function \(\) \{ return webShareTarget\(\) \|\| \$\('viewerArea'\); \}/);
@@ -218,5 +218,19 @@ test('the glue: present, teacher-gated, wired to the live class', () => {
   assert.equal((glue.match(/if \(!webShareTeacher\(\)\) return;/g) || []).length, 3, 'both buttons and webShareOpen ask again');
   assert.match(glue, /liveClass\.toggleShare\(\);   \/\/ in the tap/);
   assert.match(html, /if \(typeof webShareRoleChanged === 'function'\) webShareRoleChanged\(\);/);
-  assert.match(html, /var APP_VERSION = 'v1\.243\.0'/);
+  assert.match(html, /var APP_VERSION = 'v1\.244\.0'/);
+});
+
+/* ---------- 🖥 v1.244.0: the share button is always there and impossible to miss ---------- */
+test('the share worksheet button: always shown to the teacher, solid and labelled', () => {
+  assert.match(html, /id="classShareBtn"[^>]*>🖥 <span class="btnLabel">Share worksheet<\/span>/);
+  assert.match(glue, /b\.style\.display = teacher \? '' : 'none';/, 'never hidden from the teacher, live or not');
+  assert.match(glue, /label: '🖥 Share worksheet'/);
+  assert.match(glue, /b\.classList\.toggle\('ready', !!webShareLive\.live && !webShareLive\.kind\);/);
+  const css = fs.readFileSync(new URL('../web-share.css', import.meta.url), 'utf8');
+  assert.match(css, /#classShareBtn \{[^}]*background: #1565c0;[^}]*color: #fff;/);
+  assert.match(css, /#classShareBtn\.live \{[^}]*background: #d32f2f;/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ #classShareBtn\.live::before, #classShareBtn\.ready \{ animation: none; \}/);
+  const lcss = fs.readFileSync(new URL('../live-class.css', import.meta.url), 'utf8');
+  assert.match(lcss, /\.vcCtl\.vcShare \{[^}]*background: #1565c0;/);
 });

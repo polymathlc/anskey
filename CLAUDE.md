@@ -18,6 +18,17 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🖥 The Share worksheet button is always there (v1.244.0)
+
+- Zhi Kai: "Can I check the share worksheet button is still there and is very obvious". `#classShareBtn` is now shown
+  to the teacher at ALL times (`webSharePaintButton`: `teacher ? '' : 'none'`), not only while the class is live.
+  Before the class starts it reads "🖥 Share worksheet" and its press opens 🎥 Live class (the existing branch).
+- Solid blue `#1565c0` with white text (no other toolbar button uses it), a soft glow (`.ready`, `wbGlow`) while the
+  class is live and not watching, solid red `#d32f2f` with a pulsing white dot (`.live`) while sharing. Reduced
+  motion stops both. The live window's `.vcCtl.vcShare` uses the same colours.
+- The header label says "Share worksheet" whenever nothing is shared and no 🌐 page is up; otherwise `shareWords`.
+- Run `node --test tools/web-share-tests.mjs` (the last test pins all of it).
+
 ## 🌐 Web pages in the live class, and the share you can't miss (v1.243.0)
 
 - `web-share.js` / `.css` (`window.WebShare`: `pure`, `create(env)`) own the 🌐 window, laid over `#viewerArea`. Glue

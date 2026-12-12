@@ -82,12 +82,24 @@
 }
 .wbPill[hidden] { display: none; }
 
-/* The page's own big share button, beside 🎥 Live class (index.html). */
-#classShareBtn { font-weight: 700; background: #e8f3ff; border-color: #9cc7f0; color: #0f4c81; }
-#classShareBtn.live { background: #fde8e8; border-color: #e57373; color: #a12020; }
-#classShareBtn.live::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e53935; margin-right: 6px; vertical-align: middle; animation: wbPulse 1.6s ease-in-out infinite; }
-@keyframes wbPulse { 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { #classShareBtn.live::before { animation: none; } }
+/* The page's own big share button, beside 🎥 Live class (index.html).
+   v1.244.0: Zhi Kai asked for it to be "very obvious" — a SOLID colour that
+   nothing else on the toolbar uses, always there for the teacher (before the
+   class starts it opens 🎥 Live class), a soft glow while the class is live
+   and NOT watching, solid red with a pulsing dot while it is. */
+#classShareBtn {
+  font-weight: 800; background: #1565c0; border-color: #0d47a1; color: #fff;
+  padding-left: 14px; padding-right: 14px; box-shadow: 0 2px 8px rgba(21, 101, 192, .35);
+}
+#classShareBtn:hover { background: #0d47a1; }
+#classShareBtn .btnLabel { color: inherit; }
+#classShareBtn.ready { animation: wbGlow 2s ease-in-out infinite; }
+#classShareBtn.live { background: #d32f2f; border-color: #b71c1c; color: #fff; box-shadow: 0 2px 8px rgba(211, 47, 47, .4); }
+#classShareBtn.live:hover { background: #b71c1c; }
+#classShareBtn.live::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #fff; margin-right: 6px; vertical-align: middle; animation: wbPulse 1.2s ease-in-out infinite; }
+@keyframes wbPulse { 50% { opacity: .25; } }
+@keyframes wbGlow { 50% { box-shadow: 0 0 0 5px rgba(21, 101, 192, .28); } }
+@media (prefers-reduced-motion: reduce) { #classShareBtn.live::before, #classShareBtn.ready { animation: none; } }
 
 @media (max-width: 640px) {
   .wbHead { padding: 8px 10px; gap: 8px; }

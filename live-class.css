@@ -1487,10 +1487,11 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 :root[data-theme="dark"] .vcAiShot.off, :root[data-theme="dark"] .vcShotPrivate { background: #3a2a10; color: #ffe6bf; }
 
 /* ---------- 🌐 v1.243.0: what the class sees, said loudly ---------- */
-.vcCtl.vcShare { font-weight: 700; background: #e8f3ff; border-color: #9cc7f0; color: #0f4c81; }
-.vcCtl.vcShare.vcShareLive { background: #fde8e8; border-color: #e57373; color: #a12020; }
+.vcCtl.vcShare { font-weight: 800; background: #1565c0; border-color: #0d47a1; color: #fff; }
+.vcCtl.vcShare:hover { background: #0d47a1; }
+.vcCtl.vcShare.vcShareLive { background: #d32f2f; border-color: #b71c1c; color: #fff; }
 .vcCtl.vcShare.vcShareLive { animation: vcSharePulse 2s ease-in-out infinite; }
-@keyframes vcSharePulse { 50% { box-shadow: 0 0 0 4px rgba(229, 57, 53, .18); } }
+@keyframes vcSharePulse { 50% { box-shadow: 0 0 0 5px rgba(211, 47, 47, .3); } }
 .vcCtl.vcShareMore { min-width: 34px; padding: 6px 8px; margin-left: -4px; }
 .vcWin[data-view="mini"] .vcShareMore { display: none; }
 .vcCtl.vcWebCtl, .vcCtl.vcWinShare { white-space: nowrap; }
