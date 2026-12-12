@@ -5,6 +5,14 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🖥 v1.244.0 — The Share worksheet button is always on the toolbar, and impossible to miss
+
+- Zhi Kai (12 Dec 2026): "Can I check the share worksheet button is still there and is very obvious if not make it so."
+- The button beside 🎥 Live class now shows for the teacher all the time, not only once the class is live. Before the
+  lesson starts it reads **🖥 Share worksheet** and opens the live class; press it again once live to share.
+- It is solid blue with white text, glows softly while the class is live and not yet watching, and turns solid red with
+  a pulsing dot while students can see your screen. The share button inside the live window matches.
+
 ## 🌐 v1.243.0 — Show any website to the live class, and a share button you can't miss
 
 - Zhi Kai (11 Dec 2026): "If I want to visit another site that is outside the /anskey then students cannot see my

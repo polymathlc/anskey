@@ -4100,9 +4100,9 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.243.0">
+<link rel="stylesheet" href="live-class.css?v=1.244.0">
 <!-- 🌐 Web pages in Ans Key, shown to the live class (web-share.js). -->
-<link rel="stylesheet" href="web-share.css?v=1.243.0">
+<link rel="stylesheet" href="web-share.css?v=1.244.0">
 <link rel="stylesheet" href="question-bank.css">
 <link rel="stylesheet" href="living-apps.css">
 <link rel="stylesheet" href="living-library.css">
@@ -4125,7 +4125,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="consult-alert.css">
 <link rel="stylesheet" href="consult-answer.css">
 <link rel="stylesheet" href="gap-view.css">
-<link rel="stylesheet" href="live-book.css?v=1.243.0">
+<link rel="stylesheet" href="live-book.css?v=1.244.0">
 <link rel="stylesheet" href="lo-marks.css?v=1.188.0">
 <link rel="stylesheet" href="lo-view.css">
 <link rel="stylesheet" href="lo-practice.css?v=1.188.0">
@@ -4470,7 +4470,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
     <button class="btn" id="lessonSplashBtn" type="button" title="Lesson start — flash today's quest rules to the class: a cover, the castle gate, then the rules" style="display:none">🏰 <span class="btnLabel">Lesson start</span></button>
     <span id="consultLogHome" hidden></span>
     <button class="btn" id="liveClassBtn" type="button" title="Live class — the video lesson inside Ans Key: see and hear the class, push questions that pop up on every screen, and see every answer in one place" style="display:none">🎥 <span class="btnLabel">Live class</span></button>
-    <button class="btn" id="classShareBtn" type="button" title="Share your screen with the live class" style="display:none">🖥 <span class="btnLabel">Share screen</span></button>
+    <button class="btn" id="classShareBtn" type="button" title="Share the worksheet with the live class" style="display:none">🖥 <span class="btnLabel">Share worksheet</span></button>
     <button class="btn" id="webShareBtn" type="button" title="Web page — open a website inside Ans Key, over the worksheet; while you share your screen the class sees it" style="display:none">🌐 <span class="btnLabel">Web page</span></button>
     <button class="btn" id="myHeroBtn" title="Choose your class, skills and treasure" style="display:none">✦ <span class="btnLabel">My Hero</span></button>
   <div class="toolbarMenu" id="lessonTools">
@@ -6099,7 +6099,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
-<script src="live-book.js?v=1.243.0"></script>
+<script src="live-book.js?v=1.244.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6169,7 +6169,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.243.0';
+var APP_VERSION = 'v1.244.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -34467,8 +34467,13 @@ function webSharePaintButton() {
   var b = $('classShareBtn');
   if (!b) return;
   var teacher = webShareTeacher();
-  b.style.display = teacher && webShareLive.live ? '' : 'none';
+  // Always there for the teacher (v1.244.0): before the class is live it
+  // reads "Share worksheet" and opens 🎥 Live class, so it can never be hunted for.
+  b.style.display = teacher ? '' : 'none';
   var w = window.LiveClass && LiveClass.pure.shareWords ? LiveClass.pure.shareWords(webShareLive.kind, webShareLive.live) : null;
+  if (w && !webShareLive.kind && !webShareTarget()) {
+    w = { label: '🖥 Share worksheet', title: webShareLive.live ? w.title : 'Share the worksheet with the class — press to start 🎥 Live class first, then press again to share', state: w.state };
+  }
   var label = b.querySelector('.btnLabel');
   if (w) {
     // The icon stays outside the label (a narrow header shows icons only):
@@ -34480,6 +34485,7 @@ function webSharePaintButton() {
     b.setAttribute('data-tip', w.title);
   }
   b.classList.toggle('live', !!webShareLive.kind);
+  b.classList.toggle('ready', !!webShareLive.live && !webShareLive.kind);
   b.setAttribute('aria-pressed', webShareLive.kind ? 'true' : 'false');
 }
 function webShareRoleChanged() {
@@ -48644,8 +48650,8 @@ loadAiNotePrefs();
 <script>liveCamsInit();</script>
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
-<script src="web-share.js?v=1.243.0"></script>
-<script src="live-class.js?v=1.243.0"></script>
+<script src="web-share.js?v=1.244.0"></script>
+<script src="live-class.js?v=1.244.0"></script>
 <script>liveClassInit();</script>
 <script>webShareInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
