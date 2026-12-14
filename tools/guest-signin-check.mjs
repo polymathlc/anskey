@@ -10,6 +10,10 @@
    a phone fits. 🔑 Every sign-in asks for the teacher's password first; a
    wrong one says so; "Remember until tonight" keeps the server's ticket
    (never the password) and the next child is not asked.
+   🏫 v1.250.0: the start screen's two doors (💻 online → Google, 🏫 centre →
+   guest); the window asks "Where are you right now?" first and sends an
+   online student to Google; the centre-only strip; a device the teacher
+   approved today skips the question.
 
      node tools/guest-signin-check.mjs
      PW=/path/to/playwright/index.mjs node tools/guest-signin-check.mjs
@@ -67,11 +71,20 @@ async function openPage(viewport, answers) {
       throw new Error('unexpected');
     };
     window.guestSignInToken = async function (res) { window.__signedIn.push(res.token); };
+    // 🏫 v1.250.0: the ordinary Google sign-in, counted here.
+    window.__google = 0;
+    window.signIn = function () { window.__google++; };
     window.guestSignInInit();
     // The sign-in state arriving (nobody signed in) draws the top bar.
     window.renderAuthArea();
   }, answers);
   return { ctx, page, errors };
+}
+
+// 🏫 v1.250.0: "Where are you right now?" comes first on a device with no ticket.
+async function atCentre(page) {
+  await page.waitForSelector('.gsBack.open .gsPlaceBtn[data-place="centre"]');
+  await page.click('.gsPlaceBtn[data-place="centre"]');
 }
 
 const LIST = { open: true, slot: 'WED-2', slotLabel: 'Wed 5:00pm · P5 Science', level: 'P5', subject: 'science',
@@ -82,8 +95,56 @@ console.log('Desktop: list, search, pick, sign in');
 {
   const { ctx, page, errors } = await openPage({ width: 1280, height: 860 }, { list: LIST });
   ok('the start screen shows the guest door to someone not signed in', await page.isVisible('#emptyGuestBtn'));
-  ok('the top bar offers 👋 Guest', await page.locator('#authArea button', { hasText: '👋 Guest' }).count() === 1);
+  ok('🏫 the top bar offers "🏫 Centre guest"', await page.locator('#authArea button', { hasText: '🏫 Centre guest' }).count() === 1);
+  ok('🏫 the start screen has two doors, online first, Google the bright one', await page.evaluate(() => {
+    const doors = Array.from(document.querySelectorAll('#emptyGuest .emptyDoor'));
+    const g = document.getElementById('emptyGoogleBtn'), c = document.getElementById('emptyGuestBtn');
+    return doors.length === 2 && doors[0].classList.contains('emptyDoorOnline') && g.classList.contains('btnPrimary') && !c.classList.contains('btnPrimary')
+      && /Online or at home/.test(doors[0].textContent) && /In class at the centre/.test(doors[1].textContent);
+  }));
+  ok('🏫 the two doors sit side by side on a computer', await page.evaluate(() => {
+    const d = Array.from(document.querySelectorAll('#emptyGuest .emptyDoor')).map(n => n.getBoundingClientRect());
+    return d.length === 2 && Math.abs(d[0].top - d[1].top) < 2 && d[0].right <= d[1].left;
+  }));
+  if (SHOTS) await page.locator('#emptyState').screenshot({ path: path.join(SHOTS, 'start-doors-desktop.png') });
+  // (The page and this check both ran guestSignInInit, so a press may be counted twice: count "went up".)
+  let googleBefore = await page.evaluate(() => window.__google);
+  await page.click('#emptyGoogleBtn');
+  ok('🏫 the 💻 door is the ordinary Google sign-in', await page.evaluate(n => window.__google > n, googleBefore));
+
+  // 🏫 The first question, and the 💻 answer.
   await page.click('#emptyGuestBtn');
+  await page.waitForSelector('.gsBack.open .gsPlaceBtn');
+  ok('🏫 the window is called "🏫 Centre guest sign-in"', (await page.textContent('.gsHead h2')) === '🏫 Centre guest sign-in');
+  ok('🏫 it asks "Where are you right now?" before anything is sent', (await page.textContent('.gsPlaceHead')) === 'Where are you right now?' && await page.evaluate(() => window.__calls.length === 0));
+  ok('🏫 two big answers: the centre and online', await page.evaluate(() => {
+    const b = Array.from(document.querySelectorAll('.gsPlaceBtn'));
+    return b.length === 2 && b[0].dataset.place === 'centre' && b[1].dataset.place === 'online' && b.every(x => x.getBoundingClientRect().height >= 120);
+  }));
+  ok('🏫 the strip is not repeated under the question', !(await page.isVisible('.gsOnly')));
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'place-desktop.png') });
+  await page.click('.gsPlaceBtn[data-place="online"]');
+  await page.waitForSelector('.gsOnlineHead');
+  ok('🏫 💻 online: told to sign in with Google, and no names listed', (await page.textContent('.gsOnlineHead')) === 'Online students sign in with Google' && (await page.locator('.gsName').count()) === 0 && await page.evaluate(() => window.__calls.length === 0));
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'online-desktop.png') });
+  await page.click('.gsOnlineBack');
+  await page.waitForSelector('.gsPlaceBtn');
+  ok('🏫 "I\'m in class at the centre" goes back to the question', (await page.locator('.gsPlaceBtn').count()) === 2);
+  await page.click('.gsPlaceBtn[data-place="online"]');
+  googleBefore = await page.evaluate(() => window.__google);
+  await page.click('.gsOnlineGoogle');
+  ok('🏫 💻 its Sign in with Google closes the window and opens Google', await page.evaluate(n => window.__google > n && !document.querySelector('.gsBack.open'), googleBefore));
+
+  await page.click('#emptyGuestBtn');
+  await atCentre(page);
+  await page.waitForSelector('.gsBack.open .gsName');
+  ok('🏫 every screen after the question says centre only', await page.isVisible('.gsOnly') && /Only for students sitting in class at the Polymath centre\./.test(await page.textContent('.gsOnly')) && /Learning online or at home\? Sign in with Google instead\./.test(await page.textContent('.gsOnly')));
+  // The strip's own button is the way out for an online student who got this far.
+  googleBefore = await page.evaluate(() => window.__google);
+  await page.click('.gsOnlyGoogle');
+  ok('🏫 the strip\'s Sign in with Google closes the window and opens Google', await page.evaluate(n => window.__google > n && !document.querySelector('.gsBack.open'), googleBefore));
+  await page.click('#emptyGuestBtn');
+  await atCentre(page);
   await page.waitForSelector('.gsBack.open .gsName');
   ok('the lesson is named', (await page.textContent('.gsLessonLabel')) === 'Wed 5:00pm · P5 Science');
   ok('this lesson\'s names and today\'s added name are listed', (await page.locator('.gsName').count()) === 3);
@@ -121,6 +182,7 @@ console.log('Desktop: list, search, pick, sign in');
   // ➕ A typed name with a level.
   await page.click('#emptyGuestBtn');
   await page.waitForSelector('.gsBack.open .gsAddBtn');
+  ok('🏫 a device the teacher approved today skips the question', (await page.locator('.gsPlaceBtn').count()) === 0);
   await page.click('.gsAddBtn');
   await page.waitForSelector('.gsNameIn');
   ok('the level starts at the lesson\'s level', (await page.textContent('.gsLevelChip.on')) === 'P5');
@@ -145,9 +207,10 @@ console.log('Desktop: list, search, pick, sign in');
   await page.waitForSelector('.gsBack.open .gsName');
   await page.keyboard.press('Escape');
 
-  // Escape closes.
+  // Escape closes — the question too.
   await page.click('#emptyGuestBtn');
-  await page.waitForSelector('.gsBack.open .gsSearch');
+  await page.waitForSelector('.gsBack.open .gsPlaceBtn');
+  ok('🏫 with the ticket forgotten, the question is asked again', (await page.locator('.gsPlaceBtn').count()) === 2);
   await page.keyboard.press('Escape');
   ok('Escape closes the window', !(await page.isVisible('.gsBack.open')));
   ok('no page errors', errors.length === 0, errors.join(' | '));
@@ -160,7 +223,8 @@ console.log('No lesson on, and switched off');
     message: 'The next lesson today (Wed 5:00pm · P5 Science) starts at 5:00pm. Guest sign-in opens at 4:50pm.',
     next: { slot: 'WED-2', opensAt: Date.now() + 25 * 60000 } } });
   await page.click('#emptyGuestBtn');
-  await page.waitForSelector('.gsBack.open h3');
+  await atCentre(page);
+  await page.waitForSelector('.gsBack.open .gsCenter h3');
   ok('no lesson on: it says so, with no names', (await page.textContent('.gsBack h3')) === 'No lesson is on right now' && (await page.locator('.gsName').count()) === 0);
   ok('and when it opens', /Opens in (1[5-9]|2[0-5]) minutes/.test(await page.textContent('.gsCount')));
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'closed.png') });
@@ -175,7 +239,16 @@ console.log('No lesson on, and switched off');
 console.log('Phone');
 {
   const { ctx, page, errors } = await openPage({ width: 390, height: 760 }, { list: LIST });
+  ok('🏫 the two doors stack on a phone', await page.evaluate(() => {
+    const d = Array.from(document.querySelectorAll('#emptyGuest .emptyDoor')).map(n => n.getBoundingClientRect());
+    return d.length === 2 && d[1].top >= d[0].bottom && d.every(r => r.right <= 390);
+  }));
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'start-doors-phone.png'), fullPage: true });
   await page.click('#emptyGuestBtn');
+  await page.waitForSelector('.gsBack.open .gsPlaceBtn');
+  ok('🏫 the two answers fit the phone and are big taps', await page.evaluate(() => Array.from(document.querySelectorAll('.gsPlaceBtn')).map(n => n.getBoundingClientRect()).every(r => r.right <= 390 && r.left >= 0 && r.height >= 60)));
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'place-phone.png') });
+  await atCentre(page);
   await page.waitForSelector('.gsBack.open .gsName');
   const box = await page.locator('.gsCard').boundingBox();
   ok('the window fills the phone', box && box.width >= 388 && box.x <= 1);

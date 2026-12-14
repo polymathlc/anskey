@@ -18,6 +18,13 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🏫 Guest sign-in is centre only, and says so (v1.250.0)
+
+- Zhi Kai: online students were using 👋 Guest sign-in, which is for children sitting in class at the centre. Make it clearer.
+- **Words**: `GuestSignIn.pure.CENTRE_ONLY` (frozen) holds every centre-only line the window shows; tests read the same object. Never write a guest line that promises "no parent login" — it read as an invitation to online students.
+- **The window** (`guest-signin.js`): `open()` → `paintPlace()` ("Where are you right now?", `.gsPlaceBtn[data-place=centre|online]`) unless `placeAsked(env.ticket())` is false (a remembered day ticket = the teacher approved this device today). `choosePlace` → `load()` (centre) or `paintOnline()` (online: `toGoogle`, back to the question). Neither question screen calls `env.call`. `clear(step)` sets `.gsCard[data-step]`; the `.gsOnly` strip (with `.gsOnlyGoogle`) shows on every step but `place` / `online`.
+- **The page** (`index.html`): `#emptyGuest` is two doors (`.emptyDoorOnline` with `#emptyGoogleBtn` btnPrimary → `signIn()`; `.emptyDoorCentre` with `#emptyGuestBtn`, plain). Top bar `🏫 Centre guest`; signed-in label `🏫 Centre guest · …`. `#emptyState p` outranks `.emptyGuest p`, so door styles are scoped `#emptyState .emptyGuest …`.
+- Run `node --test tools/guest-signin-tests.mjs` and `node tools/guest-signin-check.mjs` (browser checks call `atCentre(page)` after opening the window on a device with no ticket).
 ## 🖥 Share menu: pick the screen, window or tab, and switch while sharing (v1.253.0)
 
 - Zhi Kai: "when I share screen, they do not allow me to select the screen. There was a missing button to select that screen." The big Share buttons (`#classShareBtn`, the window's `.vcShare`) called `startShare` with `shareConstraints()` = `preferCurrentTab: true`, so Chrome showed only "Share this tab?" with nothing to pick; the full chooser was the smaller `.vcWinShare`, hidden in the Small window.

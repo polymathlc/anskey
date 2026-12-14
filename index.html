@@ -4119,7 +4119,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <!-- 🔳 Read QR: drag over a QR code, open it in a window here (qr-reader.js). -->
 <link rel="stylesheet" href="qr-reader.css">
 <!-- 👋 Guest sign-in for a lesson: a child picks their name from /office's class list (guest-signin.js). -->
-<link rel="stylesheet" href="guest-signin.css?v=1.227.0">
+<link rel="stylesheet" href="guest-signin.css?v=1.250.0">
 <link rel="stylesheet" href="hero-skill-tree.css">
 <link rel="stylesheet" href="battle-adventure.css">
 <link rel="stylesheet" href="quest-panel.css">
@@ -4778,9 +4778,24 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
         <li><b>▶ Watch the lesson video</b> to hear your teacher explain each question.</li>
       </ol>
     </div>
+    <!-- 🏫 v1.250.0: two doors, so an online student never mistakes guest sign-in for theirs.
+         💻 Online → their own Google account (the main door); 🏫 In class at the centre → guest. -->
     <div class="emptyGuest" id="emptyGuest" hidden>
-      <button class="btn btnPrimary" id="emptyGuestBtn" type="button" style="font-size:0.95rem; padding: 12px 26px;">👋 In class? Sign in as a guest</button>
-      <p>Tap your name on this lesson's class list. No parent login needed.</p>
+      <p class="emptyDoorsHead">How are you joining today?</p>
+      <div class="emptyDoors">
+        <div class="emptyDoor emptyDoorOnline">
+          <span class="emptyDoorIcon" aria-hidden="true">💻</span>
+          <b class="emptyDoorName">Online or at home</b>
+          <p>Sign in with your own Google account, so your work is saved to you.</p>
+          <button class="btn btnPrimary" id="emptyGoogleBtn" type="button">Sign in with Google</button>
+        </div>
+        <div class="emptyDoor emptyDoorCentre">
+          <span class="emptyDoorIcon" aria-hidden="true">🏫</span>
+          <b class="emptyDoorName">In class at the centre</b>
+          <p>Only while you are sitting in the classroom. Your teacher types the password.</p>
+          <button class="btn" id="emptyGuestBtn" type="button">Centre guest sign-in</button>
+        </div>
+      </div>
     </div>
     <div id="dropHint">…or drag &amp; drop a PDF anywhere on this page. A picture dropped or pasted with <b>Ctrl+V</b> lands on the page you are looking at.</div>
   </div>
@@ -33229,8 +33244,9 @@ function renderAuthArea() {
     if (typeof guestSignInAvailable === 'function' && guestSignInAvailable()) {
       var gBtn = document.createElement('button');
       gBtn.className = 'btn authGuestBtn';
-      gBtn.textContent = '👋 Guest';
-      gBtn.title = 'In class? Tap your name on this lesson\'s list — no parent login needed';
+      // 🏫 v1.250.0: says who it is for — the centre's classroom, never online.
+      gBtn.textContent = '🏫 Centre guest';
+      gBtn.title = 'Only for students sitting in class at the centre. Learning online? Use Sign in with Google.';
       gBtn.addEventListener('click', guestSignInOpen);
       area.appendChild(gBtn);
     }
@@ -33253,7 +33269,7 @@ function renderAuthArea() {
     role.textContent = levelLabel(studentProfile.level) + ' · ' + subjectLabel(studentProfile.subject);
     // 👋 A guest sign-in says so, so the next child knows to sign out.
     if (typeof guestSignInHere === 'function' && guestSignInHere()) {
-      role.textContent = 'Guest · ' + role.textContent;
+      role.textContent = '🏫 Centre guest · ' + role.textContent;
       role.classList.add('isGuest');
     }
     info.classList.add('clickable');
@@ -33556,7 +33572,7 @@ function openProfileModal(firstTime) {
   // own pass and their level. Never the registration window.
   if (currentUser && currentUser.isAnonymous && !isAdmin(currentUser)) {
     if (typeof guestSignInAvailable === 'function' && guestSignInAvailable() && typeof guestSignInOpen === 'function') guestSignInOpen();
-    else toast('Tap 👋 Guest and choose your name to see your worksheets.', 5000);
+    else toast('Learning online? Sign in with Google. In class at the centre? Tap 🏫 Centre guest and choose your name.', 6000);
     return;
   }
   var p = studentProfile || {};
@@ -39633,6 +39649,9 @@ function guestSignInInit() {
   });
   var b = $('emptyGuestBtn');
   if (b) b.addEventListener('click', guestSignInOpen);
+  // 🏫 v1.250.0: the start screen's 💻 online door is the ordinary Google sign-in.
+  var g = $('emptyGoogleBtn');
+  if (g) g.addEventListener('click', function () { signIn(); });
   guestSignInSync();
   // No renderAuthArea here: the top bar is drawn once the sign-in state is
   // known, and asks guestSignInAvailable itself then.
@@ -48794,7 +48813,7 @@ loadAiNotePrefs();
 <script>recNudgeInit();</script>
 <script src="qr-reader.js"></script>
 <script>qrReadInit();</script>
-<script src="guest-signin.js?v=1.227.0"></script>
+<script src="guest-signin.js?v=1.250.0"></script>
 <script>guestSignInInit();</script>
 <!-- 📲 The Polymath install kit: registers sw.js (top window only) and drives the header's Install app button. -->
 <script defer src="pwa-install.js?v=2.0.0" data-app-name="Polymath Answer Keys" data-app-key="anskey" data-app-icon="assets/app-icons/icon-192.png" data-accent="#E65100" data-sw="sw.js" data-floating="never"></script>

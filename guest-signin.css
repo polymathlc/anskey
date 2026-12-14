@@ -1,4 +1,4 @@
-/* 👋 Guest sign-in for a lesson (v1.226.0) — see guest-signin.js */
+/* 👋 Guest sign-in for a lesson (v1.226.0; 🏫 centre only, v1.250.0) — see guest-signin.js */
 .gsBack {
   position: fixed; inset: 0; z-index: 4300; display: none;
   align-items: center; justify-content: center; padding: 20px;
@@ -80,14 +80,62 @@
 .gsCodeKeep { display: inline-flex; align-items: center; gap: 8px; font-size: 0.95rem; cursor: pointer; user-select: none; }
 .gsCodeKeep input { width: 18px; height: 18px; }
 
-/* The start screen's guest door, shown to anyone not signed in. */
-.emptyGuest {
-  margin: 22px auto 0; max-width: 440px; padding: 18px 22px;
-  display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center;
-  border-radius: 16px; background: #fffaf2; border: 1px solid #f0e2c8;
+/* 🏫 v1.250.0: centre only — the strip under the title on every screen
+   after "Where are you right now?" (where it would only repeat it). */
+.gsOnly {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 22px; background: #fff4df; border-bottom: 1px solid #f0d9ae; color: #5c3a00;
 }
+.gsOnlyWords { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 240px; font-size: 0.9rem; line-height: 1.4; }
+.gsOnlyMain { font-weight: 700; }
+.gsOnlySub { color: #7a5a24; }
+.gsOnlyGoogle { flex: none; min-height: 36px; font-size: 0.88rem; background: #fff; border-color: #b9cdea; color: #1565c0; font-weight: 600; }
+.gsCard[data-step="place"] .gsOnly, .gsCard[data-step="online"] .gsOnly { display: none; }
+
+/* 🏫 v1.250.0: the first question — 🏫 in class at the centre, or 💻 online. */
+.gsPlace { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 6px 2px 4px; text-align: center; }
+.gsPlaceHead { margin: 0; font-size: 1.2rem; }
+.gsPlaceLead { max-width: 38ch; }
+.gsPlaces { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 6px; }
+.gsPlaceBtn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  min-height: 150px; padding: 18px 14px; border-radius: 16px; border: 2px solid #e3ded5;
+  background: #fff; color: inherit; text-align: center; white-space: normal; cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+.gsPlaceBtn:hover, .gsPlaceBtn:focus-visible { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08); outline: none; }
+.gsPlace-centre { background: #fffaf2; border-color: #f0d9ae; }
+.gsPlace-centre:hover, .gsPlace-centre:focus-visible { border-color: #e08a1e; }
+.gsPlace-online { background: #f2f7ff; border-color: #cfdcf2; }
+.gsPlace-online:hover, .gsPlace-online:focus-visible { border-color: #1565c0; }
+.gsPlaceIcon { font-size: 2.4rem; line-height: 1; }
+.gsPlaceWords { display: flex; flex-direction: column; gap: 4px; }
+.gsPlaceName { font-size: 1.02rem; }
+.gsPlaceSub { font-size: 0.86rem; color: #66625c; line-height: 1.4; }
+@media (prefers-reduced-motion: reduce) { .gsPlaceBtn { transition: none; } .gsPlaceBtn:hover, .gsPlaceBtn:focus-visible { transform: none; } }
+
+/* 💻 The answer for an online student. */
+.gsOnline .gsMsg { max-width: 40ch; color: #3d3a35; }
+.gsOnlineGoogle { min-height: 44px; font-size: 1rem; }
+.gsOnlineBack { min-height: 44px; }
+
+/* 🏫 v1.250.0: the start screen's sign-in, as two doors — 💻 online (Google,
+   the main one) and 🏫 in class at the centre (guest). Shown to anyone not
+   signed in. #emptyState p sets a big bottom margin, so these are scoped under it. */
+.emptyGuest { margin: 24px auto 0; max-width: 480px; display: flex; flex-direction: column; gap: 12px; text-align: center; }
 .emptyGuest[hidden] { display: none; }
-.emptyGuest p { margin: 0; color: #66625c; font-size: 0.92rem; line-height: 1.5; }
+#emptyState .emptyGuest p { margin: 0; color: #66625c; font-size: 0.88rem; line-height: 1.5; }
+#emptyState .emptyGuest .emptyDoorsHead { font-weight: 700; color: var(--ink, #1A1A1A); font-size: 0.98rem; }
+.emptyDoors { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.emptyDoor {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 14px;
+  border-radius: 16px; text-align: center;
+}
+.emptyDoorOnline { background: #f2f7ff; border: 1px solid #cfdcf2; }
+.emptyDoorCentre { background: #fffaf2; border: 1px solid #f0e2c8; }
+.emptyDoorIcon { font-size: 1.9rem; line-height: 1; }
+.emptyDoorName { font-size: 0.98rem; }
+.emptyDoor .btn { margin-top: auto; min-height: 42px; font-size: 0.92rem; padding: 10px 16px; white-space: normal; }
 .authRole.isGuest { color: #8a4b00; font-weight: 600; }
 
 /* The header has no room for a second sign-in button on a phone or a narrow
@@ -98,5 +146,10 @@
   .gsCard { width: 100%; max-height: none; border-radius: 0; }
   .gsNames { grid-template-columns: 1fr 1fr; max-height: none; }
   .gsSearch, .gsNameIn { font-size: 16px; }
+  .gsOnly { padding: 10px 16px; }
+  .gsPlaces { grid-template-columns: 1fr; }
+  .gsPlaceBtn { flex-direction: row; justify-content: flex-start; min-height: 84px; text-align: left; }
+  .gsPlaceWords { align-items: flex-start; }
+  .emptyDoors { grid-template-columns: 1fr; }
 }
 @media print { .gsBack, .emptyGuest { display: none !important; } }

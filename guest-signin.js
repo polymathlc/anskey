@@ -39,6 +39,27 @@
    until tonight" keeps the server's day TICKET (env.ticket / env.remember),
    never the password, and a ticket the server no longer takes is forgotten.
 
+   🏫 v1.250.0 — CENTRE ONLY, AND IT SAYS SO. Zhi Kai, 14 Dec 2026: "The
+   guest system many students use they should not be using unless they are
+   physical students. Make the option of writing guest clearer so students
+   don't use it if they are online students."
+   - The window is "🏫 Centre guest sign-in", and every screen after the first
+     carries the amber strip (`.gsOnly`): "Only for students sitting in class
+     at the Polymath centre. Learning online or at home? Sign in with Google
+     instead." with its own Sign in with Google button.
+   - It opens on ONE question first (`paintPlace`): "Where are you right
+     now?" — 🏫 In class at the centre, or 💻 Learning online. Online leads to
+     `paintOnline`, which explains why and offers Sign in with Google (and a
+     way back if they tapped the wrong one). Nothing is asked of the server
+     until 🏫 is chosen.
+   - A device the teacher approved today (a remembered ticket, `placeAsked`)
+     is at the centre already, so the next child there is not asked again.
+   - The words live in `CENTRE_ONLY` (pure), so the tests read the same ones.
+   - This is the window's half. The server still decides everything else, and
+     the teacher's password is still what actually lets a child in: if online
+     students are getting through, the password has got out — change it in
+     🎥 Live class → options.
+
    create(env):
      env.call(op, body)  → Promise of the `guest` action's answer
      env.ticket()        → today's remembered ticket, or ''
@@ -115,9 +136,44 @@
     return 'in ' + h + ' h' + (r ? ' ' + r + ' min' : '');
   }
 
+  /* 🏫 v1.250.0 — who guest sign-in is for, in the words every screen uses.
+     One place for them, so the window, the tests and the browser check all
+     agree on what a child reads. */
+  var CENTRE_ONLY = Object.freeze({
+    title: '🏫 Centre guest sign-in',
+    ariaLabel: 'Centre guest sign-in — only for students in class at the centre',
+    strip: 'Only for students sitting in class at the Polymath centre.',
+    stripOnline: 'Learning online or at home? Sign in with Google instead.',
+    stripButton: 'Sign in with Google',
+    stripButtonTitle: 'Online students: sign in with your own Google account',
+    placeHead: 'Where are you right now?',
+    placeLead: 'Guest sign-in is only for students in the classroom with their teacher.',
+    places: Object.freeze([
+      Object.freeze({ key: 'centre', icon: '🏫', head: 'In class at the centre', sub: 'Sitting in the classroom with your teacher' }),
+      Object.freeze({ key: 'online', icon: '💻', head: 'Learning online', sub: 'At home, on Zoom, or anywhere else' })
+    ]),
+    onlineIcon: '💻',
+    onlineHead: 'Online students sign in with Google',
+    onlineLead: 'Guest sign-in is only for students sitting in class at the centre. When you learn online, sign in with your own Google account (or your parent\'s), so your worksheets, marks and progress are saved to you.',
+    onlineGoogle: 'Sign in with Google',
+    onlineBack: '← I\'m in class at the centre'
+  });
+  // Whether the window asks "Where are you right now?" first. A ticket the
+  // teacher's password left on this device today means the teacher has
+  // already approved it at the centre, so the next child is not asked again.
+  function placeAsked(ticket) {
+    return !/^[A-Za-z0-9_-]{32}$/.test(String(ticket == null ? '' : ticket));
+  }
+  // A place a button may name: 'centre' | 'online' (anything else is no answer).
+  function cleanPlace(v) {
+    var k = String(v == null ? '' : v);
+    return CENTRE_ONLY.places.some(function (p) { return p.key === k; }) ? k : '';
+  }
+
   var pure = {
     LEVELS: LEVELS, NAME_MAX: NAME_MAX, oneLine: oneLine, fold: fold, filterNames: filterNames, typedName: typedName,
-    startLevel: startLevel, subjectWord: subjectWord, whoLine: whoLine, errorPlan: errorPlan, welcomeText: welcomeText, countdown: countdown, cleanCode: cleanCode
+    startLevel: startLevel, subjectWord: subjectWord, whoLine: whoLine, errorPlan: errorPlan, welcomeText: welcomeText, countdown: countdown, cleanCode: cleanCode,
+    CENTRE_ONLY: CENTRE_ONLY, placeAsked: placeAsked, cleanPlace: cleanPlace
   };
 
   /* ---------------- the window ---------------- */
@@ -138,21 +194,35 @@
 
   function create(env) {
     env = env || {};
-    var S = { back: null, body: null, res: null, query: '', pick: null, adding: false, typed: '', level: '', seq: 0, busy: false, timer: 0, remember: false };
+    var S = { back: null, card: null, body: null, res: null, query: '', pick: null, adding: false, typed: '', level: '', seq: 0, busy: false, timer: 0, remember: false, place: '' };
+
+    // The ordinary Google sign-in, from any screen of this window.
+    function toGoogle() { close(); if (env.google) env.google(); }
 
     function build() {
       if (S.back) return;
       var back = el('div', 'gsBack');
       back.setAttribute('role', 'dialog');
       back.setAttribute('aria-modal', 'true');
-      back.setAttribute('aria-label', 'Guest sign-in');
+      back.setAttribute('aria-label', CENTRE_ONLY.ariaLabel);
       var card = el('div', 'gsCard');
       var head = el('div', 'gsHead');
-      head.appendChild(el('h2', null, '👋 Guest sign-in'));
+      head.appendChild(el('h2', null, CENTRE_ONLY.title));
       var x = btn('gsClose', '✕', 'Close', close);
       x.setAttribute('aria-label', 'Close');
       head.appendChild(x);
       card.appendChild(head);
+      // 🏫 v1.250.0: who this is for, under the title on every screen after
+      // the first question (the CSS hides it while that question is asked,
+      // where it would only repeat it).
+      var strip = el('div', 'gsOnly');
+      strip.setAttribute('role', 'note');
+      var stripWords = el('div', 'gsOnlyWords');
+      stripWords.appendChild(el('b', 'gsOnlyMain', CENTRE_ONLY.strip));
+      stripWords.appendChild(el('span', 'gsOnlySub', CENTRE_ONLY.stripOnline));
+      strip.appendChild(stripWords);
+      strip.appendChild(btn('gsOnlyGoogle', CENTRE_ONLY.stripButton, CENTRE_ONLY.stripButtonTitle, toGoogle));
+      card.appendChild(strip);
       var body = el('div', 'gsBody');
       card.appendChild(body);
       back.appendChild(card);
@@ -166,7 +236,7 @@
       });
       back.addEventListener('pointerdown', function (e) { if (e.target === back) close(); });
       document.body.appendChild(back);
-      S.back = back; S.body = body;
+      S.back = back; S.card = card; S.body = body;
       // Escape with the focus fallen back to the page (a redraw dropped it)
       // still closes the window, and goes no further.
       document.addEventListener('keydown', function (e) {
@@ -178,8 +248,11 @@
     function open() {
       build();
       S.back.classList.add('open');
-      S.query = ''; S.pick = null; S.adding = false; S.typed = ''; S.level = '';
-      load();
+      S.query = ''; S.pick = null; S.adding = false; S.typed = ''; S.level = ''; S.place = '';
+      // 🏫 v1.250.0: "Where are you right now?" first, unless the teacher has
+      // already approved this device at the centre today.
+      if (placeAsked(env.ticket ? env.ticket() : '')) paintPlace();
+      else { S.place = 'centre'; load(); }
     }
     function close() {
       S.seq++;
@@ -187,7 +260,65 @@
       S.busy = false;
       if (S.back) S.back.classList.remove('open');
     }
-    function clear() { while (S.body.firstChild) S.body.removeChild(S.body.firstChild); }
+    // Empties the body for the next screen, and names that screen on the card
+    // (`data-step`), which is how the CSS knows when to show the strip.
+    function clear(step) {
+      if (S.card) S.card.setAttribute('data-step', step || 'main');
+      while (S.body.firstChild) S.body.removeChild(S.body.firstChild);
+    }
+
+    /* 🏫 v1.250.0 — the first question: where is this child? */
+    function paintPlace() {
+      S.seq++;
+      clearTimeout(S.timer);
+      S.busy = false;
+      clear('place');
+      var box = el('div', 'gsPlace');
+      box.appendChild(el('h3', 'gsPlaceHead', CENTRE_ONLY.placeHead));
+      box.appendChild(el('p', 'gsMuted gsPlaceLead', CENTRE_ONLY.placeLead));
+      var row = el('div', 'gsPlaces');
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', CENTRE_ONLY.placeHead);
+      CENTRE_ONLY.places.forEach(function (p) {
+        var b = btn('gsPlaceBtn gsPlace-' + p.key, null, null, function () { choosePlace(p.key); });
+        b.setAttribute('data-place', p.key);
+        b.appendChild(el('span', 'gsPlaceIcon', p.icon));
+        var words = el('span', 'gsPlaceWords');
+        words.appendChild(el('b', 'gsPlaceName', p.head));
+        words.appendChild(el('span', 'gsPlaceSub', p.sub));
+        b.appendChild(words);
+        row.appendChild(b);
+      });
+      box.appendChild(row);
+      S.body.appendChild(box);
+      if (!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches)) {
+        setTimeout(function () { var first = row.querySelector('.gsPlaceBtn'); if (first && isOpen()) first.focus(); }, 0);
+      }
+    }
+    function choosePlace(place) {
+      S.place = cleanPlace(place);
+      if (S.place === 'online') return paintOnline();
+      if (S.place === 'centre') return load();
+      paintPlace();
+    }
+    // 💻 An online student: why guest sign-in is not for them, and the way in that is.
+    function paintOnline() {
+      S.seq++;
+      clearTimeout(S.timer);
+      clear('online');
+      var box = el('div', 'gsCenter gsOnline');
+      box.appendChild(el('div', 'gsBig', CENTRE_ONLY.onlineIcon));
+      box.appendChild(el('h3', 'gsOnlineHead', CENTRE_ONLY.onlineHead));
+      box.appendChild(el('p', 'gsMsg gsOnlineLead', CENTRE_ONLY.onlineLead));
+      var row = el('div', 'gsRow');
+      var google = btn('btnPrimary gsOnlineGoogle', CENTRE_ONLY.onlineGoogle, null, toGoogle);
+      row.appendChild(google);
+      row.appendChild(btn('gsOnlineBack', CENTRE_ONLY.onlineBack, null, paintPlace));
+      box.appendChild(row);
+      S.body.appendChild(box);
+      setTimeout(function () { if (isOpen()) google.focus(); }, 0);
+    }
+
     function paintBusy(text) {
       clear();
       var box = el('div', 'gsCenter');
@@ -268,7 +399,9 @@
       clear();
       var top = el('div', 'gsLesson');
       top.appendChild(el('div', 'gsLessonLabel', res.slotLabel || 'This lesson'));
-      top.appendChild(el('p', 'gsMuted', 'Tap your name. Your parent does not need to sign in.'));
+      // 🏫 v1.250.0: the old line here promised no parent login, which read as
+      // an invitation to online students. The teacher types the password next.
+      top.appendChild(el('p', 'gsMuted', 'Tap your name. Your teacher types the password next.'));
       S.body.appendChild(top);
 
       if (S.adding) return paintAdd(res);
@@ -479,7 +612,7 @@
       setTimeout(function () { input.focus(); }, 0);
     }
 
-    return { open: open, close: close, isOpen: isOpen, state: function () { return S; } };
+    return { open: open, close: close, isOpen: isOpen, state: function () { return S; }, place: choosePlace };
   }
 
   root.GuestSignIn = { pure: pure, create: create };

@@ -71,7 +71,7 @@ test('the glue: session-only sign-in, the throwaway account removed, the door an
   assert.match(glue, /liveClassCall\('guest'/);
   assert.match(glue, /guestPass === true/);
   assert.match(html, /id="emptyGuest"/);
-  assert.match(html, /<script src="guest-signin\.js\?v=1\.227\.0"><\/script>\s*<script>guestSignInInit\(\);<\/script>/);
+  assert.match(html, /<script src="guest-signin\.js\?v=1\.250\.0"><\/script>\s*<script>guestSignInInit\(\);<\/script>/);
   assert.match(html, /guestSignInRoleChanged\(user\)/);
   assert.match(html, /Sign out \(next student\)/);
   assert.match(html, /var APP_VERSION = 'v1\.2(2[6-9]|[3-9]\d)\.\d+'/);
@@ -192,4 +192,71 @@ test('🎟 an anonymous child (a live class joined by name) is offered their nam
   assert.equal(direct.length, 1, 'only openProfileModal opens the window');
   const opener = html.lastIndexOf('function ', html.indexOf("$('profileModal').classList.add('open')"));
   assert.equal(html.slice(opener, opener + 'function openProfileModal'.length), 'function openProfileModal');
+});
+
+/* 🏫 v1.250.0 — centre only, and it says so.
+   Zhi Kai, 14 Dec 2026: "The guest system many students use they should not
+   be using unless they are physical students. Make the option of writing
+   guest clearer so students don't use it if they are online students." */
+test('🏫 the words: every screen says centre only, and online students are sent to Google', () => {
+  const C = P.CENTRE_ONLY;
+  assert.ok(C, 'the words are in one place');
+  assert.match(C.title, /^🏫 Centre guest sign-in$/);
+  assert.match(C.strip, /only/i);
+  assert.match(C.strip, /in class at the Polymath centre/);
+  assert.match(C.stripOnline, /online/i);
+  assert.match(C.stripOnline, /Sign in with Google/);
+  assert.equal(C.places.length, 2, 'two answers: the centre, or online');
+  assert.deepEqual(Array.from(C.places, p => p.key), ['centre', 'online']);
+  assert.match(C.places[0].head, /centre/i);
+  assert.match(C.places[1].head, /online/i);
+  assert.match(C.onlineHead, /Google/);
+  assert.match(C.onlineLead, /only for students sitting in class at the centre/);
+  assert.ok(Object.isFrozen(C) && Object.isFrozen(C.places), 'nobody changes them at run time');
+  // The line that read as an invitation to online students is gone.
+  assert.ok(!/parent does not need to sign in/i.test(src), 'no "your parent does not need to sign in"');
+  assert.ok(!/No parent login needed/i.test(html.slice(html.indexOf('id="emptyGuest"'), html.indexOf('id="dropHint"'))), 'the start screen does not offer "no parent login" either');
+});
+
+test('🏫 the first question is asked unless the teacher approved this device today', () => {
+  assert.equal(P.placeAsked(''), true);
+  assert.equal(P.placeAsked(null), true);
+  assert.equal(P.placeAsked(undefined), true);
+  assert.equal(P.placeAsked('short'), true, 'not a ticket');
+  assert.equal(P.placeAsked('T'.repeat(32)), false, 'a remembered ticket: the centre already approved it');
+  assert.equal(P.placeAsked('T'.repeat(31) + '!'), true);
+  assert.equal(P.cleanPlace('centre'), 'centre');
+  assert.equal(P.cleanPlace('online'), 'online');
+  assert.equal(P.cleanPlace('home'), '');
+  assert.equal(P.cleanPlace(null), '');
+  // The window: the question comes before any call to the server.
+  const open = src.slice(src.indexOf('function open() {'), src.indexOf('function close() {'));
+  assert.ok(open.indexOf('placeAsked(') > 0 && open.indexOf('paintPlace()') > open.indexOf('placeAsked('), 'open() asks first');
+  const place = src.slice(src.indexOf('function paintPlace() {'), src.indexOf('function choosePlace('));
+  assert.ok(!/env\.call/.test(place), 'asking where you are sends nothing');
+  const choose = src.slice(src.indexOf('function choosePlace('), src.indexOf('function paintOnline() {'));
+  assert.match(choose, /=== 'online'\) return paintOnline\(\)/);
+  assert.match(choose, /=== 'centre'\) return load\(\)/);
+  const online = src.slice(src.indexOf('function paintOnline() {'), src.indexOf('function paintBusy('));
+  assert.ok(!/env\.call|load\(\)/.test(online), 'the online answer never lists names');
+  assert.match(online, /toGoogle/);
+});
+
+test('🏫 the start screen: two doors, Google the main one; the top bar and the signed-in label say centre', () => {
+  const box = html.slice(html.indexOf('<div class="emptyGuest" id="emptyGuest" hidden>'), html.indexOf('id="dropHint"'));
+  assert.match(box, /How are you joining today\?/);
+  const online = box.indexOf('emptyDoorOnline'), centre = box.indexOf('emptyDoorCentre');
+  assert.ok(online > 0 && centre > online, 'the online door comes first');
+  assert.match(box, /<button class="btn btnPrimary" id="emptyGoogleBtn" type="button">Sign in with Google<\/button>/);
+  assert.match(box, /<button class="btn" id="emptyGuestBtn" type="button">Centre guest sign-in<\/button>/, 'guest is the plain button, not the bright one');
+  assert.match(box, /Only while you are sitting in the classroom/);
+  const glue = html.slice(html.indexOf('👋 Guest sign-in — glue'), html.indexOf('End guest sign-in glue'));
+  assert.match(glue, /\$\('emptyGoogleBtn'\)/);
+  assert.match(glue, /addEventListener\('click', function \(\) \{ signIn\(\); \}\)/);
+  assert.match(html, /gBtn\.textContent = '🏫 Centre guest';/);
+  assert.match(html, /gBtn\.title = 'Only for students sitting in class at the centre\. Learning online\? Use Sign in with Google\.';/);
+  assert.match(html, /role\.textContent = '🏫 Centre guest · ' \+ role\.textContent;/);
+  assert.match(html, /<link rel="stylesheet" href="guest-signin\.css\?v=1\.250\.0">/);
+  const m = /var APP_VERSION = 'v1\.(\d+)\.\d+'/.exec(html);
+  assert.ok(m && +m[1] >= 250, 'APP_VERSION is v1.250.0 or later');
 });

@@ -5,6 +5,15 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🏫 v1.250.0 — Guest sign-in says, everywhere, that it is for the centre only
+
+- Zhi Kai (14 Dec 2026): "The guest system many students use they should not be using unless they are physical students. Make the option of writing guest clearer so students don't use it if they are online students."
+- **The start screen has two doors** under "How are you joining today?": 💻 **Online or at home** — *Sign in with Google* (the bright, main button), and 🏫 **In class at the centre** — *Centre guest sign-in* (a plain button), "Only while you are sitting in the classroom. Your teacher types the password."
+- **The guest window asks one question first: "Where are you right now?"** — 🏫 *In class at the centre* or 💻 *Learning online*. Online leads to "Online students sign in with Google", with a Sign in with Google button (and "← I'm in class at the centre" for a wrong tap). Nothing is sent and no names are shown until 🏫 is chosen.
+- A device the teacher has already approved today (the password typed with "Remember on this device until tonight") skips the question, so children at the centre are not slowed down.
+- **Every screen after that carries an amber strip**: "Only for students sitting in class at the Polymath centre. Learning online or at home? Sign in with Google instead." with its own Sign in with Google button.
+- The window is now called **🏫 Centre guest sign-in**; the top bar button is **🏫 Centre guest**; a signed-in guest's label reads **🏫 Centre guest · P5 Science**. The list no longer says "your parent does not need to sign in"; it says "Your teacher types the password next."
+- The teacher's password is still what actually lets a child in. If online students are still getting in, the password has got out: change it in 🎥 Live class → options (🔑 Guest password).
 ## 🖥 v1.253.0 — Share your entire screen, a window or a tab, and switch while sharing
 
 - Zhi Kai (15 Dec 2026): "when I share screen, they do not allow me to select the screen. There was a missing button to select that screen." The big Share buttons asked Chrome for this tab only, so Chrome showed "Share this tab?" with nothing to choose.
