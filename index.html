@@ -4100,7 +4100,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.251.0">
+<link rel="stylesheet" href="live-class.css?v=1.252.0">
 <!-- 🌐 Web pages in Ans Key, shown to the live class (web-share.js). -->
 <link rel="stylesheet" href="web-share.css?v=1.246.0">
 <link rel="stylesheet" href="question-bank.css">
@@ -4125,7 +4125,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="consult-alert.css">
 <link rel="stylesheet" href="consult-answer.css">
 <link rel="stylesheet" href="gap-view.css">
-<link rel="stylesheet" href="live-book.css?v=1.251.0">
+<link rel="stylesheet" href="live-book.css?v=1.252.0">
 <link rel="stylesheet" href="lo-marks.css?v=1.188.0">
 <link rel="stylesheet" href="lo-view.css">
 <link rel="stylesheet" href="lo-practice.css?v=1.188.0">
@@ -6099,7 +6099,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
-<script src="live-book.js?v=1.251.0"></script>
+<script src="live-book.js?v=1.252.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6169,7 +6169,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.251.0';
+var APP_VERSION = 'v1.252.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -34168,6 +34168,7 @@ function studentAdminRow(uid, p) {
       var more = [];
       if (p && /^office-[A-Za-z0-9-]+$/.test(String(p.officeUid || ''))) more.push(p.officeUid);
       LiveBook.open({ db: db, uid: uid, profile: p, ids: more, collection: PROFILES_COLLECTION, toast: toast,
+                      review: function (epoch) { return liveClassInit().reviewLesson(epoch, [uid].concat(more)); },
                       isTeacher: function () { return !!(currentUser && isAdmin(currentUser) && !actingStudent); },
                       ask: loPracticeAsk,
                       parse: function (raw) { return _parseAIJson(raw); } });
@@ -34583,31 +34584,80 @@ function liveClassDoc(epoch) {
   if (!uid || !/^\d{1,16}$/.test(String(epoch))) return null;
   return db.collection('users').doc(uid).collection('liveClass').doc(String(epoch));
 }
-async function liveClassLoadSession(epoch) {
-  var ref = liveClassDoc(epoch);
-  if (!ref) return null;
-  var snap = await ref.get();
+async function liveClassReadRecord(snap) {
   if (!snap.exists) return null;
   var d = snap.data() || {};
-  try { return d.json ? JSON.parse(d.json) : null; } catch (e) { return null; }
+  var json = d.json || '';
+  if (d.parts) {
+    var chunks = await Promise.all(Array.from({ length: d.parts }, async function (_, i) {
+      var part = await snap.ref.collection('photos').doc('record.' + i).get();
+      if (!part.exists || part.data().revision !== d.revision) throw new Error('The lesson changed while loading. Please reopen it.');
+      return part.data().json;
+    }));
+    json = chunks.join('');
+  }
+  return json ? JSON.parse(json) : null;
+}
+async function liveClassLoadSession(epoch) {
+  var ref = liveClassDoc(epoch);
+  return ref ? liveClassReadRecord(await ref.get()) : null;
 }
 async function liveClassSaveSession(epoch, session) {
   var ref = liveClassDoc(epoch);
-  if (!ref) return;
+  if (!ref || session.demo) return;
   var json = JSON.stringify(session);
-  if (json.length > 900000) throw new Error('This lesson\'s record has grown too big to save in one piece.');
-  var people = session && session.people ? Object.keys(session.people).length : 0;
-  // Merged, so the class's recordings (`videos`, written when an upload
-  // finishes) are never written over by the next save of the record.
-  await ref.set({
-    v: 1, epoch: Number(epoch), slot: String(session.slot || ''), slotLabel: String(session.slotLabel || ''),
+  // Keep the original single-document format for small classes. Split large
+  // records at whole characters, committing the manifest and chunks together.
+  var batch = db.batch();
+  var parts = 0, revision = '';
+  if (new TextEncoder().encode(json).length > 860000) {
+    revision = ref.collection('photos').doc().id;
+    for (var i = 0; i < json.length;) {
+      var end = Math.min(i + 260000, json.length);
+      if (end < json.length && /[\uD800-\uDBFF]/.test(json[end - 1])) end--;
+      batch.set(ref.collection('photos').doc('record.' + parts), { revision: revision, json: json.slice(i, end) });
+      parts++;
+      i = end;
+    }
+    json = '';
+  }
+  batch.set(ref, {
+    v: 2, epoch: Number(epoch), slot: String(session.slot || ''), slotLabel: String(session.slotLabel || ''),
     startedAt: Number(session.startedAt) || 0, endedAt: Number(session.endedAt) || 0,
-    questions: (session.questions || []).length, students: people,
-    json: json, at: firebase.firestore.FieldValue.serverTimestamp()
+    questions: (session.questions || []).length, students: Object.keys(session.people || {}).length,
+    hasSaved: !!(session.savedQuestions && session.savedQuestions.length),
+    json: json, parts: parts, revision: revision, at: firebase.firestore.FieldValue.serverTimestamp()
   }, { merge: true });
-  // 📮 v1.230.0: the class has ended — file its answer key (and any video
-  // already up) on the class's own worksheet once the record settles.
+  await batch.commit();
   if (Number(session.endedAt) > 0 && !session.demo && typeof liveClassFileSoon === 'function') liveClassFileSoon(epoch);
+}
+// Session photos and recipients stay in the teacher's own records. A saved
+// question points to the original, so it can be replayed with its diagram.
+async function liveClassPastLessons(before, savedOnly) {
+  var uid = liveClassTeacherUid();
+  if (!uid) throw new Error('Sign in as the teacher to read past lessons.');
+  var query = db.collection('users').doc(uid).collection('liveClass');
+  if (savedOnly) query = query.where('hasSaved', '==', true);
+  else {
+    query = query.orderBy('epoch', 'desc');
+    if (before) query = query.startAfter(before);
+    query = query.limit(15);
+  }
+  var snap = await query.get();
+  var lessons = [];
+  for (var doc of snap.docs) {
+    var data = doc.data() || {};
+    if (!data.questions || !data.epoch) continue;
+    var item = { epoch: data.epoch, label: data.slotLabel || data.slot || '', count: data.questions, ended: !!data.endedAt };
+    if (savedOnly) {
+      var record = await liveClassReadRecord(doc);
+      if (!record || record.demo) continue;
+      item.saved = record.questions.filter(function (q) { return (record.savedQuestions || []).includes(q.id); });
+    }
+    lessons.push(item);
+  }
+  return { lessons: lessons.sort(function (a, b) { return b.epoch - a.epoch; }),
+    before: !savedOnly && snap.size === 15 ? snap.docs[14].data().epoch : 0 };
 }
 function liveClassPhotoRef(epoch, photoRef) {
   var doc = liveClassDoc(epoch);
@@ -34616,7 +34666,7 @@ function liveClassPhotoRef(epoch, photoRef) {
 }
 async function liveClassSavePhoto(epoch, photoRef, dataUrl) {
   var ref = liveClassPhotoRef(epoch, photoRef);
-  if (!ref || typeof dataUrl !== 'string' || dataUrl.length > 950000) return;
+  if (!ref || typeof dataUrl !== 'string' || dataUrl.length > 950000) throw new Error('Unable to store this picture.');
   await ref.set({ d: dataUrl, at: Date.now() });
 }
 async function liveClassLoadPhoto(epoch, photoRef) {
@@ -34842,12 +34892,14 @@ function liveClassSendEmail(msg) {
   // Gmail's sign-in window must open inside the tap, so once the server has
   // failed this visit, the next Send goes straight to Gmail.
   if (liveClassReportViaGmail && !msg.test) return liveClassSendGmail(msg);
-  var body = { to: msg.test ? [] : msg.to, test: msg.test === true, subject: msg.subject, html: msg.html, text: msg.text, rosterId: msg.rosterId || '', epoch: msg.epoch || 0 };
+  var body = { to: msg.test ? [] : msg.to, test: msg.test === true, subject: msg.subject, html: msg.html, text: msg.text,
+    images: msg.images || [], requestId: msg.requestId || '', rosterId: msg.rosterId || '', epoch: msg.epoch || 0 };
   return liveClassCall('report', body).catch(function (e) {
     // A refusal the server explained (a bad address, too big) is final; only
     // "could not reach / not deployed yet" falls back to Gmail.
     var code = (e && e.code) || '';
-    if (msg.test || /^(bad_email|too_large|teacher_only)$/.test(code)) throw e;
+    if (msg.test || /^(bad_email|too_large|teacher_only|invalid_picture|invalid_request)$/.test(code)) throw e;
+    if (msg.requestId && code !== 'http_404') throw e;
     liveClassReportViaGmail = true;
     throw new Error('The centre\'s email could not be reached (' + ((e && e.message) || 'no answer') + '). Press Send again to send it from your Gmail instead.');
   });
@@ -34862,7 +34914,7 @@ function liveClassSendGmail(msg) {
     var P = window.ClassSummary.pure;
     var raw = P.mimeMessage({
       from: P.SENDER, fromName: P.CENTRE, to: msg.to, replyTo: P.SENDER, subject: msg.subject,
-      html: msg.html, text: msg.text, images: []
+      html: msg.html, text: msg.text, images: msg.images || []
     }, Date.now().toString(36));
     var res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
       method: 'POST',
@@ -35558,6 +35610,7 @@ function liveClassInit() {
       return window.QuestionBank && QuestionBank.pure && typeof QuestionBank.pure.qrMatrix === 'function' ? QuestionBank.pure.qrMatrix(text) : null;
     },
     loadSession: liveClassLoadSession,
+    pastLessons: liveClassPastLessons,
     saveSession: liveClassSaveSession,
     savePhoto: liveClassSavePhoto,
     loadPhoto: liveClassLoadPhoto,
@@ -48699,7 +48752,7 @@ loadAiNotePrefs();
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
 <script src="web-share.js?v=1.246.0"></script>
-<script src="live-class.js?v=1.251.0"></script>
+<script src="live-class.js?v=1.252.0"></script>
 <script>liveClassInit();</script>
 <script>webShareInit();</script>
 <script src="vendor/qrcode-generator.js"></script>

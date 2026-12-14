@@ -40,11 +40,11 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function (root) {
   'use strict';
 
-  var VERSION = '1.251.0';
-  var MARKS = ['correct', 'partial', 'wrong', 'none'];
-  var MARK_ICON = { correct: '✓', partial: '◐', wrong: '✗', none: '–' };
-  var MARK_WORD = { correct: 'Right', partial: 'Part right', wrong: 'Wrong', none: 'No answer' };
-  var BY_WORD = { teacher: 'marked by the teacher', ai: 'Chung GPT’s mark, not confirmed', key: 'marked by the answer key', '': 'not marked' };
+  var VERSION = '1.252.0';
+  var MARKS = ['correct', 'partial', 'wrong', 'none', ''];
+  var MARK_ICON = { correct: '✓', partial: '◐', wrong: '✗', none: '–', '': '…' };
+  var MARK_WORD = { correct: 'Right', partial: 'Part right', wrong: 'Wrong', none: 'No answer', '': 'Awaiting marking' };
+  var BY_WORD = { teacher: 'marked by the teacher', ai: 'marked by AI', key: 'marked by the answer key', '': 'not marked' };
   var KIND_WORD = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open question', cloze: 'Cloze passage' };
   var ROWS_MAX = 400;
 
@@ -67,7 +67,9 @@
     return {
       id: id, ep: num(r.ep), at: num(r.at), n: Math.max(0, Math.min(999, Math.floor(num(r.n)))),
       k: KIND_WORD[r.k] ? r.k : 'open', q: str(r.q, 500), ans: str(r.ans, 400), mine: str(r.mine, 400), ph: !!r.ph,
-      m: m, by: BY_WORD[r.by] !== undefined ? r.by : '', why: str(r.why, 200),
+      m: m, by: Object.prototype.hasOwnProperty.call(BY_WORD, r.by) ? r.by : '', why: str(r.why, 200),
+      confirmed: r.confirmed === true || (r.confirmed == null && r.by === 'teacher'),
+      comment: str(r.comment, 400), system: MARKS.includes(r.system) ? r.system : '', keyMark: MARKS.includes(r.keyMark) ? r.keyMark : '',
       sub: r.sub === 'math' || r.sub === 'science' ? r.sub : '', lvl: str(r.lvl, 12), slot: str(r.slot, 40),
       pred: !!r.pred, sure: Math.max(0, Math.min(3, Math.floor(num(r.sure)))), pts: Math.max(0, Math.floor(num(r.pts))),
       secs: r.secs == null || r.secs === '' ? null : Math.max(0, Math.floor(num(r.secs)))
@@ -119,7 +121,7 @@
       if (r.m === 'correct') out.right++;
       if (r.m === 'partial') out.partial++;
       if (r.m === 'wrong') out.wrong++;
-      if (isMistake(r)) { out.mistakes++; if (r.by !== 'teacher') out.provisional++; }
+      if (isMistake(r)) { out.mistakes++; if (!r.confirmed) out.provisional++; }
     });
     out.lessons = Object.keys(eps).length;
     return out;
@@ -171,7 +173,7 @@
   }
   function markText(r) {
     return MARK_ICON[r.m] + ' ' + (r.pred ? (r.m === 'correct' ? 'Predicted right' : r.m === 'none' ? 'No prediction' : 'Predicted otherwise') : MARK_WORD[r.m]) +
-      (r.m !== 'none' ? ' · ' + BY_WORD[r.by] : '');
+      (r.m && r.m !== 'none' ? ' · ' + BY_WORD[r.by] + (r.confirmed ? '' : ' · provisional') : '');
   }
   /* How many mistakes a record holds, for the button's label. */
   function count(profile) { return rowsOf(profile).filter(isMistake).length; }
@@ -253,8 +255,7 @@
     body.textContent = '';
     var s = summaryOf(state.rows);
     body.appendChild(el('p', 'lbIntro',
-      'Every question pushed to ' + (state.name || 'this student') + ' in a live lesson, what they answered and how it was marked. ' +
-      'Wrong and part-right answers are filed with their Study Buddy record, so practice and worksheets can be made from them.'));
+      'Choose a lesson to see the full questions, working and feedback. The recent answers below are also available for practice.'));
     var sum = el('div', 'lbSummary');
     [['Lessons', s.lessons], ['Answered', s.answered + ' / ' + s.asked], ['Right', s.right], ['Part right', s.partial], ['Wrong', s.wrong]]
       .forEach(function (x) {
@@ -267,6 +268,27 @@
     if (s.provisional) {
       body.appendChild(el('p', 'lbNote', s.provisional + ' of the mistakes ' + (s.provisional === 1 ? 'was' : 'were') +
         ' marked by Chung GPT or the answer key and not confirmed by the teacher — check those before printing them as practice.'));
+    }
+    if (typeof state.opts.review === 'function') {
+      var refs = {};
+      state.profiles.forEach(function (p) { Object.assign(refs, p.liveLessonRefs || {}); });
+      state.meta.forEach(function (l) { if (l && l.ep) refs[l.ep] = l.slotLabel || l.slot || ''; });
+      state.lessons.forEach(function (g) { if (!refs[g.ep]) refs[g.ep] = g.label || g.slot; });
+      var dates = Object.keys(refs).filter(function (k) { return /^\d{1,16}$/.test(k) && Number(k) > 0; })
+        .sort(function (a, b) { return Number(b) - Number(a); });
+      if (dates.length) {
+        var archive = el('div', 'lbArchive');
+        var picker = el('select');
+        picker.setAttribute('aria-label', 'Choose a live lesson');
+        dates.forEach(function (k) {
+          var day = dateText(Number(k));
+          var time = new Date(Number(k)).toLocaleTimeString('en-SG', { timeZone: 'Asia/Singapore', hour: 'numeric', minute: '2-digit' });
+          picker.appendChild(new Option(day + ' · ' + (str(refs[k], 80) || time), k));
+        });
+        archive.appendChild(picker);
+        archive.appendChild(button('lbPrimary', 'Review & email parent', 'Open the complete lesson record and choose whether to email it', function () { review(Number(picker.value)); }));
+        body.appendChild(archive);
+      }
     }
     if (!s.asked) {
       body.appendChild(el('p', 'lbEmpty', 'Nothing here yet. The questions a child is asked in a live lesson are filed here when the lesson ends.'));
@@ -294,6 +316,9 @@
       h.appendChild(el('h3', null, dateText(g.at) + (g.label ? ' · ' + g.label : '')));
       var gs = summaryOf(g.rows);
       h.appendChild(el('span', 'lbMuted', gs.answered + ' of ' + gs.asked + ' answered · ' + gs.right + ' right'));
+      if (typeof state.opts.review === 'function') {
+        h.appendChild(button('lbLink', 'Review & email parent', 'See the complete questions, pictures, answers and marking', function () { review(g.ep); }));
+      }
       if (g.rows.some(isMistake) && !prac.disabled) {
         h.appendChild(button('lbLink', '✏️ Practise this lesson', null, function () { practise(g.ep); }));
       }
@@ -319,7 +344,9 @@
         }
         it.appendChild(grid);
         var foot = [];
-        if (r.why) foot.push(r.why);
+        if (r.keyMark && r.keyMark !== r.m) foot.push('Original key mark: ' + MARK_WORD[r.keyMark]);
+        if (r.why || r.system) foot.push('AI' + (r.system ? ' · ' + MARK_WORD[r.system] : '') + (r.why ? ' · ' + r.why : ''));
+        if (r.comment) foot.push('Teacher · ' + r.comment);
         if (r.sure) foot.push('How sure: ' + ['', 'a guess', 'fairly sure', 'very sure'][r.sure]);
         if (r.secs != null) foot.push('answered in ' + r.secs + ' s');
         if (r.pts) foot.push('+' + r.pts + ' points');
@@ -330,6 +357,15 @@
       body.appendChild(sec);
     });
     if (!shown) body.appendChild(el('p', 'lbEmpty', 'No mistakes — every answered question was right.'));
+  }
+  async function review(epoch) {
+    var seq = state.seq, opts = state.opts;
+    try {
+      var opened = await opts.review(epoch);
+      if (opened && state.seq === seq) closeView();
+    } catch (err) {
+      if (state.seq === seq && opts.toast) opts.toast(err.message || 'Could not open this lesson.');
+    }
   }
   function practise(ep) {
     var P = LP();
@@ -369,7 +405,7 @@
     state.uid = String(opts.uid || '');
     state.name = str(opts.profile && opts.profile.name, 60);
     state.profiles = opts.profile ? [opts.profile] : [];
-    state.filter = 'mistakes';
+    state.filter = 'all';
     rebuild();
     var back = ensureShell();
     back.classList.add('open');

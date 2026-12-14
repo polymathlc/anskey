@@ -61,9 +61,9 @@ const LIVE_CLASS_LIMITS = Object.freeze({
   checkTimeoutMs: 8000,
   // 📈 A parent's performance report (v1.214.0): the HTML card with every
   // question, so it may be far bigger than any other request here.
-  reportBytes: 400000,
+  reportBytes: 960000,
   // 📒 v1.229.0: one batch of children's rows (live-class.js sends six at a time).
-  learnBytes: 600000,
+  learnBytes: 4800000,
   reportHtmlMax: 300000,
   reportTextMax: 60000,
   reportSubjectMax: 200,
@@ -84,6 +84,21 @@ function reportEmails(list, max) {
     if (out.length >= (max || LIVE_CLASS_LIMITS.reportTo)) break;
   }
   return out;
+}
+// Only inline image bytes from the teacher are accepted. The mailer never
+// receives a file path, external URL or arbitrary attachment options.
+function reportAttachments(images, html) {
+  if (images == null) return [];
+  if (!Array.isArray(images) || images.length > 240) fail(400, 'invalid_picture', 'Check the pictures in this report.');
+  const seen = new Set();
+  return images.map(image => {
+    const { cid, mime, data } = image || {};
+    if (!/^(question|work)-[a-zA-Z0-9_-]{1,64}$/.test(cid) || seen.has(cid) || !html.includes('src="cid:' + cid + '"') ||
+        !['image/jpeg', 'image/png', 'image/webp'].includes(mime) || typeof data !== 'string' ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) fail(400, 'invalid_picture', 'Check the pictures in this report.');
+    seen.add(cid);
+    return { filename: cid + '.' + mime.slice(6), cid, contentType: mime, content: data, encoding: 'base64', contentDisposition: 'inline' };
+  });
 }
 // The `mail` document for one report. The HTML was built by the teacher's
 // own app (every field in it escaped there); the subject is one line.
@@ -1042,10 +1057,13 @@ function cleanLearnQuestion(kq) {
   } else if (kind === 'blank') {
     out.accepted = (Array.isArray(kq.accepted) ? kq.accepted : []).slice(0, 8).map(a => learnText(a, LEARN_LIMITS.option)).filter(Boolean);
   } else if (kind === 'cloze') {
-    const parts = (Array.isArray(kq.parts) ? kq.parts : []).slice(0, 40).map(p => (typeof p === 'number' && p >= 0 && p < 8 ? Math.floor(p) : learnText(p, 300)));
+    const parts = (Array.isArray(kq.parts) ? kq.parts : []).slice(0, 40).map(p => (typeof p === 'number' && p >= 0 && p < 8 ? Math.floor(p) : String(p == null ? '' : p).slice(0, 1200)));
     if (!parts.some(p => typeof p === 'number')) return null;
     out.parts = parts;
-    if (Array.isArray(kq.keys)) out.keys = kq.keys.slice(0, 8).map(k => (Array.isArray(k) ? k.slice(0, 4).map(w => learnText(w, 120)) : learnText(k, 120)));
+    // Firestore cannot store arrays directly inside another array.
+    if (Array.isArray(kq.keys)) out.keys = kq.keys.slice(0, 8).map(k => ({
+      words: (Array.isArray(k) ? k : [k]).slice(0, 8).map(w => learnText(w, 120))
+    }));
   } else {
     out.photo = kq.photo !== false;
   }
@@ -1066,7 +1084,10 @@ function cleanLearnRow(r, lesson) {
     k: LEARN_KINDS.includes(r.k) ? r.k : 'open',
     q: learnText(r.q, LEARN_LIMITS.q), ans: learnText(r.ans, LEARN_LIMITS.ans), mine: learnText(r.mine, LEARN_LIMITS.mine),
     ph: !!r.ph, m: LEARN_MARKS.includes(r.m) ? r.m : '', by: ['teacher', 'ai', 'key', ''].includes(r.by) ? r.by : '',
-    why: learnText(r.why, LEARN_LIMITS.why),
+    why: learnText(r.why, LEARN_LIMITS.why), comment: learnText(r.comment, 400),
+    confirmed: r.confirmed === true || (r.confirmed == null && r.by === 'teacher'),
+    system: ['correct', 'partial', 'wrong'].includes(r.system) ? r.system : '',
+    keyMark: ['correct', 'wrong'].includes(r.keyMark) ? r.keyMark : '',
     sub: lesson ? lesson.sub : '', lvl: lesson ? lesson.lvl : '', slot: lesson ? lesson.slot : ''
   };
   if (!out.q && !r.img) return null;
@@ -1119,7 +1140,15 @@ function mergeLiveBook(existing, rows, lesson, t) {
   // A mistake older than the rows the book keeps stays until the cap pushes it out.
   const older = oldMis.filter(x => x && typeof x.id === 'string' && x.id.indexOf('live-') === 0 && !bookIds.has(x.id) && !ids.has(x.id.slice(5)));
   const liveMistakes = fromBook.concat(older).slice(0, LEARN_LIMITS.mistakes);
-  return { liveBook: { v: 1, at: t, rows: all, lessons }, liveMistakes, liveBookAt: t };
+  // Keep a light, permanent link to the complete teacher record for each
+  // lesson, even after its rows age out of the Study Buddy practice cache.
+  const liveLessonRefs = { [lesson.epoch]: lesson.slotLabel || lesson.slot || '' };
+  const liveBook = { v: 2, at: t, rows: all, lessons };
+  // Leave space for the rest of the profile when lessons have long answers.
+  let size = Buffer.byteLength(JSON.stringify({ liveBook, liveMistakes }));
+  while (size > 580000 && all.length > 1) size -= Buffer.byteLength(JSON.stringify(all.pop()));
+  while (size > 580000 && liveMistakes.length) size -= Buffer.byteLength(JSON.stringify(liveMistakes.pop()));
+  return { liveBook, liveMistakes, liveBookAt: t, liveLessonRefs };
 }
 function learnLesson(body, schedule, t) {
   const epoch = Math.floor(Number(body.epoch) || 0);
@@ -1978,13 +2007,19 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     }
     async function fileOn(uid, rows, make) {
       const ref = db.collection(PROFILES_COLLECTION).doc(uid);
-      const snap = await ref.get();
-      const existing = snap.exists ? snap.data() || {} : null;
-      let extra = null;
-      if (!existing) { extra = make ? await make() : null; if (!extra) return false; }
-      const next = mergeLiveBook(existing || {}, rows, lesson, t);
-      await ref.set(Object.assign({}, extra || {}, next), { merge: true });
-      return true;
+      // Firestore serialises overlapping lesson updates. Simpler document
+      // stores can also file a lesson through their get/set interface.
+      async function update(tx) {
+        const snap = await tx.get(ref);
+        const existing = snap.exists ? snap.data() || {} : null;
+        const extra = !existing && make ? await make() : null;
+        if (!existing && !extra) return false;
+        const next = mergeLiveBook(existing || {}, rows, lesson, t);
+        await tx.set(ref, { ...extra, ...next }, { merge: true });
+        return true;
+      }
+      return db.runTransaction ? db.runTransaction(update) :
+        update({ get: doc => doc.get(), set: (doc, data, opts) => doc.set(data, opts) });
     }
     const out = { filed: 0, skipped: [], records: [] };
     for (const p of people) {
@@ -2247,8 +2282,21 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       const to = test ? reportEmails([actor.email]) : reportEmails(body.to);
       if (!to.length) fail(400, 'bad_email', test ? 'Your account has no email to send a test to.' : 'Type the parent’s email first.');
       const epoch = Math.max(0, Math.floor(Number(body.epoch) || 0));
-      const id = REPORT_MAIL_PREFIX + (test ? 'test-' : '') + (epoch || 'x') + '-' + createHash('sha256').update(to.join(',') + '|' + String(body.rosterId || '') + '|' + t).digest('hex').slice(0, 12);
-      await db.collection(REPORT_MAIL_COLLECTION).doc(id).set(reportMail({ to, subject: body.subject, html, text, epoch, rosterId: body.rosterId, test, by: actor.uid, at: t }));
+      const mail = reportMail({ to, subject: body.subject, html, text, epoch, rosterId: body.rosterId, test, by: actor.uid, at: t });
+      const attachments = reportAttachments(body.images, html);
+      if (attachments.length) mail.message.attachments = attachments;
+      if (Buffer.byteLength(JSON.stringify(mail)) > 950000) fail(413, 'too_large', 'The report needs to be split into smaller parts.');
+      // A retry after a dropped response must not send earlier parts twice.
+      const key = /^[a-zA-Z0-9_-]{10,80}$/.test(body.requestId || '') ? body.requestId : String(t);
+      const digest = createHash('sha256').update(JSON.stringify([actor.uid, to, body.rosterId, key])).digest('hex').slice(0, 12);
+      const id = REPORT_MAIL_PREFIX + (test ? 'test-' : '') + (epoch || 'x') + '-' + digest;
+      const ref = db.collection(REPORT_MAIL_COLLECTION).doc(id);
+      if (body.requestId) {
+        await db.runTransaction(async tx => {
+          const existing = await tx.get(ref);
+          if (!existing.exists) tx.set(ref, mail);
+        });
+      } else await ref.set(mail);
       return { sent: true, test, to, id };
     }
 
