@@ -997,7 +997,7 @@ try {
   console.log('Screenshot questions: words, tables and only the pictures');
   // The stand-in screenshot is 300 × 120 with a blue drawing at (20,20)-(220,80);
   // Chung GPT boxes just that drawing and types the table.
-  await T.evaluate(() => { window.readExtra = { kind: 'open', text: 'The table shows the masses.\n| Object | Mass (g) |\n|---|---|\n| A | 20 |\n| B | 35 |\nWhich object is heavier? Use the diagram.', model: 'B is heavier.', figures: [[150, 50, 700, 760]] }; });
+  await T.evaluate(() => { window.readExtra = { text: 'The table shows the masses.\n| Object | Mass (g) |\n|---|---|\n| A | 20 |\n| B | 35 |\nWhich object is heavier? Use the diagram.', options: ['(1) Object A', '(2) Object B'], answer: 1, figures: [[150, 50, 700, 760]] }; });
   const rxFig = await S1.evaluate(() => (window.rx || []).length);
   await T.locator('.vcAiSendBtn').click();
   ok('✂ the glue is asked for typed words and figure boxes', await until(() => T.evaluate(() => window.readPics === true), 15000));
@@ -1014,6 +1014,10 @@ try {
   ok('…and says what went out', await until(() => T.evaluate(() => (window.toasts || []).concat([document.querySelector('#vcWin') ? document.querySelector('#vcWin').textContent : '']).some(m => /typed out with just its picture/.test(m))), 10000));
   await shot(S1, '07h-student-table-and-figure');
   await shot(T, '07h-board-table-and-figure');
+  // Amy answers each one, so her report and the record still count every question as answered.
+  await S1.locator('.vcQ .vcOpt', { hasText: 'Object B' }).click();
+  ok('…her answer to the table question is marked right', await until(() => T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return !!(a && a.classList.contains('ok')); }), 30000));
+  if (await T.locator('.vcConfirmAll').isVisible()) await T.locator('.vcConfirmAll').click();
   await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
   for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
   await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
@@ -1025,6 +1029,10 @@ try {
     await S1.evaluate(() => (document.querySelector('.vcQ') || {}).outerHTML || ''));
   ok('…nothing she received holds it', await S1.evaluate(n => { const got = (window.rx || []).slice(n).join('\n'); return /Which planet is the largest/.test(got) && !/"img"\s*:/.test(got); }, rxWords));
   ok('…and the teacher still has the screenshot, marked "only you see this picture"', await until(() => T.locator('.vcShotPrivate').isVisible(), 10000));
+  // Amy answers each one, so her report and the record still count every question as answered.
+  await S1.locator('.vcQ .vcOpt', { hasText: 'Jupiter' }).click();
+  ok('…and her words-only answer is marked right', await until(() => T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return !!(a && a.classList.contains('ok')); }), 30000));
+  if (await T.locator('.vcConfirmAll').isVisible()) await T.locator('.vcConfirmAll').click();
   await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
   for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
   await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
@@ -1165,10 +1173,10 @@ try {
   ok('the teacher sees the reports', await until(() => T.locator('.vcEndedTop').isVisible(), 15000));
   ok('every student who came has a report (Ethan too, who came by his link and left)', await T.locator('.vcRep').count() === 4);
   ok('students are told the class ended', await until(() => S1.locator('.vcEnded').isVisible(), 15000));
-  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(9\), getting 8 of 9 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
+  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(11\), getting 10 of 11 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
   await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepHead').click();
   const reportText = await T.locator('.vcRepText').inputValue();
-  ok('the report lists her answers and time', /Questions answered: 9 of 9/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
+  ok('the report lists her answers and time', /Questions answered: 11 of 11/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
   await until(async () => (await T.locator('.vcRepBody input').nth(1).inputValue()) !== '');
   ok('the family\'s email is filled in', /^parent-famA_sA1@example\.com$/.test(await T.locator('.vcRepBody input').nth(1).inputValue()));
   await T.fill('.vcRepBody input >> nth=0', 'Great focus today.');
@@ -1178,7 +1186,7 @@ try {
   const mail = await T.evaluate(() => window.sentMail[0]);
   ok('the email has a subject, text and escaped HTML', /Live lesson report — Amy Tan/.test(mail.subject) && /Dear Parent/.test(mail.text) && /<div style=/.test(mail.html));
   ok('the report row says it was sent', await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcTag.ok').isVisible());
-  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 10 && Object.keys(s.answers).length === 10 && s.sent); }));
+  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 12 && Object.keys(s.answers).length === 12 && s.sent); }));
   await shot(T, '08-teacher-reports');
   ok('the mirror says the class is over', await until(() => !(store.get('liveClassRooms/main') || {}).open, 5000));
   await until(() => T.evaluate(() => window.recSaved[0]), 60000);
