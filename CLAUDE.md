@@ -18,6 +18,16 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## ✂ Screenshot questions show each part ONCE; a child's window opens full size (v1.251.0)
+
+- Zhi Kai: "I don't want the student to see the question two times like the text shows once and the embedded questions show another time … change not only text but also tables and only use the pictures in the screenshot … similar to the rapid add system of the CER system", and "whenever students join live lesson, the window should be maximise to its full size".
+- **✨ AI send with the screenshot ON** (`prefs.aiSendShot`): `aiSendAsk` adds `pics: true`; the glue adds `LIVE_SHOT_PICS` (auto) or swaps it for `LIVE_SHOT_SENT` in `LIVE_DESIGN_COMMON` (designed types). Chung GPT types every word, types TABLES into `text` as `| a | b |` lines (heading, then `|---|---|`), and boxes each diagram in `figures` as CER Rapid add's `box_2d` `[ymin, xmin, ymax, xmax]` 0–1000 on the whole screenshot (picture options: one box round all of them, options written "1".."4").
+- **Pure** (`live-class.js`): `figureBox` / `figureBoxes(raw)` → `{said, boxes (fractions, padded FIG.pad, merged, ≤ FIG.max), whole}`; `figureMode(found, got)` → `'figures'` | `'words'` | `'shot'`; `figurePlan(boxes, W, H, gap)` (side-by-side figures stay in one row, rows stacked, the words between dropped); `textBlocks(text)` (THE reader of question words: paragraphs and tables). `cropFigures(img, boxes)` draws the plan on white → JPEG under `LIMITS.imageChars`, '' on any failure.
+- **aiSendStart**: `'figures'` → the class gets the cut-out figures as `img`; `'words'` (figures: [] and words to read) → the screenshot is kept as `imgHidden` (teacher only, still used for marking); a reply with no `figures`, boxes covering ≥ 90%, or a failed crop → `'shot'`: the screenshot goes out exactly as before. Never nothing. Switch OFF is `'kept'`, unchanged.
+- **Tables are drawn** by `qTextEl(tag, cls, text, lead)` (text nodes, `.vcQTable` in `.vcQTableWrap`) on the student card (`.vcQText`) and the board (`.vcAnsQ`). `LIMITS.text` is 1500 (was 600) so a table fits.
+- **🪟 Full size on join**: `joinView(role, demo, already)`; `connect` sets `S.view = 'full'` (and `S.lastOpenView`) the first time a real student gets in per `openStudent` (`S.joinedFull`); a rejoin keeps the child's size; demo students and the teacher are untouched. A child folded from Full comes back to Full (`paintHeadQuick`).
+- Run `node --test tools/live-class-tests.mjs` and `node tools/live-class-check.mjs` (3b3: a table and only the drawing reach Amy; a words-only question carries no picture; Amy's window is full size on joining).
+
 ## 🪟 Live class: the window moves, resizes and folds at EVERY size (v1.249.0)
 
 - Zhi Kai: "I still cannot minimise and resize the small rectangle … gallery and unmute etc still not instinctive. Revamp". The small view was pinned bottom-right, `wireDrag`/`wireResize` only worked in 'float', and the one 22px corner grip was hidden in mini.
