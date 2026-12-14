@@ -18,6 +18,14 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🏫 Guest sign-in is centre only, and says so (v1.250.0)
+
+- Zhi Kai: online students were using 👋 Guest sign-in, which is for children sitting in class at the centre. Make it clearer.
+- **Words**: `GuestSignIn.pure.CENTRE_ONLY` (frozen) holds every centre-only line the window shows; tests read the same object. Never write a guest line that promises "no parent login" — it read as an invitation to online students.
+- **The window** (`guest-signin.js`): `open()` → `paintPlace()` ("Where are you right now?", `.gsPlaceBtn[data-place=centre|online]`) unless `placeAsked(env.ticket())` is false (a remembered day ticket = the teacher approved this device today). `choosePlace` → `load()` (centre) or `paintOnline()` (online: `toGoogle`, back to the question). Neither question screen calls `env.call`. `clear(step)` sets `.gsCard[data-step]`; the `.gsOnly` strip (with `.gsOnlyGoogle`) shows on every step but `place` / `online`.
+- **The page** (`index.html`): `#emptyGuest` is two doors (`.emptyDoorOnline` with `#emptyGoogleBtn` btnPrimary → `signIn()`; `.emptyDoorCentre` with `#emptyGuestBtn`, plain). Top bar `🏫 Centre guest`; signed-in label `🏫 Centre guest · …`. `#emptyState p` outranks `.emptyGuest p`, so door styles are scoped `#emptyState .emptyGuest …`.
+- Run `node --test tools/guest-signin-tests.mjs` and `node tools/guest-signin-check.mjs` (browser checks call `atCentre(page)` after opening the window on a device with no ticket).
+
 ## 🪟 Live class: the window moves, resizes and folds at EVERY size (v1.249.0)
 
 - Zhi Kai: "I still cannot minimise and resize the small rectangle … gallery and unmute etc still not instinctive. Revamp". The small view was pinned bottom-right, `wireDrag`/`wireResize` only worked in 'float', and the one 22px corner grip was hidden in mini.

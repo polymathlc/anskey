@@ -5,6 +5,16 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🏫 v1.250.0 — Guest sign-in says, everywhere, that it is for the centre only
+
+- Zhi Kai (14 Dec 2026): "The guest system many students use they should not be using unless they are physical students. Make the option of writing guest clearer so students don't use it if they are online students."
+- **The start screen has two doors** under "How are you joining today?": 💻 **Online or at home** — *Sign in with Google* (the bright, main button), and 🏫 **In class at the centre** — *Centre guest sign-in* (a plain button), "Only while you are sitting in the classroom. Your teacher types the password."
+- **The guest window asks one question first: "Where are you right now?"** — 🏫 *In class at the centre* or 💻 *Learning online*. Online leads to "Online students sign in with Google", with a Sign in with Google button (and "← I'm in class at the centre" for a wrong tap). Nothing is sent and no names are shown until 🏫 is chosen.
+- A device the teacher has already approved today (the password typed with "Remember on this device until tonight") skips the question, so children at the centre are not slowed down.
+- **Every screen after that carries an amber strip**: "Only for students sitting in class at the Polymath centre. Learning online or at home? Sign in with Google instead." with its own Sign in with Google button.
+- The window is now called **🏫 Centre guest sign-in**; the top bar button is **🏫 Centre guest**; a signed-in guest's label reads **🏫 Centre guest · P5 Science**. The list no longer says "your parent does not need to sign in"; it says "Your teacher types the password next."
+- The teacher's password is still what actually lets a child in. If online students are still getting in, the password has got out: change it in 🎥 Live class → options (🔑 Guest password).
+
 ## 🪟 v1.249.0 — The live lesson window: move it, resize it and fold it at every size
 
 - Zhi Kai (12 Dec 2026): "Live lessons I still cannot minimise and resize the small rectangle that shows the interface for interacting with students etc and gallery and unmute etc still not instinctive. Revamp".
