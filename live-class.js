@@ -36,13 +36,13 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.249.0';
+  var VERSION = '1.251.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
   var LIMITS = {
     leaveLog: 80,
-    text: 600,
+    text: 1500,            // v1.251.0: a table typed into the words needs room (was 600)
     option: 240,           // a table row written out ("Circle: X; Triangle: Y; Square: Z") must never be cut short
     options: 6,
     accepted: 8,
@@ -1190,6 +1190,9 @@
     var n = aiSendNoteClean(note);
     if (n) out.note = n;
     if (shot === false) out.shot = false;
+    // ✂ v1.251.0: the class sees the words plus only the figures boxed, so the
+    // glue asks for the words typed, tables typed and each figure's box.
+    else out.pics = true;
     return out;
   }
   /* 🎯 v1.241.0: one-tap phrases that direct the design. A tap ADDS the
@@ -1285,6 +1288,160 @@
   // Whether a designed question goes out at once or waits in the composer.
   // A fill-in-the-blanks always waits: the teacher chooses the blanks.
   function aiSendWaits(type, review) { return aiSendTypeClean(type) === 'cloze' || review === true; }
+  /* ---------- ✂ Each part of a screenshot question shown ONCE (v1.251.0) ----------
+     Zhi Kai, 14 Dec 2026: "I don't want the student to see the question two
+     times like the text shows once and the embedded questions show another
+     time. The system should be smart enough to change not only text but also
+     tables and only use the pictures in the screenshot … similar to the rapid
+     add system of the CER system." With the screenshot switch ON, Chung GPT
+     now types the words, types any TABLE into the text as "| a | b |" lines,
+     and marks each diagram with a box (CER Rapid add's box_2d: [ymin, xmin,
+     ymax, xmax], 0–1000 on the whole screenshot). The class is sent the words
+     and ONLY those boxes, cut out (figurePlan → cropFigures). No boxes and
+     words to read: the screenshot stays on the teacher's device (imgHidden),
+     where it still helps the marking. A reply that says nothing about figures,
+     or a crop that fails, sends the screenshot as before — never nothing. */
+  var FIG = { max: 4, minSide: 12, pad: 14, wholeFrac: 0.9, gap: 18 };
+  function figureBox(b) {
+    if (b && !Array.isArray(b) && typeof b === 'object') b = b.box_2d || b.box || b.figure;
+    if (!Array.isArray(b) || b.length !== 4) return null;
+    var n = b.map(Number);
+    if (n.some(function (v) { return !isFinite(v); })) return null;
+    // A model that answers in 0–1 fractions is read as thousandths.
+    if (n.every(function (v) { return v >= 0 && v <= 1; }) && n.some(function (v) { return v > 0 && v < 1; })) n = n.map(function (v) { return v * 1000; });
+    var y0 = Math.max(0, Math.min(1000, n[0])), x0 = Math.max(0, Math.min(1000, n[1]));
+    var y1 = Math.max(0, Math.min(1000, n[2])), x1 = Math.max(0, Math.min(1000, n[3]));
+    if (y1 - y0 < FIG.minSide || x1 - x0 < FIG.minSide) return null;
+    // A little white round the edges: a cut-off label is worse than a margin.
+    return {
+      y0: Math.max(0, y0 - FIG.pad) / 1000, x0: Math.max(0, x0 - FIG.pad) / 1000,
+      y1: Math.min(1000, y1 + FIG.pad) / 1000, x1: Math.min(1000, x1 + FIG.pad) / 1000
+    };
+  }
+  function boxArea(b) { return Math.max(0, b.x1 - b.x0) * Math.max(0, b.y1 - b.y0); }
+  function boxUnion(a, b) { return { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }; }
+  function boxOverlap(a, b) {
+    var w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+    return w > 0 && h > 0 ? w * h : 0;
+  }
+  // What the reply says about pictures: { said } is false when it said
+  // nothing at all (an older prompt, a model that skipped the field): then
+  // the screenshot goes out as before. `whole` = the boxes cover nearly all
+  // of it, so the screenshot itself is the picture.
+  function figureBoxes(raw) {
+    if (typeof raw === 'string') { try { raw = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch (e) { return { said: false, boxes: [], whole: false }; } }
+    if (raw && raw.question && typeof raw.question === 'object' && raw.figures == null) raw = raw.question;
+    var list = raw && (raw.figures != null ? raw.figures : raw.pictures != null ? raw.pictures : raw.images);
+    if (list == null) return { said: false, boxes: [], whole: false };
+    if (!Array.isArray(list)) return { said: false, boxes: [], whole: false };
+    // One bare box ([y0, x0, y1, x1]) is a list of one.
+    if (list.length === 4 && list.every(function (v) { return typeof v === 'number'; })) list = [list];
+    var boxes = [];
+    list.slice(0, 12).forEach(function (b) {
+      var f = figureBox(b);
+      if (!f) return;
+      // Two boxes round much the same thing are one figure.
+      for (var i = 0; i < boxes.length; i++) {
+        var o = boxOverlap(boxes[i], f);
+        if (o && o >= 0.5 * Math.min(boxArea(boxes[i]), boxArea(f))) { boxes[i] = boxUnion(boxes[i], f); return; }
+      }
+      boxes.push(f);
+    });
+    boxes.sort(function (a, b) { return a.y0 - b.y0 || a.x0 - b.x0; });
+    boxes = boxes.slice(0, FIG.max);
+    var cover = boxes.reduce(function (s, b) { return s + boxArea(b); }, 0);
+    // A list that said something but held no usable box (all junk) is not
+    // "no figures": only a truly empty list means words only.
+    if (!boxes.length && list.length) return { said: false, boxes: [], whole: false };
+    return { said: true, boxes: boxes, whole: boxes.length > 0 && cover >= FIG.wholeFrac };
+  }
+  // Where each figure is drawn on the picture the class is sent, in pixels of
+  // a W × H screenshot. Figures side by side (their heights overlap) stay
+  // side by side in one row, in their own places; rows are stacked with a
+  // small gap, so the words printed between them are left out.
+  function figurePlan(boxes, W, H, gap) {
+    W = Math.max(1, Math.round(Number(W) || 0)); H = Math.max(1, Math.round(Number(H) || 0));
+    gap = gap == null ? FIG.gap : Math.max(0, Number(gap) || 0);
+    var px = (boxes || []).map(function (b) {
+      return { sx: Math.floor(b.x0 * W), sy: Math.floor(b.y0 * H), ex: Math.ceil(b.x1 * W), ey: Math.ceil(b.y1 * H) };
+    }).filter(function (b) { return b.ex - b.sx >= 2 && b.ey - b.sy >= 2; });
+    px.sort(function (a, b) { return a.sy - b.sy || a.sx - b.sx; });
+    var rows = [];
+    px.forEach(function (b) {
+      var row = rows.length ? rows[rows.length - 1] : null;
+      if (row && b.sy < row.ey) { row.items.push(b); row.ey = Math.max(row.ey, b.ey); row.sx = Math.min(row.sx, b.sx); row.ex = Math.max(row.ex, b.ex); }
+      else rows.push({ sy: b.sy, ey: b.ey, sx: b.sx, ex: b.ex, items: [b] });
+    });
+    var width = 0, y = 0, out = [];
+    rows.forEach(function (r, i) {
+      if (i) y += gap;
+      var items = r.items.map(function (b) {
+        return { sx: b.sx, sy: b.sy, sw: b.ex - b.sx, sh: b.ey - b.sy, dx: b.sx - r.sx, dy: y + (b.sy - r.sy) };
+      });
+      out.push({ y: y, w: r.ex - r.sx, h: r.ey - r.sy, items: items });
+      width = Math.max(width, r.ex - r.sx);
+      y += r.ey - r.sy;
+    });
+    return { w: width, h: y, rows: out };
+  }
+  // How a question with pictures-only goes out, from what the reply said:
+  // 'figures' (cut them out and send those), 'words' (send no picture: the
+  // screenshot stays with the teacher), or 'shot' (send the screenshot as
+  // before). Words only need words to read, or a table, and an MCQ its options.
+  function figureMode(found, got) {
+    if (!found || !found.said || !got) return 'shot';
+    if (found.whole) return 'shot';
+    if (found.boxes.length) return 'figures';
+    var words = !!oneLine(got.text, 10) || got.kind === 'cloze';
+    if (got.kind === 'mcq' && (got.options || []).filter(function (o) { return oneLine(o, 4); }).length < 2) words = false;
+    return words ? 'words' : 'shot';
+  }
+
+  /* ---------- 📋 Tables typed into a question's words (v1.251.0) ----------
+     Lines that start and end with "|" are a table; a "|---|---|" line under
+     the first row makes it the heading row. Everything else is a paragraph,
+     exactly as typed. The ONE reader of question words for every screen. */
+  function tableLine(line) { var t = str(line).trim(); return t.length >= 3 && t.charAt(0) === '|' && t.charAt(t.length - 1) === '|'; }
+  function tableCells(line) {
+    var t = str(line).trim();
+    return t.slice(1, -1).split('|').map(function (c) { return c.trim(); });
+  }
+  function ruleLine(line) { return tableLine(line) && tableCells(line).every(function (c) { return /^:?-{2,}:?$/.test(c) || c === ''; }) && /-/.test(line); }
+  function textBlocks(text) {
+    var lines = str(text).split('\n'), out = [], para = [], i = 0;
+    function flush() {
+      var p = para.join('\n').replace(/^\n+|\n+$/g, '');
+      if (p.trim()) out.push({ t: 'p', text: p });
+      para = [];
+    }
+    while (i < lines.length) {
+      if (!tableLine(lines[i])) { para.push(lines[i]); i++; continue; }
+      var rows = [];
+      while (i < lines.length && tableLine(lines[i])) { rows.push(lines[i]); i++; }
+      var head = rows.length > 1 && ruleLine(rows[1]);
+      var cells = rows.filter(function (r) { return !ruleLine(r); }).map(tableCells);
+      // One lone "| a |" line is a sentence, not a table.
+      if (cells.length < 2 && !(cells.length === 1 && cells[0].length > 1)) { para = para.concat(rows); continue; }
+      flush();
+      var cols = cells.reduce(function (m, r) { return Math.max(m, r.length); }, 0);
+      cells = cells.map(function (r) { while (r.length < cols) r.push(''); return r.slice(0, 12); });
+      out.push({ t: 'table', head: head ? cells[0] : null, rows: head ? cells.slice(1) : cells });
+    }
+    flush();
+    return out;
+  }
+
+  /* ---------- 🪟 A student's window opens FULL SIZE when they join (v1.251.0) ----------
+     Zhi Kai, 14 Dec 2026: "whenever students join live lesson, the window
+     should be maximise to its full size if not students can go through the
+     whole entire lesson looking at a small screen." The first time a child's
+     device gets into the class in one opening of the window it goes Full;
+     the child may still pick a smaller size, and a rejoin after a dropped
+     wifi keeps the size they chose. A demo student (on the teacher's own
+     screen) and the teacher keep their sizes. */
+  function joinView(role, demo, already) {
+    return role === 'student' && !demo && !already ? 'full' : '';
+  }
   /* ---------- 🔒 Hidden answers: the whole worksheet worked out in the background (v1.215.0) ----------
      The glue asks the AI for every question on the worksheet before the
      teacher needs it, and keeps the result on the TEACHER's own account
@@ -3163,6 +3320,7 @@
     permAllowedHere: permAllowedHere, choosersOf: choosersOf, questionFromAi: questionFromAi,
     AI_SEND_TYPES: AI_SEND_TYPES, AI_SEND_LABEL: AI_SEND_LABEL, aiSendTypeClean: aiSendTypeClean, aiSendNoteClean: aiSendNoteClean, aiSendAsk: aiSendAsk, AI_SEND_PRESETS: AI_SEND_PRESETS, aiSendNoteHas: aiSendNoteHas, aiSendNoteAdd: aiSendNoteAdd, aiSendNoteDrop: aiSendNoteDrop,
     privateImageRefs: privateImageRefs, studentImageRef: studentImageRef, aiSendSummary: aiSendSummary, tfIndex: tfIndex, designedQuestion: designedQuestion, aiSendWaits: aiSendWaits,
+    FIG: FIG, figureBox: figureBox, figureBoxes: figureBoxes, figurePlan: figurePlan, figureMode: figureMode, textBlocks: textBlocks, joinView: joinView,
     participation: participation, participationLine: participationLine, reportText: reportText, reportHtml: reportHtml,
     personFocus: personFocus, presentMs: presentMs, performance: performance, levelWord: levelWord, sgClock: sgClock, sgDay: sgDay, secondsWords: secondsWords,
     officeUidOf: officeUidOf, bookDocIds: bookDocIds, booksMerge: booksMerge,
@@ -3211,6 +3369,64 @@
     if (cls) e.className = cls;
     if (text != null) e.textContent = text;
     return e;
+  }
+  // ✂ v1.251.0: the figures Chung GPT boxed, cut out of the screenshot and
+  // laid out by figurePlan on white, as one JPEG the class is sent. '' when
+  // the browser cannot (the caller then sends the screenshot as before).
+  function cropFigures(img, boxes, maxW) {
+    return new Promise(function (resolve) {
+      if (!validImage(img) || !boxes || !boxes.length || !root.document) { resolve(''); return; }
+      var pic = new Image();
+      pic.onerror = function () { resolve(''); };
+      pic.onload = function () {
+        var out = null;
+        try {
+          var plan = figurePlan(boxes, pic.naturalWidth || pic.width, pic.naturalHeight || pic.height);
+          if (!plan.w || !plan.h) { resolve(''); return; }
+          var k = Math.min(1, (maxW || LIMITS.questionImgPx) / plan.w);
+          out = document.createElement('canvas');
+          out.width = Math.max(1, Math.round(plan.w * k)); out.height = Math.max(1, Math.round(plan.h * k));
+          var ctx = out.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, out.width, out.height);
+          ctx.imageSmoothingQuality = 'high';
+          plan.rows.forEach(function (r) {
+            r.items.forEach(function (it) { ctx.drawImage(pic, it.sx, it.sy, it.sw, it.sh, it.dx * k, it.dy * k, it.sw * k, it.sh * k); });
+          });
+          var q = 0.88, d = out.toDataURL('image/jpeg', q);
+          while (d.length > LIMITS.imageChars && q > 0.4) { q -= 0.12; d = out.toDataURL('image/jpeg', q); }
+          resolve(validImage(d) ? d : '');
+        } catch (e) { resolve(''); }
+        finally { if (out) out.width = out.height = 0; }
+      };
+      pic.src = img;
+    });
+  }
+  // 📋 v1.251.0: a question's words, with any table typed into them drawn as
+  // a real table (textBlocks). Text nodes only, never markup.
+  function qTextEl(tag, cls, text, lead) {
+    var box = el(tag === 'p' ? 'div' : tag, cls);
+    var blocks = textBlocks(text);
+    if (lead) box.appendChild(el('span', 'vcQLead', lead));
+    blocks.forEach(function (b, i) {
+      if (b.t === 'p') { box.appendChild(el('span', 'vcQPara', (i && blocks[i - 1].t === 'p' ? '\n' : '') + b.text)); return; }
+      var wrap = el('div', 'vcQTableWrap');
+      var table = el('table', 'vcQTable');
+      if (b.head) {
+        var th = el('thead'), tr = el('tr');
+        b.head.forEach(function (c) { var cell = el('th', null, c); cell.scope = 'col'; tr.appendChild(cell); });
+        th.appendChild(tr); table.appendChild(th);
+      }
+      var tb = el('tbody');
+      b.rows.forEach(function (r) {
+        var tr = el('tr');
+        r.forEach(function (c) { tr.appendChild(el('td', null, c)); });
+        tb.appendChild(tr);
+      });
+      table.appendChild(tb);
+      wrap.appendChild(table);
+      box.appendChild(wrap);
+    });
+    return box;
   }
   function btn(cls, text, title, onClick) {
     var b = el('button', 'vcBtn' + (cls ? ' ' + cls : ''), text);
@@ -3593,7 +3809,8 @@
       var q = S.headQuick;
       if (!q) return;
       clear(q);
-      if (S.view !== 'bar') { S.lastOpenView = S.view === 'full' ? S.lastOpenView || 'float' : S.view; return; }
+      // 🪟 v1.251.0: a child folded from Full comes back to Full.
+      if (S.view !== 'bar') { S.lastOpenView = S.view === 'full' ? (S.role === 'student' ? 'full' : S.lastOpenView || 'float') : S.view; return; }
       var live = S.mode === 'live' && S.room;
       if (live && !answerOnlyHere()) {
         var lp = S.room.localParticipant;
@@ -4301,6 +4518,7 @@
 
     /* ---------- the student: wait → who are you? → join ---------- */
     function openStudent() {
+      S.joinedFull = false;   // 🪟 v1.251.0: this opening's first join goes full size
       setTitle('Live class');
       paintBusy('Looking for your class…');
       var seq = ++S.seq;
@@ -5139,6 +5357,9 @@
           if (S.room !== room) return;
           S.mode = 'live';
           S.rejoinTries = 0;
+          // 🪟 v1.251.0: a child's window opens FULL SIZE the first time they
+          // get in (joinView); a rejoin keeps the size they picked since.
+          if (joinView(S.role, !!S.demoAs, S.joinedFull)) { S.joinedFull = true; S.view = 'full'; S.lastOpenView = 'full'; }
           paintLive();
           afterConnect(room);
         });
@@ -7658,7 +7879,7 @@
       var hide = btn('vcIcon', '–', 'Hide the question for now', function () { V.hide(); });
       head.appendChild(hide);
       card.appendChild(head);
-      if (q.text) card.appendChild(el('div', 'vcQText', q.text));
+      if (q.text) card.appendChild(qTextEl('div', 'vcQText', q.text));
       if (q.img) {
         var src = V.images[q.img.ref];
         if (src) {
@@ -9297,33 +9518,46 @@
               ? aiName() + ' could not find a question in that box. Drag round the whole question, or type it.'
               : aiName() + ' could not design a ' + AI_SEND_WORDS[type] + ' question from that box. Drag round more of the question, change the instruction, or try another type.');
           }
-          // 📸 v1.241.0: the screenshot goes out with the question unless the
-          // teacher switched it off; then it stays on this device (it still
-          // helps Chung GPT mark) and the words carry the question.
-          var c = Object.assign(blankCompose(got.kind), got, { img: img, imgHidden: !shot, to: to, pick: pick, ai: true, photo: true });
-          if (!shot && !oneLine(c.text, 10) && c.kind !== 'cloze') {
-            throw new Error(aiName() + ' did not write the question out in words, and the class will not see the screenshot. Try again, or let the class see it.');
-          }
-          if (got.kind === 'mcq') while (c.options.length < 2) c.options.push('');
-          if (got.kind === 'cloze') c.gapPick = Object.assign({}, got.gapPick || {});
-          var label = type === 'auto' ? KIND_LABEL[c.kind] : AI_SEND_LABEL[type].replace(/^\S+\s/, '');
-          if (aiSendWaits(type, S.prefs.aiReview)) {
-            S.compose = c;
-            S.tab = 'ask';
-            if (c.kind === 'cloze') {
-              var lit = Object.keys(c.gapPick).length;
-              say('🔤 ' + aiName() + ' wrote the answer. Tap the keywords to blank out' + (lit ? ' (it lit ' + lit + ' word' + (lit === 1 ? '' : 's') + ' to start you off)' : '') + ', then press 📤 Push.');
-            } else {
-              say('✨ ' + (type === 'auto' ? 'Read as ' : 'Designed as ') + label + '. Check it, then press 📤 Push.');
+          // ✂ v1.251.0: with the screenshot on, the class gets the words (and
+          // any table, typed) plus ONLY the figures Chung GPT boxed — never the
+          // printed question a second time. figureMode says which.
+          var found = shot ? figureBoxes(raw) : null;
+          var how = shot ? figureMode(found, got) : 'kept';
+          return (how === 'figures' ? cropFigures(img, found.boxes) : Promise.resolve('')).then(function (figs) {
+            if (!still()) return null;
+            if (how === 'figures' && !figs) how = 'shot';
+            // 📸 v1.241.0: the screenshot goes out with the question unless the
+            // teacher switched it off; then it stays on this device (it still
+            // helps Chung GPT mark) and the words carry the question.
+            // ✂ v1.251.0: 'words' keeps it on this device the same way.
+            var c = Object.assign(blankCompose(got.kind), got, { img: how === 'figures' ? figs : img, imgHidden: how === 'kept' || how === 'words', to: to, pick: pick, ai: true, photo: true });
+            if (!shot && !oneLine(c.text, 10) && c.kind !== 'cloze') {
+              throw new Error(aiName() + ' did not write the question out in words, and the class will not see the screenshot. Try again, or let the class see it.');
             }
+            if (got.kind === 'mcq') while (c.options.length < 2) c.options.push('');
+            if (got.kind === 'cloze') c.gapPick = Object.assign({}, got.gapPick || {});
+            var label = type === 'auto' ? KIND_LABEL[c.kind] : AI_SEND_LABEL[type].replace(/^\S+\s/, '');
+            if (aiSendWaits(type, S.prefs.aiReview)) {
+              S.compose = c;
+              S.tab = 'ask';
+              if (c.kind === 'cloze') {
+                var lit = Object.keys(c.gapPick).length;
+                say('🔤 ' + aiName() + ' wrote the answer. Tap the keywords to blank out' + (lit ? ' (it lit ' + lit + ' word' + (lit === 1 ? '' : 's') + ' to start you off)' : '') + ', then press 📤 Push.');
+              } else {
+                say('✨ ' + (type === 'auto' ? 'Read as ' : 'Designed as ') + label + '. Check it, then press 📤 Push.');
+              }
+              return null;
+            }
+            sendQuestion(c, false);
+            var key = c.tf ? (c.answer >= 0 ? ' The key says ' + TF_OPTIONS[c.answer] + '.' : ' No answer was found — mark by hand.')
+              : c.kind === 'mcq' ? (c.answer >= 0 ? ' The key says ' + letter(c.answer) + '.' : ' No answer was found — mark by hand, or tap ✓ on the right option.')
+              : c.kind === 'blank' ? (c.accepted ? ' Accepted: ' + c.accepted.split('\n').join(', ') + '.' : '') : '';
+            var n = how === 'figures' ? found.boxes.length : 0;
+            say('✨ Sent as ' + label + (how === 'kept' ? ', without the screenshot'
+              : how === 'figures' ? ', typed out with just its ' + (n === 1 ? 'picture' : n + ' pictures')
+              : how === 'words' ? ', typed out (no picture needed)' : '') + '.' + key + (got.note ? ' (' + got.note + ')' : ''));
             return null;
-          }
-          sendQuestion(c, false);
-          var key = c.tf ? (c.answer >= 0 ? ' The key says ' + TF_OPTIONS[c.answer] + '.' : ' No answer was found — mark by hand.')
-            : c.kind === 'mcq' ? (c.answer >= 0 ? ' The key says ' + letter(c.answer) + '.' : ' No answer was found — mark by hand, or tap ✓ on the right option.')
-            : c.kind === 'blank' ? (c.accepted ? ' Accepted: ' + c.accepted.split('\n').join(', ') + '.' : '') : '';
-          say('✨ Sent as ' + label + (shot ? '' : ', without the screenshot') + '.' + key + (got.note ? ' (' + got.note + ')' : ''));
-          return null;
+          });
         });
       }).catch(function (e) {
         say('✨ AI send: ' + ((e && e.message) || e));
@@ -10228,7 +10462,7 @@
       else if (q.from === 'typed') t.appendChild(el('span', 'vcKind talk', '⌨ From your instruction'));
       t.appendChild(el('span', 'vcState ' + (q.open ? 'open' : 'closed'), q.open ? 'Open' : q.revealed ? 'Answer shown' : 'Closed'));
       head.appendChild(t);
-      if (q.text) head.appendChild(el('p', 'vcAnsQ', 'Q' + q.n + '. ' + q.text));
+      if (q.text) head.appendChild(qTextEl('p', 'vcAnsQ', q.text, 'Q' + q.n + '. '));
       if (q.img) {
         var qi = el('img', 'vcThumb' + (q.imgHidden ? ' vcThumbPrivate' : '')); qi.alt = q.imgHidden ? 'The question’s picture (only you see it)' : 'The question’s picture';
         photoFor(q.img.ref, qi);

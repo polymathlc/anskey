@@ -4100,7 +4100,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.249.0">
+<link rel="stylesheet" href="live-class.css?v=1.251.0">
 <!-- 🌐 Web pages in Ans Key, shown to the live class (web-share.js). -->
 <link rel="stylesheet" href="web-share.css?v=1.246.0">
 <link rel="stylesheet" href="question-bank.css">
@@ -4125,7 +4125,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="consult-alert.css">
 <link rel="stylesheet" href="consult-answer.css">
 <link rel="stylesheet" href="gap-view.css">
-<link rel="stylesheet" href="live-book.css?v=1.249.0">
+<link rel="stylesheet" href="live-book.css?v=1.251.0">
 <link rel="stylesheet" href="lo-marks.css?v=1.188.0">
 <link rel="stylesheet" href="lo-view.css">
 <link rel="stylesheet" href="lo-practice.css?v=1.188.0">
@@ -6099,7 +6099,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
-<script src="live-book.js?v=1.249.0"></script>
+<script src="live-book.js?v=1.251.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6169,7 +6169,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.249.0';
+var APP_VERSION = 'v1.251.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -34981,6 +34981,24 @@ var LIVE_SHOT_SENT = 'The picture is sent to the students WITH your question, so
 var LIVE_SHOT_KEPT = 'The students will NOT see the picture: they get ONLY the words you write. Put everything they need into "text" (and the options) in words — ' +
   'describe any diagram, table, graph, set-up or numbers the question depends on, and never write "in the diagram" or "in the picture". ' +
   'The picture may show the answer (a worked answer, a ticked or circled option, a filled-in blank, handwriting, a model answer): never copy, describe or hint at it in the question or the options. ';
+/* ✂ v1.251.0: the class sees the words and ONLY the figures boxed, never the
+   whole screenshot (Zhi Kai: "I don't want the student to see the question
+   two times"). The figure boxes are CER Rapid add's box_2d, the same rules;
+   tables are TYPED (live-class.js textBlocks draws "| a | b |" lines as a
+   table), not cut out. live-class.js figureBoxes / figureMode read the reply. */
+var LIVE_SHOT_PICS = 'The students do NOT see the whole picture: they see the words you write, and ONLY the parts of the picture you mark in "figures". So: ' +
+  '(1) Every printed word they need goes into "text" (or the options), so nothing is left for them to read off a picture. ' +
+  '(2) A TABLE of words or numbers is TYPED into "text", never marked as a figure: one table row per line, every line starting and ending with "|" and the cells between " | ", ' +
+  'the heading row first and under it a line like "|---|---|", every cell copied exactly as printed (an empty cell stays empty, a tick is ✓, a cross is ✗). ' +
+  '(3) A diagram, drawing, photo, graph, chart, map, number line, shape, model or experimental set-up the question needs is marked in "figures": one box per figure, ' +
+  '[ymin, xmin, ymax, xmax] as whole numbers from 0 to 1000 measured on the WHOLE picture (0,0 is its top-left corner, 1000,1000 its bottom-right corner). ' +
+  'Draw the box round ONLY that figure with its own labels, arrows and captions: label words stick out to the left and right, so reach past the last letter on each side, ' +
+  'and leave a little white space; when unsure make the box larger. Leave OUT the question words, the question number, word or number answer options, answer lines, marks and every other figure. ' +
+  'Two drawings that belong together side by side ("Diagram A and Diagram B") may share one box. ' +
+  '(4) When the answer options are PICTURES (small drawings, one per option), give ONE box round all of them together with their printed labels, and write the options as just their numbers or letters ("1", "2", "3", "4"). ' +
+  '(5) When there is nothing to see (only words and tables), "figures" is []. Never mark a figure that shows the answer (a ticked or circled option, a filled-in blank, handwriting, a worked answer). ' +
+  'Call a figure "the diagram", "the graph" or "the drawing", never "the picture above". ' +
+  'Add "figures" to the JSON reply: "figures":[[ymin,xmin,ymax,xmax]] or "figures":[]. ';
 var LIVE_DESIGN_COMMON = 'You design ONE question for a live online class of Singapore primary school students (MOE syllabus), from a cropped picture ' +
   'of part of their worksheet. ' + LIVE_SHOT_SENT +
   'Test the important idea the picture shows, at the level of the worksheet, in clear simple English a child reads in a few seconds. ' +
@@ -35016,16 +35034,20 @@ async function liveClassReadQuestion(ask) {
   var type = ask && Object.prototype.hasOwnProperty.call(LIVE_DESIGN_TYPE, ask.type) ? ask.type : 'auto';
   var note = liveClassDesignNote(ask);
   var kept = !!(ask && ask.shot === false);
+  // ✂ v1.251.0: words typed, tables typed, only the figures boxed.
+  var pics = !kept && !!(ask && ask.pics);
   if (type === 'auto') {
     var out = await window.askGemini('Read the question in the picture and reply with the JSON described.' + (key ? '\n' + key : '') + note, {
-      system: LIVE_READ_SYS + (kept ? ' ' + LIVE_SHOT_KEPT + 'Copy the printed question words, then add in words what the students need from the picture. ' : '') + (aiGrounding('answer', { q: '' }) || ''),
-      images: [img], json: true, maxOutputTokens: 1800, temperature: 0.1, timeoutMs: 60000
+      system: LIVE_READ_SYS + (kept ? ' ' + LIVE_SHOT_KEPT + 'Copy the printed question words, then add in words what the students need from the picture. ' : '') +
+        (pics ? ' ' + LIVE_SHOT_PICS : '') + (aiGrounding('answer', { q: '' }) || ''),
+      images: [img], json: true, maxOutputTokens: 2600, temperature: 0.1, timeoutMs: 60000
     });
     return liveClassJson(out);
   }
   var made = await window.askGemini('Design the question from the picture and reply with the JSON described.' + (key ? '\n' + key : '') + note, {
-    system: (kept ? LIVE_DESIGN_COMMON.replace(LIVE_SHOT_SENT, LIVE_SHOT_KEPT) : LIVE_DESIGN_COMMON) + LIVE_DESIGN_TYPE[type] + ' ' + (type === 'mcq' ? LIVE_OPTION_TABLE_RULE + ' ' : '') + (aiGrounding('answer', { q: '' }) || ''),
-    images: [img], json: true, maxOutputTokens: 2000, temperature: 0.4, timeoutMs: 60000
+    system: (kept ? LIVE_DESIGN_COMMON.replace(LIVE_SHOT_SENT, LIVE_SHOT_KEPT) : pics ? LIVE_DESIGN_COMMON.replace(LIVE_SHOT_SENT, LIVE_SHOT_PICS) : LIVE_DESIGN_COMMON) +
+      LIVE_DESIGN_TYPE[type] + ' ' + (pics ? 'Also put "figures" in that JSON, as described above. ' : '') + (type === 'mcq' ? LIVE_OPTION_TABLE_RULE + ' ' : '') + (aiGrounding('answer', { q: '' }) || ''),
+    images: [img], json: true, maxOutputTokens: 2600, temperature: 0.4, timeoutMs: 60000
   });
   return liveClassJson(made);
 }
@@ -48677,7 +48699,7 @@ loadAiNotePrefs();
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
 <script src="web-share.js?v=1.246.0"></script>
-<script src="live-class.js?v=1.249.0"></script>
+<script src="live-class.js?v=1.251.0"></script>
 <script>liveClassInit();</script>
 <script>webShareInit();</script>
 <script src="vendor/qrcode-generator.js"></script>

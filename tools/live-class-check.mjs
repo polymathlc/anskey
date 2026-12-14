@@ -295,10 +295,13 @@ window.lc = LiveClass.create({
     window.readTypes = (window.readTypes || []).concat([ask && ask.type]);
     window.readNote = ask && ask.note || '';
     window.readShot = ask && ask.shot;
+    window.readPics = ask && ask.pics;
     // 🎯 v1.232.0: a designed question for each type the teacher picks.
     var reply = ask && ask.type === 'tf' ? { text: 'Mars is the largest planet.', answer: false, model: 'Jupiter is the largest.' }
       : ask && ask.type === 'cloze' ? { text: 'Complete the sentence about the planets.', model: 'Jupiter is the largest planet in the Solar System.', keywords: ['Jupiter', 'largest'] }
       : { kind: 'mcq', text: 'Which planet is the largest?', options: ['(1) Mars', '(2) Jupiter', '(3) Venus'], answer: 1 };
+    // ✂ v1.251.0: the check can make the stand-in say where the figures are.
+    if (window.readExtra) reply = Object.assign({}, reply, window.readExtra);
     return new Promise(function (r) { setTimeout(function () { r(reply); }, 400); });
   },
   aiMark: function (ask) {
@@ -504,6 +507,12 @@ try {
   await shot(S1, '02-student-who-are-you');
   await S1.click('.vcConfirm');
   ok('Amy is in the class', await until(async () => (await mode(S1)) === 'live', 20000));
+  /* 🪟 v1.251.0: a child's window opens FULL SIZE when they get in. */
+  ok('🪟 Amy\'s window opens full size the moment she is in', await until(() => S1.evaluate(() => document.getElementById('vcWin').dataset.view === 'full'), 5000),
+    await S1.evaluate(() => document.getElementById('vcWin').dataset.view));
+  ok('…filling her screen', await S1.evaluate(() => { var r = document.getElementById('vcWin').getBoundingClientRect(); return r.width >= innerWidth - 2 && r.height >= innerHeight - 2; }),
+    await S1.evaluate(() => JSON.stringify(document.getElementById('vcWin').getBoundingClientRect())));
+  await shot(S1, '01z-student-joins-full-size');
   ok('Amy sees the teacher\'s video', await until(() => S1.evaluate(() => { var v = document.querySelector('.vcMain video'); return !!(v && v.videoWidth > 0); }), 20000));
   const dimsOf = () => S1.evaluate(() => { var v = document.querySelector('.vcMain video'); return v && v.videoWidth ? v.videoWidth + 'x' + v.videoHeight : ''; });
   await until(dimsOf, 20000);
@@ -984,6 +993,51 @@ try {
   await T.locator('.vcAiType[data-ai-type="auto"]').click();
   await T.fill('.vcAiNoteInput', '');
 
+  /* ---------- 3b3. ✂ each part of a screenshot question shown ONCE (v1.251.0) ---------- */
+  console.log('Screenshot questions: words, tables and only the pictures');
+  // The stand-in screenshot is 300 × 120 with a blue drawing at (20,20)-(220,80);
+  // Chung GPT boxes just that drawing and types the table.
+  await T.evaluate(() => { window.readExtra = { text: 'The table shows the masses.\n| Object | Mass (g) |\n|---|---|\n| A | 20 |\n| B | 35 |\nWhich object is heavier? Use the diagram.', options: ['(1) Object A', '(2) Object B'], answer: 1, figures: [[150, 50, 700, 760]] }; });
+  const rxFig = await S1.evaluate(() => (window.rx || []).length);
+  await T.locator('.vcAiSendBtn').click();
+  ok('✂ the glue is asked for typed words and figure boxes', await until(() => T.evaluate(() => window.readPics === true), 15000));
+  ok('📋 Amy sees the table as a real table, not lines of bars', await until(() => S1.evaluate(() => {
+    var t = document.querySelector('.vcQ .vcQTable');
+    return !!t && t.querySelectorAll('th').length === 2 && t.querySelectorAll('tbody tr').length === 2 && !/\|/.test((document.querySelector('.vcQ .vcQText') || {}).textContent || '');
+  }), 30000), await S1.evaluate(() => (document.querySelector('.vcQ') || {}).outerHTML || ''));
+  ok('✂ …and ONLY the drawing, cut out of the screenshot (not the whole screenshot)', await until(() => S1.evaluate(() => {
+    var i = document.querySelector('.vcQ .vcQImg');
+    return !!(i && i.naturalWidth > 180 && i.naturalWidth < 280 && i.naturalHeight > 40 && i.naturalHeight < 100);
+  }), 30000), await S1.evaluate(() => { var i = document.querySelector('.vcQ .vcQImg'); return i ? i.naturalWidth + 'x' + i.naturalHeight : 'no picture'; }));
+  ok('…its words arrive once: the table is in the words, the picture is the drawing', await S1.evaluate(n => /Mass \(g\)/.test((window.rx || []).slice(n).join('\n')), rxFig));
+  ok('…the board shows the table too', await until(() => T.evaluate(() => !!document.querySelector('.vcAnsQ .vcQTable')), 10000));
+  ok('…and says what went out', await until(() => T.evaluate(() => (window.toasts || []).concat([document.querySelector('#vcWin') ? document.querySelector('#vcWin').textContent : '']).some(m => /typed out with just its picture/.test(m))), 10000));
+  await shot(S1, '07h-student-table-and-figure');
+  await shot(T, '07h-board-table-and-figure');
+  // Amy answers each one, so her report and the record still count every question as answered.
+  await S1.locator('.vcQ .vcOpt', { hasText: 'Object B' }).click();
+  ok('…her answer to the table question is marked right', await until(() => T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return !!(a && a.classList.contains('ok')); }), 30000));
+  if (await T.locator('.vcConfirmAll').isVisible()) await T.locator('.vcConfirmAll').click();
+  await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
+  for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
+  await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  // Nothing to see: words only, and the screenshot stays with the teacher.
+  await T.evaluate(() => { window.readExtra = { figures: [] }; });
+  const rxWords = await S1.evaluate(() => (window.rx || []).length);
+  await T.locator('.vcAiSendBtn').click();
+  ok('✂ a words-only question reaches Amy with NO picture', await until(() => S1.evaluate(() => /Which planet is the largest/.test((document.querySelector('.vcQ') || {}).textContent || '') && !document.querySelector('.vcQ .vcQImg')), 30000),
+    await S1.evaluate(() => (document.querySelector('.vcQ') || {}).outerHTML || ''));
+  ok('…nothing she received holds it', await S1.evaluate(n => { const got = (window.rx || []).slice(n).join('\n'); return /Which planet is the largest/.test(got) && !/"img"\s*:/.test(got); }, rxWords));
+  ok('…and the teacher still has the screenshot, marked "only you see this picture"', await until(() => T.locator('.vcShotPrivate').isVisible(), 10000));
+  // Amy answers each one, so her report and the record still count every question as answered.
+  await S1.locator('.vcQ .vcOpt', { hasText: 'Jupiter' }).click();
+  ok('…and her words-only answer is marked right', await until(() => T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return !!(a && a.classList.contains('ok')); }), 30000));
+  if (await T.locator('.vcConfirmAll').isVisible()) await T.locator('.vcConfirmAll').click();
+  await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
+  for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
+  await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  await T.evaluate(() => { window.readExtra = null; });
+
   /* ---------- 3c. 👀 leaving the lesson screen (v1.217.0) ---------- */
   console.log('Leaving the lesson screen');
   ok('a student in front of the lesson is not counted as away', !(await T.evaluate(() => (window.toasts || []).some(m => /left the lesson screen/.test(m)))), JSON.stringify(await T.evaluate(() => window.toasts.slice(-5))));
@@ -1119,10 +1173,10 @@ try {
   ok('the teacher sees the reports', await until(() => T.locator('.vcEndedTop').isVisible(), 15000));
   ok('every student who came has a report (Ethan too, who came by his link and left)', await T.locator('.vcRep').count() === 4);
   ok('students are told the class ended', await until(() => S1.locator('.vcEnded').isVisible(), 15000));
-  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(9\), getting 8 of 9 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
+  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(11\), getting 10 of 11 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
   await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepHead').click();
   const reportText = await T.locator('.vcRepText').inputValue();
-  ok('the report lists her answers and time', /Questions answered: 9 of 9/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
+  ok('the report lists her answers and time', /Questions answered: 11 of 11/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
   await until(async () => (await T.locator('.vcRepBody input').nth(1).inputValue()) !== '');
   ok('the family\'s email is filled in', /^parent-famA_sA1@example\.com$/.test(await T.locator('.vcRepBody input').nth(1).inputValue()));
   await T.fill('.vcRepBody input >> nth=0', 'Great focus today.');
@@ -1132,7 +1186,7 @@ try {
   const mail = await T.evaluate(() => window.sentMail[0]);
   ok('the email has a subject, text and escaped HTML', /Live lesson report — Amy Tan/.test(mail.subject) && /Dear Parent/.test(mail.text) && /<div style=/.test(mail.html));
   ok('the report row says it was sent', await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcTag.ok').isVisible());
-  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 10 && Object.keys(s.answers).length === 10 && s.sent); }));
+  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 12 && Object.keys(s.answers).length === 12 && s.sent); }));
   await shot(T, '08-teacher-reports');
   ok('the mirror says the class is over', await until(() => !(store.get('liveClassRooms/main') || {}).open, 5000));
   await until(() => T.evaluate(() => window.recSaved[0]), 60000);

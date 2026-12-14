@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.249.0');
+  assert.equal(P.VERSION, '1.251.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.249\.0/);
+  assert.match(html, /live-class\.js\?v=1\.251\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -366,9 +366,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.249.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.251.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.249\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.251\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -694,7 +694,7 @@ test('🎯 AI send by type: auto reads as printed, the rest are designed, the ch
   assert.equal(P.aiSendTypeClean('tf'), 'tf');
   // The ask the glue is handed: plain data, the instruction trimmed and capped.
   const ask = P.aiSendAsk('data:image/jpeg;base64,AAAA', 'cloze', '  focus   on\n the  variable  ');
-  assert.deepEqual(plain(ask), { img: 'data:image/jpeg;base64,AAAA', type: 'cloze', note: 'focus on the variable' });
+  assert.deepEqual(plain(ask), { img: 'data:image/jpeg;base64,AAAA', type: 'cloze', note: 'focus on the variable', pics: true });
   assert.equal(P.aiSendAsk('x', 'bad', '   ').type, 'auto');
   assert.equal(P.aiSendAsk('x', 'mcq', '').note, undefined, 'no instruction, no field');
   assert.ok(P.aiSendNoteClean('a'.repeat(2000)).length <= 400);
@@ -763,7 +763,8 @@ test('🎯 the window: a type picker, an instruction box, and a screenshot switc
   assert.match(start, /env\.readQuestion\(aiSendAsk\(img, type, note, shot\)\)/, 'the type, instruction and screenshot choice reach the glue');
   assert.match(start, /var shot = S\.prefs\.aiSendShot !== false;/, 'the screenshot goes unless the teacher switched it off');
   assert.match(start, /designedQuestion\(raw, type\)/, 'one door from the reply');
-  assert.match(start, /img: img, imgHidden: !shot, to: to, pick: pick, ai: true, photo: true/, 'the teacher keeps the picture; the switch says whether the class sees it');
+  assert.match(start, /imgHidden: how === 'kept' \|\| how === 'words', to: to, pick: pick, ai: true, photo: true/, 'the teacher keeps the picture; the switch says whether the class sees it');
+  assert.match(start, /var how = shot \? figureMode\(found, got\) : 'kept';/, 'switched off: kept back, as before');
   assert.match(start, /aiSendWaits\(type, S\.prefs\.aiReview\)/, 'fill in the blanks waits for the teacher');
   const paint = lc.slice(lc.indexOf('    function paintAiSend(card) {'), lc.indexOf('    function composeHasContent(c) {'));
   assert.match(paint, /AI_SEND_TYPES\.forEach/);
@@ -2603,4 +2604,125 @@ test('🪟 the window wiring: grips everywhere, pointer capture, touch and remem
   assert.match(css, /@media \(pointer: coarse\)/);
   // No more "only the Window can move".
   assert.doesNotMatch(src, /S\.view !== 'float'\) return;/);
+});
+
+/* ---------- ✂ v1.251.0: each part of a screenshot question shown once ---------- */
+test('✂ aiSendAsk asks for typed words and figure boxes whenever the class sees the screenshot', () => {
+  const img = 'data:image/jpeg;base64,AAAA';
+  assert.equal(P.aiSendAsk(img, 'auto', '', true).pics, true);
+  assert.equal(P.aiSendAsk(img, 'mcq', '').pics, true);
+  assert.equal(P.aiSendAsk(img, 'mcq', '', false).pics, undefined, 'kept back: words only, no boxes asked');
+});
+
+test('✂ figureBoxes reads box_2d boxes (CER Rapid add\'s shape), pads, merges and orders them', () => {
+  assert.equal(P.figureBoxes({ text: 'x' }).said, false, 'no field: the screenshot goes out as before');
+  assert.equal(P.figureBoxes({ figures: 'none' }).said, false);
+  const none = plain(P.figureBoxes({ figures: [] }));
+  assert.deepEqual(none, { said: true, boxes: [], whole: false }, 'an empty list means words only');
+  assert.equal(P.figureBoxes({ figures: [[1, 2]] }).said, false, 'junk only is not "no figures"');
+  const one = plain(P.figureBoxes({ figures: [[500, 100, 800, 600]] }));
+  assert.equal(one.said, true);
+  assert.equal(one.boxes.length, 1);
+  const b = one.boxes[0];
+  assert.ok(Math.abs(b.y0 - 0.486) < 1e-9 && Math.abs(b.x0 - 0.086) < 1e-9 && Math.abs(b.y1 - 0.814) < 1e-9 && Math.abs(b.x1 - 0.614) < 1e-9, 'padded by 14/1000');
+  // {box_2d} objects, a bare single box, fractions.
+  assert.equal(P.figureBoxes({ figures: [{ box_2d: [100, 100, 300, 300] }] }).boxes.length, 1);
+  assert.equal(P.figureBoxes({ figures: [100, 100, 300, 300] }).boxes.length, 1, 'one bare box is a list of one');
+  assert.equal(P.figureBoxes({ figures: [[0.1, 0.1, 0.3, 0.3]] }).boxes[0].y1 > 0.3, true, 'fractions read as thousandths');
+  // Two boxes round one figure merge; the list comes top to bottom.
+  const two = plain(P.figureBoxes({ figures: [[600, 0, 900, 400], [100, 100, 300, 300], [110, 110, 310, 310]] }));
+  assert.equal(two.boxes.length, 2);
+  assert.ok(two.boxes[0].y0 < two.boxes[1].y0);
+  // Boxes covering nearly all the screenshot: the screenshot IS the picture.
+  assert.equal(P.figureBoxes({ figures: [[0, 0, 1000, 1000]] }).whole, true);
+  // Nested under "question" like the rest of the reply.
+  assert.equal(P.figureBoxes({ question: { text: 'x', figures: [] } }).said, true);
+  assert.equal(P.figureBoxes('{"figures":[[100,100,400,400]]}').boxes.length, 1, 'a JSON string too');
+});
+
+test('✂ figureMode: figures cut out, words alone, or the screenshot as before', () => {
+  const q = { kind: 'open', text: 'Explain why the ice melts.' };
+  assert.equal(P.figureMode(null, q), 'shot');
+  assert.equal(P.figureMode(P.figureBoxes({ text: 'x' }), q), 'shot', 'the reply said nothing about figures');
+  assert.equal(P.figureMode(P.figureBoxes({ figures: [[100, 100, 400, 500]] }), q), 'figures');
+  assert.equal(P.figureMode(P.figureBoxes({ figures: [] }), q), 'words');
+  assert.equal(P.figureMode(P.figureBoxes({ figures: [] }), { kind: 'open', text: '' }), 'shot', 'no words to read: keep the picture');
+  assert.equal(P.figureMode(P.figureBoxes({ figures: [] }), { kind: 'mcq', text: 'Which?', options: ['', ''] }), 'shot', 'an MCQ needs its options');
+  assert.equal(P.figureMode(P.figureBoxes({ figures: [] }), { kind: 'mcq', text: 'Which?', options: ['Ice', 'Water'] }), 'words');
+  assert.equal(P.figureMode(P.figureBoxes({ figures: [[0, 0, 1000, 1000]] }), q), 'shot', 'the whole screenshot');
+});
+
+test('✂ figurePlan keeps side-by-side figures in one row and drops the words between rows', () => {
+  const boxes = [{ x0: 0.1, y0: 0.1, x1: 0.4, y1: 0.3 }, { x0: 0.6, y0: 0.15, x1: 0.9, y1: 0.35 }, { x0: 0.2, y0: 0.7, x1: 0.5, y1: 0.9 }];
+  const plan = plain(P.figurePlan(boxes, 1000, 1000, 10));
+  assert.equal(plan.rows.length, 2);
+  assert.equal(plan.rows[0].items.length, 2, 'Diagram A and Diagram B stay side by side');
+  assert.equal(plan.rows[0].w, 800);
+  assert.equal(plan.rows[0].h, 250);
+  assert.deepEqual(plan.rows[0].items[1], { sx: 600, sy: 150, sw: 300, sh: 200, dx: 500, dy: 50 });
+  assert.equal(plan.rows[1].y, 260, 'the next row starts after a small gap, not after the words between');
+  assert.equal(plan.h, 260 + 200);
+  assert.equal(plan.w, 800);
+  assert.deepEqual(plain(P.figurePlan([], 100, 100)), { w: 0, h: 0, rows: [] });
+});
+
+test('📋 textBlocks turns "| a | b |" lines into a table and leaves the rest as typed', () => {
+  const t = 'The table shows the masses.\n| Object | Mass (g) |\n|---|---|\n| A | 20 |\n| B |  |\nWhich is heavier?';
+  const b = plain(P.textBlocks(t));
+  assert.equal(b.length, 3);
+  assert.deepEqual(b[0], { t: 'p', text: 'The table shows the masses.' });
+  assert.deepEqual(b[1], { t: 'table', head: ['Object', 'Mass (g)'], rows: [['A', '20'], ['B', '']] });
+  assert.deepEqual(b[2], { t: 'p', text: 'Which is heavier?' });
+  // No rule line: every row is a body row; ragged rows are filled.
+  assert.deepEqual(plain(P.textBlocks('| 1 | 2 | 3 |\n| 4 | 5 |')), [{ t: 'table', head: null, rows: [['1', '2', '3'], ['4', '5', '']] }]);
+  // Words with a stray bar stay words.
+  assert.deepEqual(plain(P.textBlocks('Is |x| = 3?')), [{ t: 'p', text: 'Is |x| = 3?' }]);
+  assert.deepEqual(plain(P.textBlocks('|x|')), [{ t: 'p', text: '|x|' }], 'one lone cell is not a table');
+  assert.deepEqual(plain(P.textBlocks('')), []);
+  // A question's words have room for a table now.
+  assert.ok(P.LIMITS.text >= 1500);
+  const long = 'Q '.repeat(500);
+  assert.ok(P.cleanQuestion({ id: 'q1', kind: 'open', text: long }).text.length > 600);
+});
+
+test('📋 the student card and the teacher board draw question words through qTextEl (text nodes only)', () => {
+  assert.match(src, /card\.appendChild\(qTextEl\('div', 'vcQText', q\.text\)\)/);
+  assert.match(src, /head\.appendChild\(qTextEl\('p', 'vcAnsQ', q\.text, 'Q' \+ q\.n \+ '\. '\)\)/);
+  const fn = src.slice(src.indexOf('function qTextEl('), src.indexOf('function btn('));
+  assert.match(fn, /textBlocks\(text\)/);
+  assert.doesNotMatch(fn, /innerHTML/);
+  assert.match(css, /\.vcQTable th, \.vcQTable td \{/);
+});
+
+test('✂ AI send sends the cut-out figures, keeps a words-only screenshot private, and falls back to the screenshot', () => {
+  const start = src.slice(src.indexOf('function aiSendStart()'), src.indexOf('function paintAiSend('));
+  assert.match(start, /var found = shot \? figureBoxes\(raw\) : null;/);
+  assert.match(start, /cropFigures\(img, found\.boxes\)/);
+  assert.match(start, /if \(how === 'figures' && !figs\) how = 'shot';/, 'a failed crop sends the screenshot, never nothing');
+  assert.match(start, /img: how === 'figures' \? figs : img, imgHidden: how === 'kept' \|\| how === 'words'/);
+  const crop = src.slice(src.indexOf('function cropFigures('), src.indexOf('function qTextEl('));
+  assert.match(crop, /figurePlan\(boxes/);
+  assert.match(crop, /LIMITS\.imageChars/);
+  assert.match(crop, /validImage\(d\) \? d : ''/);
+});
+
+test('✂ the glue asks for typed words, typed tables and box_2d figures when the class sees the screenshot', () => {
+  const read = html.slice(html.indexOf('async function liveClassReadQuestion'), html.indexOf('var LIVE_MARK_SYS'));
+  assert.match(read, /var pics = !kept && !!\(ask && ask\.pics\);/);
+  assert.match(read, /\(pics \? ' ' \+ LIVE_SHOT_PICS : ''\)/);
+  assert.match(read, /LIVE_DESIGN_COMMON\.replace\(LIVE_SHOT_SENT, LIVE_SHOT_PICS\)/);
+  const rule = html.slice(html.indexOf('var LIVE_SHOT_PICS'), html.indexOf('var LIVE_DESIGN_COMMON'));
+  assert.match(rule, /TYPED into "text"/);
+  assert.match(rule, /\[ymin, xmin, ymax, xmax\]/);
+  assert.match(rule, /"figures":\[\]/);
+  assert.match(rule, /Never mark a figure that shows the answer/);
+});
+
+test('🪟 a student\'s window opens full size the first time they get in', () => {
+  assert.equal(P.joinView('student', false, false), 'full');
+  assert.equal(P.joinView('student', false, true), '', 'a rejoin keeps the size the child picked');
+  assert.equal(P.joinView('student', true, false), '', 'a demo student on the teacher\'s screen stays small');
+  assert.equal(P.joinView('teacher', false, false), '');
+  assert.match(src, /if \(joinView\(S\.role, !!S\.demoAs, S\.joinedFull\)\) \{ S\.joinedFull = true; S\.view = 'full'; S\.lastOpenView = 'full'; \}\s*\n\s*paintLive\(\);/);
+  assert.match(src, /function openStudent\(\) \{\s*\n\s*S\.joinedFull = false;/);
 });

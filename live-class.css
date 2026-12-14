@@ -339,6 +339,12 @@
 .vcQHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .vcQTag { font-size: 12px; font-weight: 700; color: var(--star-ink, #b8791c); text-transform: uppercase; letter-spacing: .04em; }
 .vcQText { font-size: 17px; line-height: 1.5; white-space: pre-wrap; }
+/* 📋 v1.251.0: a table typed into a question's words, drawn as a real table */
+.vcQTableWrap { overflow-x: auto; margin: 8px 0; max-width: 100%; -webkit-overflow-scrolling: touch; }
+.vcQTable { border-collapse: collapse; font-size: 0.95em; line-height: 1.35; white-space: normal; background: #fff; color: #1f2937; }
+.vcQTable th, .vcQTable td { border: 1px solid #94a3b8; padding: 5px 10px; text-align: center; vertical-align: middle; min-width: 2.2em; }
+.vcQTable th { background: #eef2ff; font-weight: 700; }
+.vcQLead { font-weight: 700; }
 .vcQImg { max-width: 100%; max-height: 34vh; object-fit: contain; border-radius: 10px; border: 1px solid var(--line, #ececea); cursor: zoom-in; align-self: center; background: #fff; }
 .vcQImgWait { font-size: 13px; color: var(--ink-soft, #55554f); padding: 18px; text-align: center; border-radius: 10px; background: var(--bg-viewer, #f3f2f0); }
 .vcQBody { display: flex; flex-direction: column; gap: 10px; }
