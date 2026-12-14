@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.251.0';
+  var VERSION = '1.252.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -177,6 +177,7 @@
     }
     out.open = q.open !== false;
     if (q.ai === true) out.ai = true;
+    if (q.revealed === true) out.revealed = true;
     // 🎯 v1.232.0: a question Chung GPT DESIGNED from a screenshot (not read as printed). Teacher's side only.
     if (q.ai === true && ['mcq', 'open', 'cloze', 'tf'].indexOf(q.design) !== -1) out.design = q.design;
     if (q.hidden === true) out.hidden = true;   // 🔒 from the hidden answers: the board covers its answer too
@@ -671,10 +672,10 @@
   function recordAnswer(session, identity, msg, now) {
     var q = null;
     for (var i = 0; i < session.questions.length; i++) if (session.questions[i].id === msg.qid) q = session.questions[i];
-    if (!q || !validIdentity(identity) || !validId(msg.aid)) return { session: session, fresh: false, reason: 'unknown' };
+    if (!q || !validIdentity(identity) || !meantFor(q, identity) || !validId(msg.aid)) return { session: session, fresh: false, reason: 'unknown' };
     var byQ = session.answers[q.id] || {};
     var had = byQ[identity];
-    if (had && had.aid === msg.aid) return { session: session, fresh: false, reason: 'duplicate', entry: had };
+    if (had && (had.aid === msg.aid || (had.attempts || []).some(function (a) { return a.aid === msg.aid; }))) return { session: session, fresh: false, reason: 'duplicate', entry: had };
     if (!q.open) return { session: session, fresh: false, reason: 'closed', entry: had };
     // 🔒 v1.228.0: a change after the lock is refused; the first answer stands.
     if (editLocked(q, had, msg, now)) return { session: session, fresh: false, reason: 'locked', entry: had };
@@ -688,7 +689,13 @@
     // 🔮 How sure they were (a prediction, or its second round).
     var sure = cleanSure(msg.s);
     if (sure && (q.predict || q.again)) entry.sure = sure;
-    if (had) { entry.ok = null; entry.pts = had.pts || 0; }
+    if (had) {
+      entry.pts = had.pts || 0;
+      // Preserve the original work and its marking when a student submits a revision.
+      var previous = Object.assign({}, had);
+      delete previous.attempts;
+      entry.attempts = (had.attempts || []).concat([previous]);
+    }
     // 🔒 The lock runs from the FIRST answer, on both clocks.
     entry.firstAt = had ? (Number(had.firstAt) || Number(had.sentAt) || entry.sentAt) : entry.sentAt;
     entry.firstRx = had ? (Number(had.firstRx) || Number(had.at) || now) : now;
@@ -1865,14 +1872,27 @@
     var months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     return days[d.getDay()] + ' ' + d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
   }
+  // A rejoining child can receive a still-open question long after its first send.
+  // Earlier records only have the first join time and the answer itself.
+  function askedOf(session, q, identity) {
+    if (!meantFor(q, identity)) return false;
+    if ((session.answers[q.id] || {})[identity]) return true;
+    var recipients = session.delivered && session.delivered[q.id];
+    if (Array.isArray(recipients)) return recipients.indexOf(identity) >= 0;
+    return (q.at || 0) >= (session.people[identity].joinedAt || 0) - 60000;
+  }
+  function finalSource(e) {
+    if (!e || confirmedOf(e) == null) return '';
+    return e.held || (e.by !== 'ai' && e.by !== 'key') ? 'teacher' : e.by;
+  }
   function participation(session, identity, now) {
     var p = session.people[identity] ? cleanPerson(session.people[identity]) : null;
     if (!p) return null;
-    var asked = session.questions.filter(function (q) { return meantFor(q, identity) && (q.at || 0) >= (p.joinedAt || 0) - 60000; });
+    var asked = session.questions.filter(function (q) { return askedOf(session, q, identity); });
     var rows = asked.map(function (q) {
       var e = (session.answers[q.id] || {})[identity];
       // ONLY the teacher's own mark reaches a parent — never a provisional one.
-      return { q: q, entry: e || null, mark: confirmedOf(e), text: e ? answerText(q, e.v) : '', photo: !!(e && e.ph) };
+      return { q: q, entry: e || null, mark: q.predict ? null : confirmedOf(e), text: e ? answerText(q, e.v) : '', photo: !!(e && e.ph) };
     });
     var answered = rows.filter(function (r) { return r.entry; }).length;
     var right = rows.filter(function (r) { return r.mark === true; }).length;
@@ -1896,14 +1916,63 @@
       (r.partly ? ' and ' + r.partly + ' partly right' : '') : '';
     return r.name + ' ' + part + acc + '.';
   }
-  function reportText(session, identity, now, centre, history) {
+  function feedbackPrompt(q) {
+    var lines = [];
+    if (q.text) lines.push(q.text);
+    if (q.kind === 'cloze') lines.push(questionWords(q));
+    if (q.options) q.options.forEach(function (option, i) { lines.push(letter(i) + '. ' + option); });
+    return lines.join('\n') || 'Picture question';
+  }
+  // Only a student's own final mark is reported. A superseded AI judgement
+  // stays on the marking record for the teacher to review.
+  function feedbackDetail(row, ended) {
+    var q = row.q, e = row.entry, ai = cleanVerdict(e && e.ai);
+    var mark = q.predict ? null : row.mark;
+    var source = { teacher: 'teacher', key: 'answer key', ai: 'AI' }[finalSource(e)];
+    var result = mark === true ? '✓ Correct' : mark === false ? '✗ Incorrect' : mark === 'partial' ? '◐ (partly right)' : '';
+    var response = row.text ? '“' + row.text + '”' : '';
+    if (row.photo) response += (response ? ' + ' : '') + 'photo of working';
+    var lines = ['Answer: ' + (response || 'no answer')];
+    if (result) lines[0] += ' ' + result + ' · ' + source;
+    else if (e) lines[0] += q.predict ? ' · prediction' : ' · awaiting marking';
+    if (e && e.pts) lines.push('Points earned: ' + e.pts);
+    if (ai && ai.why && mark != null && VERDICT_MARK[ai.v] === mark) lines.push('AI feedback: ' + ai.why);
+    if (e && e.comment) lines.push('Teacher feedback: ' + oneLine(e.comment, 400));
+    if (!q.predict && (q.revealed || (!q.hidden && (ended || !q.open)))) {
+      var key = q.kind === 'blank' ? (q.accepted || []).join(' / ') : keyWords(q);
+      if (key) lines.push('Reference answer: ' + key);
+    }
+    return lines;
+  }
+  function feedbackPictures(row) {
+    var out = [];
+    var ref = studentImageRef(row.q);
+    if (ref) out.push({ ref: ref, cid: 'question-' + row.q.id, label: 'Q' + row.q.n + ' · Question' });
+    if (row.photo && validId(row.entry.ph)) out.push({ ref: row.entry.ph, cid: 'work-' + row.q.id, label: 'Q' + row.q.n + ' · Student working' });
+    return out;
+  }
+  function feedbackHtml(row, ended) {
+    var html = '<div style="margin:14px 0;padding:14px;border:1px solid #dededb;border-radius:12px;overflow-wrap:anywhere">';
+    html += '<div style="white-space:pre-wrap"><b>Q' + Number(row.q.n) + '</b>  ' + escapeHtml(feedbackPrompt(row.q)) + '</div>';
+    feedbackDetail(row, ended).forEach(function (line, i) {
+      var colour = i ? '#394248' : row.mark === true ? '#0B7A50' : row.mark === false ? '#B3261E' : row.mark === 'partial' ? '#935A00' : '#394248';
+      html += '<div style="margin-top:8px;white-space:pre-wrap;color:' + colour + '">' + escapeHtml(line) + '</div>';
+    });
+    feedbackPictures(row).forEach(function (p) {
+      html += '<p style="margin:12px 0 4px">' + escapeHtml(p.label) + '</p><img alt="' + escapeHtml(p.label) +
+        '" style="display:block;max-width:100%;height:auto" src="cid:' + escapeHtml(p.cid) + '">';
+    });
+    return html + '</div>';
+  }
+  function reportText(session, identity, now, centre, history, part) {
     var r = participation(session, identity, now);
     if (!r) return '';
+    if (part) r.rows = part;
     var perf = performance(session, identity, now);
     var lines = [];
     lines.push('Dear Parent,');
     lines.push('');
-    lines.push('Here is how ' + r.name + ' took part in today\'s live class (' + fmtDate(session.startedAt || now) + (session.slotLabel || session.slot ? ', ' + (session.slotLabel || session.slot) : '') + ').');
+    lines.push('Here is how ' + r.name + ' took part in the live class (' + fmtDate(session.startedAt || now) + (session.slotLabel || session.slot ? ', ' + (session.slotLabel || session.slot) : '') + ').');
     lines.push('');
     lines.push('• Time in class: ' + r.minutes + ' minute' + (r.minutes === 1 ? '' : 's'));
     lines.push('• Questions answered: ' + r.answered + ' of ' + r.asked);
@@ -1922,11 +1991,8 @@
       lines.push('');
       lines.push('Questions in class:');
       r.rows.forEach(function (row, i) {
-        var label = 'Q' + (row.q.n || i + 1) + (row.q.text ? ': ' + oneLine(row.q.text, 140) : ' (picture question)');
-        var said = row.entry ? (row.text ? '“' + oneLine(row.text, 200) + '”' : '') + (row.photo ? (row.text ? ' + ' : '') + 'a photo of the working' : '') : 'no answer';
-        var mk = row.mark === true ? ' ✓' : row.mark === false ? ' ✗' : row.mark === 'partial' ? ' ◐ (partly right)' : '';
-        lines.push('  ' + label);
-        lines.push('     ' + said + mk);
+        lines.push('', 'Q' + (row.q.n || i + 1) + '. ' + feedbackPrompt(row.q));
+        feedbackDetail(row, session.endedAt).forEach(function (line) { lines.push(line); });
       });
     }
     if (r.note) { lines.push(''); lines.push('Teacher\'s note: ' + r.note); }
@@ -1936,6 +2002,47 @@
     lines.push('Warm regards,');
     lines.push(centre || 'Polymath Learning Centre');
     return lines.join('\n');
+  }
+  // Keep each question with its pictures. Split at question boundaries when
+  // the complete lesson exceeds one mail document, never truncate the work.
+  function feedbackParts(session, identity, at, centre, history, images, edited) {
+    var report = participation(session, identity, at);
+    if (!report) throw new Error('Choose a student in this lesson.');
+    var parts = [];
+    function build(rows, first) {
+      var pictures = [];
+      rows.forEach(function (row) {
+        feedbackPictures(row).forEach(function (picture) {
+          var image = images[picture.cid];
+          if (!image) throw new Error('Unable to load ' + picture.label + '. Please retry.');
+          pictures.push(image);
+        });
+      });
+      var text, html;
+      if (edited != null) {
+        text = first ? edited : 'Pictures from the lesson for ' + report.name;
+        html = reportHtml(text);
+        rows.forEach(function (row) {
+          feedbackPictures(row).forEach(function (p) {
+            html += '<p>' + escapeHtml(p.label) + '</p><img style="max-width:100%" alt="' + escapeHtml(p.label) + '" src="cid:' + escapeHtml(p.cid) + '">';
+          });
+        });
+      } else {
+        text = reportText(session, identity, at, centre, history, rows);
+        html = reportCardHtml(session, identity, at, centre, history, rows);
+      }
+      var body = { text: text, html: html, images: pictures };
+      if (text.length <= 60000 && html.length <= 300000 && new TextEncoder().encode(JSON.stringify(body)).length < 880000) {
+        parts.push(body);
+        return;
+      }
+      if (rows.length <= 1 || (edited != null && edited.length > 60000)) throw new Error('Rebuild this edited report or shorten your changes to send it.');
+      var mid = Math.ceil(rows.length / 2);
+      build(rows.slice(0, mid), first);
+      build(rows.slice(mid), false);
+    }
+    build(report.rows, true);
+    return parts;
   }
   function escapeHtml(s) {
     return str(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
@@ -2103,9 +2210,10 @@
   /* The report as an email a parent can read on a phone: a card of the
      measures, the questions, the teacher's note and the recent lessons.
      Plain inline styles (email apps drop <style>); every field escaped. */
-  function reportCardHtml(session, identity, now, centre, history) {
+  function reportCardHtml(session, identity, now, centre, history, part) {
     var f = performance(session, identity, now);
     if (!f) return '';
+    if (part) f.rows = part;
     var E = escapeHtml;
     var when = fmtDate(session.startedAt || now) + (session.slotLabel || session.slot ? ' · ' + (session.slotLabel || session.slot) : '');
     var tile = function (label, value, word, colour) {
@@ -2128,7 +2236,7 @@
     ];
     var html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#222;max-width:620px;margin:0 auto">';
     html += '<p style="margin:0 0 4px">Dear Parent,</p>';
-    html += '<p style="margin:0 0 14px">Here is how <b>' + E(f.name) + '</b> did in today’s live lesson (' + E(when) + ').</p>';
+    html += '<p style="margin:0 0 14px">Here is how <b>' + E(f.name) + '</b> did in the live lesson (' + E(when) + ').</p>';
     html += '<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse"><tr>' + tiles.join('') + '</tr><tr>' + tiles2.join('') + '</tr></table>';
     html += '<p style="margin:14px 0 0">' + E(participationLine(f)) + '</p>';
     var tr = trendOf(history, f);
@@ -2136,15 +2244,8 @@
     if (tr === 'down') html += '<p style="margin:6px 0 0;color:' + amber + '">↓ Lower than ' + E(f.name) + '’s recent live lessons — worth a little extra practice this week.</p>';
     if (f.note) html += '<div style="margin:16px 0 0;padding:12px 14px;border-left:4px solid #0B7A50;background:#F1F8F4;border-radius:6px"><b>Teacher’s note:</b> ' + E(f.note) + '</div>';
     if (f.rows.length) {
-      html += '<h3 style="font-size:16px;margin:22px 0 8px">Questions in class</h3><table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;font-size:14px">';
-      f.rows.forEach(function (row, i) {
-        var label = 'Q' + (row.q.n || i + 1) + (row.q.text ? ': ' + oneLine(row.q.text, 140) : ' (picture question)');
-        var said = row.entry ? (row.text ? '“' + oneLine(row.text, 200) + '”' : '') + (row.photo ? (row.text ? ' + ' : '') + 'a photo of the working' : '') : 'No answer';
-        var mk = row.mark === true ? ['✓ Right', green] : row.mark === false ? ['✗ Not right', red] : row.mark === 'partial' ? ['◐ Partly right', amber] : row.entry ? ['Not marked', '#6B6B6B'] : ['—', '#6B6B6B'];
-        html += '<tr><td style="padding:8px 6px;border-top:1px solid #E6E6E3;vertical-align:top"><div>' + E(label) + '</div><div style="color:#555">' + E(said) + '</div></td>' +
-          '<td style="padding:8px 6px;border-top:1px solid #E6E6E3;vertical-align:top;white-space:nowrap;color:' + mk[1] + ';font-weight:700;text-align:right">' + E(mk[0]) + '</td></tr>';
-      });
-      html += '</table>';
+      html += '<h3 style="font-size:16px;margin:22px 0 8px">Questions in class</h3>';
+      f.rows.forEach(function (row) { html += feedbackHtml(row, session.endedAt); });
     }
     var hist = (Array.isArray(history) ? history : []).map(cleanSummary).filter(Boolean);
     if (hist.length) {
@@ -2157,14 +2258,14 @@
             '<td colspan="3" style="padding:6px;border-top:1px solid #E6E6E3;text-align:right;color:' + red + ';font-weight:700">Absent</td></tr>';
           return;
         }
-        html += '<tr' + (x.today ? ' style="font-weight:700"' : '') + '><td style="padding:6px;border-top:1px solid #E6E6E3">' + E((sgDay(x.d) || 'Lesson') + (x.today ? ' (today)' : '')) + '</td>' +
+        html += '<tr' + (x.today ? ' style="font-weight:700"' : '') + '><td style="padding:6px;border-top:1px solid #E6E6E3">' + E((sgDay(x.d) || 'Lesson') + (x.today ? (sgDay(session.startedAt) === sgDay(Date.now()) ? ' (today)' : ' (this lesson)') : '')) + '</td>' +
           '<td style="padding:6px;border-top:1px solid #E6E6E3;text-align:right">' + E(x.q > 0 ? x.a + ' / ' + x.q : '—') + '</td>' +
           '<td style="padding:6px;border-top:1px solid #E6E6E3;text-align:right">' + E(sc) + '</td>' +
           '<td style="padding:6px;border-top:1px solid #E6E6E3;text-align:right">' + E(x.f >= 0 ? x.f + '%' : '—') + '</td></tr>';
       });
       html += '</table>';
     }
-    html += '<p style="margin:22px 0 0;font-size:13px;color:#6B6B6B">How we measure: <b>Correct</b> counts only answers your child’s teacher has marked. <b>Answer speed</b> is the time from a question appearing to the answer arriving. <b>Focus</b> is how much of the lesson the class screen stayed open in front of your child (it drops when they switch to another app or tab).</p>';
+    html += '<p style="margin:22px 0 0;font-size:13px;color:#6B6B6B">How we measure: <b>Correct</b> counts final marks, with half credit for partly right answers. <b>Answer speed</b> is the time from a question appearing to the answer arriving. <b>Focus</b> is how much of the lesson the class screen stayed open in front of your child (it drops when they switch to another app or tab).</p>';
     html += '<p style="margin:18px 0 0">Warm regards,<br>' + E(centre || 'Polymath Learning Centre') + '</p>';
     html += '<p style="margin:10px 0 0;font-size:13px;color:#6B6B6B">Questions? Reply to this email or WhatsApp us at +65 9645 0588.</p></div>';
     return html;
@@ -3117,16 +3218,15 @@
   // they were there (as participation counts them), answered or not.
   function learnRows(session, identity, nowMs) {
     if (!session || !session.people || !session.people[identity]) return [];
-    var p = cleanPerson(session.people[identity]);
     var ep = Number(session.epoch) || 0;
     if (!ep) return [];
     return (session.questions || []).filter(function (q) {
-      return meantFor(q, identity) && (q.at || 0) >= (p.joinedAt || 0) - 60000;
+      return askedOf(session, q, identity);
     }).map(function (q) {
       var e = (session.answers[q.id] || {})[identity] || null;
       var conf = confirmedOf(e), prov = provisionalOf(e);
       var m = conf != null ? conf : prov;
-      var by = conf != null ? 'teacher' : m == null ? '' : (e.ai && cleanVerdict(e.ai)) ? 'ai' : 'key';
+      var by = finalSource(e) || markSource(e);
       var ai = e && e.ai ? cleanVerdict(e.ai) : null;
       var row = {
         id: ep + '-' + q.id, ep: ep, qid: q.id, at: Number(q.at) || ep, n: q.n || 0,
@@ -3136,7 +3236,11 @@
         ph: !!(e && e.ph),
         m: e ? learnMark(m) : 'none',
         by: by,
-        why: ai && by === 'ai' ? oneLine(ai.why, LEARN.why) : '',
+        confirmed: conf != null,
+        system: ai ? ai.v : '',
+        keyMark: learnMark(e && e.auto),
+        why: ai ? oneLine(ai.why, LEARN.why) : '',
+        comment: oneLine(e && e.comment, 400),
         kq: learnQuestion(q)
       };
       if (studentImageRef(q)) row.img = 1;
@@ -3172,7 +3276,7 @@
   // A cheap fingerprint of what a sync would send, so nothing unchanged is sent twice.
   function learnPrint(plan) {
     var s = JSON.stringify((plan || []).map(function (x) {
-      return [x.identity, x.rows.map(function (r) { return [r.id, r.m, r.by, r.mine, r.ans, r.pts || 0]; })];
+      return [x.identity, x.uid, x.rows];
     }));
     var h = 2166136261;
     for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul ? Math.imul(h, 16777619) : (h * 16777619) | 0; }
@@ -3199,7 +3303,9 @@
       sub: ['math', 'science'].indexOf(r.sub) !== -1 ? r.sub : '', lvl: oneLine(r.lvl, 12), slot: oneLine(r.slot, 40)
     };
     if (kq) {
-      var c = cleanQuestion(Object.assign({}, kq, { id: 'k' + out.qid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || 'kq' }));
+      var replay = Object.assign({}, kq, { id: 'k' + out.qid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) });
+      if (Array.isArray(kq.keys)) replay.keys = kq.keys.map(function (k) { return k && k.words || k; });
+      var c = cleanQuestion(replay);
       if (c) out.kq = learnQuestion(c);
     }
     if (r.img) out.img = 1;
@@ -3227,7 +3333,7 @@
       (Array.isArray(b.rows) ? b.rows : []).map(cleanLearnRow).filter(Boolean).forEach(function (r) {
         if (!isMistake(r) || r.ep === Number(epoch) || !r.kq) return;
         if (!r.kq.text && r.kq.kind !== 'cloze') return;   // a picture-only question cannot be asked again without its picture
-        var g = by[r.id] || (by[r.id] = { id: r.id, q: r.q, ans: r.ans, k: r.k, kq: r.kq, at: r.at, who: [], names: [] });
+        var g = by[r.id] || (by[r.id] = { id: r.id, ep: r.ep, qid: r.qid, img: r.img, q: r.q, ans: r.ans, k: r.k, kq: r.kq, at: r.at, who: [], names: [] });
         if (g.who.indexOf(identity) === -1) { g.who.push(identity); g.names.push(oneLine(b.name, LIMITS.name) || 'Student'); }
       });
     });
@@ -3321,6 +3427,7 @@
     AI_SEND_TYPES: AI_SEND_TYPES, AI_SEND_LABEL: AI_SEND_LABEL, aiSendTypeClean: aiSendTypeClean, aiSendNoteClean: aiSendNoteClean, aiSendAsk: aiSendAsk, AI_SEND_PRESETS: AI_SEND_PRESETS, aiSendNoteHas: aiSendNoteHas, aiSendNoteAdd: aiSendNoteAdd, aiSendNoteDrop: aiSendNoteDrop,
     privateImageRefs: privateImageRefs, studentImageRef: studentImageRef, aiSendSummary: aiSendSummary, tfIndex: tfIndex, designedQuestion: designedQuestion, aiSendWaits: aiSendWaits,
     FIG: FIG, figureBox: figureBox, figureBoxes: figureBoxes, figurePlan: figurePlan, figureMode: figureMode, textBlocks: textBlocks, joinView: joinView,
+    feedbackParts: feedbackParts, feedbackDetail: feedbackDetail, feedbackPrompt: feedbackPrompt, feedbackPictures: feedbackPictures,
     participation: participation, participationLine: participationLine, reportText: reportText, reportHtml: reportHtml,
     personFocus: personFocus, presentMs: presentMs, performance: performance, levelWord: levelWord, sgClock: sgClock, sgDay: sgDay, secondsWords: secondsWords,
     officeUidOf: officeUidOf, bookDocIds: bookDocIds, booksMerge: booksMerge,
@@ -3485,7 +3592,7 @@
       leaving: false, rejoinTries: 0, rejoinTimer: 0,
       // teacher
       session: null, saveTimer: 0, tab: 'ask', compose: null, images: {}, pendingPhotos: {}, hands: {}, removed: {},
-      reports: {}, mirrorOff: null, status: null, sharing: false,
+      reports: {}, sending: {}, mailAttempts: {}, photoOwners: {}, photoWrites: {}, photoErrors: {}, mirrorOff: null, status: null, sharing: false,
       // 🎛 💬 v1.228.0: who may unmute / turn a camera on, and the messages.
       perms: {}, classPerms: { mic: false, cam: false }, permBusy: {}, chatWho: '', chatSeen: {}, autoTimer: 0,
       // ✨ AI send and Chung GPT's pre-marks (v1.209.0)
@@ -3866,6 +3973,74 @@
       return openStudent();
     }
 
+    function lessonName(item) {
+      return new Date(item.epoch).toLocaleString('en-SG', { timeZone: 'Asia/Singapore', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) +
+        (item.label ? ' · ' + item.label : '');
+    }
+    // Match linked profiles to the attendance record by ID alone.
+    function studentIn(record, ids) {
+      var matches = Object.keys(record.people || {}).filter(function (id) {
+        var p = record.people[id];
+        var office = officeUidOf(id.indexOf('r:') === 0 ? id.slice(2) : p.rosterId);
+        return !isDemoIdentity(id) && (ids.includes(office) || ids.includes(p.uid) || (id.indexOf('g:') === 0 && ids.includes(id.slice(2))));
+      });
+      if (matches.length !== 1) throw new Error('This account could not be matched to one student. Open Past lessons and choose the student.');
+      return matches[0];
+    }
+    async function reviewLesson(epoch, ids) {
+      if (role() !== 'teacher' || S.demo || !env.loadSession) return false;
+      if (S.mode === 'live' || S.mode === 'joining') {
+        if (S.mode === 'live' && S.session && S.session.epoch === epoch && ids) {
+          S.reportOpen = studentIn(S.session, ids);
+          S.tab = 'reports'; showSide(true); paintSide();
+          return true;
+        }
+        throw new Error('Finish the current class before opening another lesson.');
+      }
+      var seq = ++S.seq;
+      if (S.saveTimer && !(await saveNow())) throw new Error('Save the current lesson before opening another.');
+      var record = await env.loadSession(epoch);
+      if (seq !== S.seq || role() !== 'teacher') return false;
+      if (!record || record.demo || Number(record.epoch) !== Number(epoch)) throw new Error('The full lesson record is unavailable.');
+      if (!record.endedAt) throw new Error('This lesson is still open. Rejoin the class and use Reports.');
+      var id = ids ? studentIn(record, ids.filter(Boolean)) : '';
+      resetLessonView();
+      S.session = record; S.epoch = record.epoch; S.slot = record.slot; S.slotLabel = record.slotLabel || '';
+      S.reports = record.reportEdits || {};
+      S.reviewId = id; S.reportOpen = id; S.reviewing = true; S.closeAtt = null;
+      restorePhotoOwners(record);
+      S.tab = 'reports'; S.view = 'float';
+      show(); paintEnded();
+      return true;
+    }
+    function pastPicker(card) {
+      if (typeof env.pastLessons !== 'function' || S.demo) return;
+      var wrap = el('details', 'vcArchive');
+      wrap.appendChild(el('summary', null, 'Past lessons & parent feedback'));
+      var list = el('div', 'vcArchiveList');
+      var more = btn('vcLinkBtn', 'More lessons', null, function () { read(before); });
+      var before = 0, loaded = false;
+      async function read(cursor) {
+        more.disabled = true; more.textContent = 'Loading…';
+        try {
+          var result = await env.pastLessons(cursor, false);
+          if (!isTeacher() || !wrap.isConnected) return;
+          result.lessons.filter(function (item) { return item.ended; }).forEach(function (item) {
+            list.appendChild(btn('', lessonName(item) + ' · ' + item.count + ' questions', null, function () {
+              reviewLesson(item.epoch).catch(function (err) { say(err.message); });
+            }));
+          });
+          before = result.before;
+          more.hidden = !before;
+          if (!before && !list.childNodes.length) list.appendChild(el('p', 'vcMuted', 'Completed lessons will appear here.'));
+          more.textContent = 'More lessons';
+        } catch (err) { more.textContent = 'Try again'; say(err.message); }
+        more.disabled = false;
+      }
+      wrap.addEventListener('toggle', function () { if (wrap.open && !loaded) { loaded = true; read(0); } });
+      wrap.appendChild(list); wrap.appendChild(more); card.appendChild(wrap);
+    }
+
     /* ---------- the teacher: keys, then the slot, then Start ---------- */
     function openTeacher() {
       // The start screen is always the real class's: a demo is entered from it.
@@ -4003,6 +4178,7 @@
       row.appendChild(btn('', '🔗 Links & PINs', 'Every student\'s own join link, QR code and PIN', function () { openPasses(sel.value); }));
       row.appendChild(btn('', '⚙ Keys', 'Change the LiveKit keys', function () { paintSetup(false); }));
       card.appendChild(row);
+      pastPicker(card);
       // Settings that outlive one class: how early students may come in, and
       // whether the class is recorded.
       var opts = el('div', 'vcOpts');
@@ -4196,7 +4372,7 @@
         dropPerVisit();
       }
       // A demo's record never stays in hand where a real save could reach it.
-      if (S.session && S.session.demo) { clearTimeout(S.saveTimer); S.session = null; S.reports = {}; }
+      if (S.session && S.session.demo) { resetLessonView(); S.session = null; }
       if (S.win) placeWindow();
     }
     // What was read for one kind of lesson is never carried into the other:
@@ -4449,7 +4625,18 @@
       if (S.room) showAudioGate(!S.room.canPlaybackAudio && !answerOnlyHere());
     }
 
+    function resetLessonView() {
+      clearTimeout(S.saveTimer); S.saveTimer = 0;
+      clearTimeout(S.learnTimer); S.learnTimer = 0;
+      S.reportOpen = ''; S.reviewId = ''; S.reviewing = false;
+      S.reports = {}; S.sending = {}; S.mailAttempts = {};
+      S.images = {}; S.pendingPhotos = {}; S.photoOwners = {}; S.photoWrites = {}; S.photoErrors = {};
+      S.saveError = ''; S.learnState = null; S.learnAt = 0; S.learnPrinted = '';
+      S.savedList = null; S.savedOpen = false; S.loadingSaved = false; S.savedRecipients = {}; S.focusQ = '';
+      S.tab = 'ask';
+    }
     function loadSession(res) {
+      resetLessonView();
       var fresh = emptySession(res.epoch, res.slot, res.startedAt);
       if (S.demo) fresh.demo = true;
       if (typeof env.loadSession !== 'function') { S.session = fresh; return Promise.resolve(); }
@@ -4464,21 +4651,34 @@
         }
         S.session.slotLabel = S.slotLabel || S.session.slotLabel || '';
         if (S.demo) S.session.demo = true;
-      }, function () { S.session = fresh; S.session.slotLabel = S.slotLabel || ''; if (S.demo) S.session.demo = true; });
+        S.reports = S.session.reportEdits || {};
+        restorePhotoOwners(S.session);
+      });
     }
     function saveSoon() {
-      if (!isTeacher() || !S.session) return;
-      clearTimeout(S.saveTimer);
+      if (!isTeacher() || !S.session || S.saveTimer) return;
       S.saveTimer = setTimeout(saveNow, 1500);
     }
     function saveNow() {
       clearTimeout(S.saveTimer);
-      if (!S.session || typeof env.saveSession !== 'function') return Promise.resolve();
+      S.saveTimer = 0;
+      if (!S.session || !isTeacher() || typeof env.saveSession !== 'function') return Promise.resolve();
       // 🧪 A demo's record is saved only by the demo's store, a class's only by the class's.
       if (!!S.session.demo !== !!S.demo) return Promise.resolve();
       var snap = JSON.parse(JSON.stringify(S.session));
-      return Promise.resolve(env.saveSession(snap.epoch, snap)).catch(function (e) {
-        if (!S.saveWarned) { S.saveWarned = true; say('The class record could not be saved just now: ' + ((e && e.message) || e)); }
+      Object.keys(S.photoErrors).forEach(function (ref) { savePicture(ref, S.images[ref]); });
+      var revision = S.saveRevision = (S.saveRevision || 0) + 1;
+      var jobs = Object.values(S.photoWrites).concat([env.saveSession(snap.epoch, snap)]);
+      return Promise.all(jobs).then(function () {
+        if (revision === S.saveRevision) S.saveError = '';
+        return true;
+      }, function (e) {
+        if (revision === S.saveRevision && S.session && S.session.epoch === snap.epoch) {
+          S.saveError = e.message || String(e);
+          say('Could not save this lesson. ' + S.saveError);
+          if (S.mode === 'ended') paintSide(true);
+        }
+        return false;
       });
     }
 
@@ -4487,7 +4687,12 @@
       if (!root.confirm(S.demo ? 'End the demo? Your demo student windows leave it too.' : 'End the class for everyone?')) return;
       if (S.demo) closeKids();
       broadcast({ t: 'end' });
-      if (S.session) { S.session.endedAt = now(); Object.keys(S.session.people).forEach(function (k) { S.session = personLeft(S.session, k, now()); }); }
+      if (S.session) {
+        S.session.endedAt = now();
+        S.session.questions.forEach(function (q) { q.open = false; });
+        autoCount(null, true);
+        Object.keys(S.session.people).forEach(function (k) { S.session = personLeft(S.session, k, now()); });
+      }
       var done = saveNow();
       stopAttTimer();
       var closeBody = S.session ? { epoch: S.session.epoch, joined: attJoinedMap(S.session), skip: S.att ? Object.keys(S.att.skip) : [] } : {};
@@ -6970,6 +7175,10 @@
       // anyone, so another child could replace a question's picture.
       if (!hearsFrom(S.role, from)) return;
       if (msg.t === 'img') {
+        if (S.role === 'teacher') {
+          if (!/^p[A-Za-z0-9_-]{1,63}$/.test(msg.ref) || (S.photoOwners[msg.ref] && S.photoOwners[msg.ref] !== from)) return;
+          S.photoOwners[msg.ref] = from;
+        }
         var whole = S.assembler.add(msg);
         if (whole) imageArrived(msg.ref, whole, from);
         return;
@@ -7007,12 +7216,30 @@
       if (msg.t === 'status') { if (msg.clear) { if (S.myStatus) say('Your teacher cleared the ✅ ❌ 🐢 🐇 answers.'); S.myStatus = ''; paintReactBox(); paintControls(); } return; }
       if (msg.t === 'end') { S.leaving = true; disconnect(); paintStudentEnded(); return; }
     }
+    function restorePhotoOwners(session) {
+      Object.keys(session.answers || {}).forEach(function (qid) {
+        Object.keys(session.answers[qid]).forEach(function (id) {
+          var e = session.answers[qid][id];
+          (e.attempts || []).concat([e]).forEach(function (a) { if (a.ph) S.photoOwners[a.ph] = id; });
+        });
+      });
+    }
+    function savePicture(ref, dataUrl) {
+      if (!isTeacher() || !S.session || typeof env.savePhoto !== 'function' || !validImage(dataUrl)) return;
+      var writes = S.photoWrites, errors = S.photoErrors;
+      if (writes[ref]) return;
+      delete errors[ref];
+      var job = writes[ref] = Promise.resolve(env.savePhoto(S.session.epoch, ref, dataUrl));
+      job.then(function () { delete writes[ref]; }, function () {
+        delete writes[ref]; errors[ref] = true;
+        if (errors === S.photoErrors) say('A lesson picture could not be saved. Use Save now in Reports to retry.');
+      });
+    }
     function imageArrived(ref, dataUrl, from) {
+      if (S.role === 'teacher' && (!S.session || S.photoOwners[ref] !== from)) return;
       S.images[ref] = dataUrl;
       if (S.role === 'teacher') {
-        if (typeof env.savePhoto === 'function' && S.session) {
-          Promise.resolve(env.savePhoto(S.session.epoch, ref, dataUrl)).catch(function () {});
-        }
+        savePicture(ref, dataUrl);
         // An answer that was waiting for its photo can now be acknowledged.
         var waiting = S.pendingPhotos[ref];
         if (waiting) {
@@ -7042,6 +7269,7 @@
         if (tile && tile.el) tile.el.classList.toggle('vcViaZoom', via === 'zoom');
       }
       var qs = openQuestionsFor(identity);
+      qs.forEach(function (q) { rememberRecipients(q, [identity]); });
       var mine = {};
       qs.forEach(function (q) {
         var e = (S.session.answers[q.id] || {})[identity];
@@ -7090,12 +7318,18 @@
       if (tile && tile.el) tile.el.classList.toggle('vcOutNow', !!on);
     }
     function onNeedImage(identity, ref) {
-      if (!S.images[ref]) return;
+      if (!S.images[ref] || !S.session || !S.session.questions.some(function (q) {
+        return studentImageRef(q) === ref && meantFor(q, identity);
+      })) return;
       // 📸 v1.241.0: a question picture the teacher kept back is never sent, by any request.
       if (privateImageRefs(S.session)[ref]) return;
       sendImage(S.images[ref], ref, [identity]);
     }
     function onAnswer(identity, msg) {
+      if (msg.ph) {
+        if (!/^p[A-Za-z0-9_-]{1,63}$/.test(msg.ph) || (S.photoOwners[msg.ph] && S.photoOwners[msg.ph] !== identity)) return;
+        S.photoOwners[msg.ph] = identity;
+      }
       var res = recordAnswer(S.session, identity, msg, now());
       if (res.reason === 'closed') { send({ t: 'ack', aid: msg.aid, qid: msg.qid, closed: true }, [identity]); return; }
       // 🔒 Changed too late: the first answer stands, and the child's screen is told which.
@@ -7450,7 +7684,21 @@
       layout(); paintControls();
     }
 
+    function rememberRecipients(q, ids) {
+      var delivered = S.session.delivered || (S.session.delivered = {});
+      var list = delivered[q.id];
+      // For a restored legacy question, retain everyone previously counted.
+      if (!list) list = delivered[q.id] = Object.keys(S.session.people).filter(function (id) {
+        return askedOf(S.session, q, id);
+      });
+      var added = false;
+      ids.forEach(function (id) {
+        if (meantFor(q, id) && list.indexOf(id) < 0) { list.push(id); added = true; }
+      });
+      if (added) saveSoon();
+    }
     function pushQuestion(q, quiet) {
+      rememberRecipients(q, presentStudents());
       var targets = q.to === 'all' ? null : q.to;
       var chain = Promise.resolve();
       // 📸 v1.241.0: a picture kept back from the class is never sent.
@@ -8378,30 +8626,32 @@
       if (!plan.length) return Promise.resolve(null);
       var print = learnPrint(plan);
       if (!force && print === S.learnPrinted) return Promise.resolve(null);
-      if (S.learnBusy) { S.learnAgain = true; return S.learnBusy; }
-      var epoch = S.session.epoch;
+      if (S.learnBusy && S.learnQueued === print) return S.learnBusy;
+      var epoch = S.session.epoch, slot = S.session.slot || S.slot || '', label = S.session.slotLabel || '';
       var filed = 0, skipped = [], failed = '';
-      var chain = Promise.resolve();
+      // Snapshot each batch before leaving the class. Finish older writes
+      // before a final or corrected mark can replace them.
+      var chain = S.learnBusy || Promise.resolve();
       learnBatches(plan, LEARN.batch).forEach(function (batch) {
         chain = chain.then(function () {
-          if (!S.session || S.session.epoch !== epoch) return;
-          return call('learn', { epoch: epoch, slot: S.session.slot || S.slot || '', slotLabel: S.session.slotLabel || '', people: batch }).then(function (r) {
+          if (role() !== 'teacher') return;
+          return baseEnv.call('learn', { epoch: epoch, slot: slot, slotLabel: label, people: batch }).then(function (r) {
             filed += Number(r && r.filed) || 0;
             (r && Array.isArray(r.skipped) ? r.skipped : []).forEach(function (x) { skipped.push(x); });
           }, function (e) { failed = (e && e.message) || String(e || 'The records could not be saved.'); });
         });
       });
       S.learnAt = now();
-      S.learnBusy = chain.then(function () {
-        S.learnBusy = null;
+      S.learnQueued = print;
+      var job = S.learnBusy = chain.then(function () {
+        if (S.learnBusy === job) { S.learnBusy = null; S.learnQueued = ''; }
         if (!S.session || S.session.epoch !== epoch) return null;
-        if (!failed) S.learnPrinted = print;
+        if (!failed && !skipped.length) S.learnPrinted = print;
         S.learnState = { at: now(), filed: filed, skipped: skipped, error: failed, people: plan.length };
         if (S.tab === 'reports' || S.mode === 'ended') paintSide(true);
-        if (S.learnAgain) { S.learnAgain = false; learnSoon(); }
         return S.learnState;
       });
-      return S.learnBusy;
+      return job;
     }
     function learnTick() {
       if (!isTeacher() || !S.session || S.demo) return;
@@ -8412,6 +8662,9 @@
       if (S.demo) return;
       var st = S.learnState;
       var row = el('div', 'vcLearnNote');
+      if (S.saveError || Object.keys(S.photoErrors).length) {
+        row.appendChild(el('p', 'vcSaveError', 'The full lesson or a picture could not be saved. ' + (S.saveError || 'Press Save now to retry.')));
+      }
       var words;
       if (S.learnBusy) words = '📒 Saving each child’s questions and mistakes to their record…';
       else if (!st) words = '📒 Each child’s questions, answers and mistakes are saved to their own record (/office, Study Buddy) as the class goes on and when it ends.';
@@ -8422,7 +8675,7 @@
       }
       row.appendChild(el('span', null, words));
       row.appendChild(el('span', 'vcBarGap'));
-      if (!S.learnBusy) row.appendChild(btn('', '↻ Save now', 'File every child’s questions and mistakes on their record again', function () { learnSync(true); paintSide(true); }));
+      if (!S.learnBusy) row.appendChild(btn('', '↻ Save now', 'File every child’s questions and mistakes on their record again', function () { saveNow().then(function () { learnSync(true); paintSide(true); }); }));
       box.appendChild(row);
     }
 
@@ -8484,7 +8737,17 @@
       wrap.appendChild(foot);
       box.appendChild(wrap);
     }
-    function revisitSend(it, who) {
+    async function revisitSend(it, who) {
+      if (env.loadSession && it.ep) {
+        var epoch = S.session.epoch;
+        try {
+          var earlier = await env.loadSession(it.ep);
+          if (!S.session || S.session.epoch !== epoch || S.demo) return;
+          var original = earlier && earlier.questions.find(function (item) { return item.id === it.qid; });
+          if (original) return repeatQuestion(it.ep, original, who, {});
+        } catch (err) { say(err.message); return; }
+      }
+      if (it.img) { say('The original picture is unavailable.'); return; }
       var q = revisitCompose(it, 'tmp', null);
       if (!q) { say('That question cannot be asked again here.'); return; }
       var c = { kind: q.kind, text: q.text, options: q.options, answer: q.answer == null ? -1 : q.answer, accepted: q.accepted, model: q.model,
@@ -8878,6 +9141,7 @@
       var here = presentStudents().length;
       var hands = Object.keys(S.hands).length;
       TABS.forEach(function (t) {
+        if (S.reviewId && t.id !== 'reports') return;
         if (S.mode === 'ended' && (t.id === 'ask' || t.id === 'people' || t.id === 'zoom' || t.id === 'chat')) return;
         var badge = '';
         if (t.id === 'answers' && (waitingNow || unmarked)) badge = waitingNow ? '⏳' + waitingNow : '•' + unmarked;
@@ -9752,10 +10016,114 @@
       if (oneLine(c.text, 5) || c.img || c.ai || c.again || c.keyFrom || oneLine(c.model, 5) || oneLine(c.accepted, 5)) return true;
       return (c.options || []).some(function (o) { return !!oneLine(o, 5) && !/^[A-D]$/.test(oneLine(o, 5)); });
     }
+    function saveQuestionButton(q) {
+      var saved = (S.session.savedQuestions || []).includes(q.id);
+      var button = btn('vcChip vcBookmark', saved ? '★ Saved' : '☆ Save question', 'Keep this question for a future class', async function () {
+        if (!isTeacher() || S.demo || !questionById(q.id)) return;
+        button.disabled = true;
+        var epoch = S.session.epoch;
+        var old = S.session.savedQuestions || [];
+        S.session.savedQuestions = saved ? old.filter(function (id) { return id !== q.id; }) : old.concat([q.id]);
+        S.savedList = null;
+        var ok = await saveNow();
+        if (!S.session || S.session.epoch !== epoch) return;
+        if (!ok) S.session.savedQuestions = old;
+        if (button.isConnected) button.replaceWith(saveQuestionButton(q));
+        if (ok) say(saved ? 'Removed from Saved questions.' : 'Saved. Find it under Ask → Saved questions.');
+      });
+      button.setAttribute('aria-pressed', String(saved));
+      return button;
+    }
+    async function repeatQuestion(epoch, question, who, button) {
+      var current = S.session.epoch;
+      button.disabled = true;
+      try {
+        var q = cleanQuestion(question);
+        if (!q) throw new Error('The saved question is incomplete.');
+        var image = q.img && (epoch === current && S.images[q.img.ref] || await env.loadPhoto(epoch, q.img.ref));
+        if (S.mode !== 'live' || !isTeacher() || !S.session || S.session.epoch !== current || S.demo) return;
+        if (q.img && !validImage(image)) throw new Error('This picture could not be loaded. Try again.');
+        // sendQuestion issues a fresh ID, a new timer and an empty answer set.
+        var c = Object.assign(learnQuestion(q), { from: 'book', img: image, imgHidden: q.imgHidden,
+          keyFrom: q.hidden, predict: q.predict, ai: q.ai, design: q.design, to: who ? 'some' : 'all', pick: {} });
+        if (who) who.forEach(function (id) { c.pick[id] = true; });
+        sendQuestion(c, false);
+      } catch (err) { say(err.message); }
+      finally { button.disabled = false; }
+    }
+    function paintSavedQuestions(card) {
+      if (S.demo || !env.pastLessons) return;
+      var wrap = el('details', 'vcArchive vcSavedQuestions');
+      wrap.open = !!S.savedOpen;
+      wrap.appendChild(el('summary', null, '★ Saved questions'));
+      var list = el('div', 'vcArchiveList');
+      var epoch = S.session.epoch;
+      function draw() {
+        clear(list);
+        if (!S.savedList) { list.appendChild(el('p', 'vcMuted', 'Loading…')); return; }
+        S.savedList.forEach(function (lesson) {
+          lesson.saved.forEach(function (q) {
+            var item = el('div', 'vcQuestionRecord');
+            item.appendChild(el('span', 'vcMuted', lessonName(lesson) + ' · Q' + q.n));
+            item.appendChild(el('p', 'vcRecordText', feedbackPrompt(q)));
+            var ref = studentImageRef(q);
+            if (ref) {
+              var pic = el('img', 'vcRecordPic');
+              pic.alt = 'Question picture';
+              env.loadPhoto(lesson.epoch, ref).then(function (d) { if (validImage(d)) pic.src = d; }, function () { pic.alt = 'Picture unavailable'; });
+              item.appendChild(pic);
+            }
+            var controls = el('div', 'vcRow');
+            var recipient = el('select', 'vcRecipient');
+            recipient.setAttribute('aria-label', 'Who should answer Q' + q.n);
+            recipient.appendChild(new Option('Everyone', ''));
+            // Keep an individual selection through side-panel refreshes. A
+            // student disconnecting must never turn this into a class send.
+            var key = lesson.epoch + '-' + q.id;
+            var selected = S.savedRecipients[key] || '';
+            var present = presentStudents();
+            present.forEach(function (id) { recipient.appendChild(new Option(nameOf(id), id)); });
+            if (selected && !present.includes(selected)) {
+              var offline = new Option(nameOf(selected) + ' (left)', selected);
+              offline.disabled = true;
+              recipient.appendChild(offline);
+            }
+            recipient.value = selected;
+            recipient.addEventListener('change', function () { S.savedRecipients[key] = recipient.value; });
+            controls.appendChild(recipient);
+            var sendBtn = btn('vcPrimary', 'Ask again', 'Send as a new question', function () {
+              repeatQuestion(lesson.epoch, q, recipient.value ? [recipient.value] : null, sendBtn);
+            });
+            controls.appendChild(sendBtn);
+            item.appendChild(controls); list.appendChild(item);
+          });
+        });
+        if (!list.childNodes.length) list.appendChild(el('p', 'vcMuted', 'Use ☆ Save question in Answers or Reports to keep a question here.'));
+      }
+      function load() {
+        draw();
+        if (S.savedList || S.loadingSaved) return;
+        S.loadingSaved = true;
+        env.pastLessons(0, true).then(function (result) {
+          if (!S.session || epoch !== S.session.epoch || !isTeacher()) return;
+          S.savedList = result.lessons;
+          if (S.tab === 'ask' && S.savedOpen) paintSide(true);
+          if (list.isConnected) draw();
+        }, function (err) { list.textContent = err.message; }).finally(function () { S.loadingSaved = false; });
+      }
+      wrap.addEventListener('toggle', function () {
+        if (!wrap.isConnected) return;
+        S.savedOpen = wrap.open;
+        if (wrap.open) load();
+      });
+      wrap.appendChild(list); card.appendChild(wrap);
+      if (wrap.open) load();
+    }
     function paintAsk(box) {
       var c = S.compose || (S.compose = blankCompose(S.prefs.lastKind));
       var card = el('div', 'vcAsk');
       paintAiSend(card);
+      paintSavedQuestions(card);
       // 🎙 From what was just said (v1.222.0).
       if (typeof env.makeQuestion === 'function') {
         var fromTalk = el('div', 'vcTalkLink');
@@ -10131,9 +10499,9 @@
         var ref = randomId('i');
         S.images[ref] = c.img;
         img = { ref: ref, n: chunkImage(c.img, ref).length };
-        if (typeof env.savePhoto === 'function') Promise.resolve(env.savePhoto(S.session.epoch, ref, c.img)).catch(function () {});
+        savePicture(ref, c.img);
       }
-      var cz = c.kind === 'cloze' ? clozeFrom(c.model, c.gapPick) : null;
+      var cz = c.kind === 'cloze' ? (c.from === 'book' && c.parts ? cleanCloze(c.parts, c.keys) : clozeFrom(c.model, c.gapPick)) : null;
       if (c.kind === 'cloze' && !cz) { say('Tap at least one word of the answer to blank it out.'); return; }
       var q = cleanQuestion({
         id: randomId('q'), kind: c.kind, text: c.text, options: c.options, answer: c.answer,
@@ -10145,6 +10513,8 @@
       });
       if (!q) { say(img && c.imgHidden ? 'The class will not see the picture, so the question needs its words too. Type them, or let the class see the picture.' : c.kind === 'mcq' ? 'A multiple-choice question needs a question (or a picture) and at least two options.' : 'Type the question, or add a picture, first.'); return; }
       S.session = Object.assign({}, S.session, { questions: S.session.questions.concat([q]) });
+      if (!S.session.delivered) S.session.delivered = {};
+      S.session.delivered[q.id] = [];
       saveSoon();
       pushQuestion(q);
       if (S.pv) { S.pv.pin = ''; S.pv.draftQ = null; S.pv.draftImg = ''; S.pv.min = false; }
@@ -10349,7 +10719,10 @@
       }).then(function () {
         S.aiBusy = Math.max(0, S.aiBusy - 1);
         S.aiMarking[qid] = Math.max(0, (S.aiMarking[qid] || 0) - batch.length);
-        if (S.session && S.session.epoch === epoch) { paintSide(true); layout(); }
+        if (S.session && S.session.epoch === epoch) {
+          if (S.session.endedAt) { saveNow(); learnSync(false); }
+          paintSide(true); layout();
+        }
         if (S.aiq[qid]) aiFlush(qid);
       });
     }
@@ -10382,9 +10755,12 @@
       if (S.images[ref]) { img.src = S.images[ref]; return; }
       img.alt = 'Loading the photo…';
       if (typeof env.loadPhoto !== 'function' || !S.session) return;
+      var images = S.images;
       Promise.resolve(env.loadPhoto(S.session.epoch, ref)).then(function (d) {
-        if (d && validImage(d)) { S.images[ref] = d; img.src = d; }
-      }, function () {});
+        if (images !== S.images) return;
+        if (validImage(d)) { images[ref] = d; img.src = d; }
+        else img.alt = 'Picture unavailable';
+      }, function () { img.alt = 'Picture unavailable'; });
     }
     /* ---------- 🔮 Predict cards: ask again, and who changed their mind (v1.222.0) ---------- */
     function askAgain(q) {
@@ -10513,6 +10889,7 @@
         if (!q.revealed) acts.appendChild(btn('vcPrimary', '💡 Show the answer', 'Close the question and show everyone the answer', function () { revealQuestion(q); }));
         head.appendChild(acts);
       }
+      if (!S.demo && env.pastLessons) head.appendChild(saveQuestionButton(q));
       box.appendChild(head);
 
       // The live tally: ✓ ◐ ✗ ? ⏳ — tap a chip to see who.
@@ -10675,6 +11052,17 @@
         });
         if (e.pts) tools.appendChild(el('span', 'vcStar', '⭐ ' + e.pts));
         row.appendChild(tools);
+        var comment = el('input', 'vcFeedbackComment');
+        comment.type = 'text';
+        comment.maxLength = 400;
+        comment.value = e.comment || '';
+        comment.placeholder = 'Add feedback for this answer';
+        comment.setAttribute('aria-label', 'Feedback for ' + p.name + ' on Q' + q.n);
+        comment.addEventListener('input', function () {
+          var latest = entryOf(q.id, id);
+          if (latest && latest.aid === e.aid) setEntry(q.id, id, Object.assign({}, latest, { comment: oneLine(comment.value, 400) }));
+        });
+        row.appendChild(comment);
         list.appendChild(row);
       });
       box.appendChild(list);
@@ -11126,7 +11514,7 @@
       }, function () { S.progressState = 'failed'; });
     }
     function updateProgress(force) {
-      if (S.progressState !== 'ready' || !S.session || typeof env.saveProgress !== 'function') return;
+      if (S.reviewing || S.progressState !== 'ready' || !S.session || typeof env.saveProgress !== 'function') return;
       if (!force && now() - (S.progressSavedAt || 0) < 60000) return;
       S.progressSavedAt = now();
       S.progress = progressMerge(S.progress, S.session, S.session.endedAt || now());
@@ -11134,7 +11522,7 @@
     }
     function historyOf(identity) {
       loadAbsences();
-      var hist = S.progressState === 'ready' ? historyFor(S.progress, identity, S.session.epoch, 8) : [];
+      var hist = S.progressState === 'ready' ? historyFor(S.progress, identity, S.session.epoch, 8).filter(function (item) { return item.e < S.session.epoch; }) : [];
       return historyWithAbsences(hist, absencesOf(identity), S.session.startedAt || now(), 5);
     }
     function reportFor(identity) {
@@ -11142,12 +11530,74 @@
       if (r && r.edited) return r.text;
       return reportText(S.session, identity, S.session.endedAt || now(), centreName(), historyOf(identity));
     }
-    // The email: the full performance card, unless the teacher rewrote the
-    // words — then exactly their words, as they wrote them.
-    function reportMailHtml(identity, text) {
-      var r = S.reports[identity];
-      if (r && r.edited) return reportHtml(text);
-      return reportCardHtml(S.session, identity, S.session.endedAt || now(), centreName(), historyOf(identity));
+    function paintFeedback(wrap, p) {
+      var record = participation(S.session, p.identity, S.session.endedAt || now());
+      if (!record || !record.rows.length) return;
+      var detail = el('details', 'vcArchive vcFeedback');
+      detail.open = S.reviewing;
+      detail.appendChild(el('summary', null, 'Review ' + record.rows.length + (record.rows.length === 1 ? ' question' : ' questions') + ' & marking'));
+      var list = el('div', 'vcArchiveList');
+      function draw() {
+        if (!detail.open || list.childNodes.length) return;
+        record.rows.forEach(function (row) {
+          var q = row.q, e = row.entry;
+          var item = el('section', 'vcQuestionRecord');
+          var bar = el('div', 'vcRow');
+          bar.appendChild(el('b', null, 'Q' + q.n + ' · ' + KIND_LABEL[q.kind]));
+          if (!S.demo && env.pastLessons) bar.appendChild(saveQuestionButton(q));
+          item.appendChild(bar);
+          item.appendChild(el('p', 'vcRecordText', feedbackPrompt(q)));
+          function picture(ref, caption) {
+            var pic = el('img', 'vcRecordPic');
+            pic.alt = caption;
+            photoFor(ref, pic);
+            pic.addEventListener('click', function () { if (S.images[ref]) openBigPhoto(S.images[ref]); });
+            item.appendChild(pic);
+          }
+          if (studentImageRef(q)) picture(q.img.ref, 'Question');
+          feedbackDetail(row, S.session.endedAt).forEach(function (line) { item.appendChild(el('p', 'vcRecordText', line)); });
+          if (row.photo) picture(e.ph, 'Photo of working');
+          if (e) {
+            var log = [];
+            if (e.auto != null) log.push('Answer key ' + markWord(e.auto));
+            if (e.ai) log.push('AI ' + markWord(provisionalOf(e)) + ' ' + (e.ai.why || ''));
+            if (e.ok != null) log.push('Final mark ' + markWord(e.ok));
+            if (log.length) item.appendChild(el('p', 'vcMuted', 'Marking record · ' + log.join(' · ')));
+            (e.attempts || []).forEach(function (attempt, i) {
+              var line = 'Earlier answer ' + (i + 1) + ' · ' + answerText(q, attempt.v) + ' ' + markWord(markOf(attempt));
+              if (attempt.ai && attempt.ai.why) line += ' · ' + attempt.ai.why;
+              if (attempt.comment) line += ' · ' + attempt.comment;
+              item.appendChild(el('p', 'vcRecordText vcMuted', line));
+              if (attempt.ph) picture(attempt.ph, 'Earlier working');
+            });
+          }
+          list.appendChild(item);
+        });
+      }
+      detail.appendChild(list); detail.addEventListener('toggle', draw); wrap.appendChild(detail); draw();
+    }
+
+    async function inlinePicture(picture, epoch, images) {
+      var data = images[picture.ref] || (env.loadPhoto && await env.loadPhoto(epoch, picture.ref));
+      if (!validImage(data)) throw new Error('Unable to load ' + picture.label + '. Retry when the picture is available.');
+      // Keep the full original in the lesson. Only scale the email copy.
+      if (data.length > 330000 || data.indexOf('data:image/webp') === 0) {
+        var image = new Image();
+        image.src = data;
+        await image.decode();
+        var canvas = document.createElement('canvas');
+        for (var max = 1200; max >= 400; max -= 200) {
+          var scale = Math.min(1, max / Math.max(image.naturalWidth, image.naturalHeight));
+          canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+          var ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+          data = canvas.toDataURL('image/jpeg', 0.78);
+          if (data.length <= 330000) break;
+        }
+      }
+      return { cid: picture.cid, mime: data.split(';')[0].slice(5), data: data.split(',')[1] };
     }
     // 📈 The measures for one child, as the teacher sees them before sending.
     function perfPanel(p) {
@@ -11209,23 +11659,23 @@
     }
     function paintReports(box) {
       var s = S.session;
-      var people = roster(s);
+      var people = roster(s).filter(function (p) { return !S.reviewId || p.identity === S.reviewId; });
       loadProgress();
       updateProgress(false);
-      paintAbsentNote(box);
-      if (people.length) paintLearnNote(box);
+      if (!S.reviewId) paintAbsentNote(box);
+      if (people.length && !S.reviewId) paintLearnNote(box);
       if (!people.length) {
         box.appendChild(el('p', 'vcMuted vcEmptySide', 'Each student who joins gets a summary here: time in class, every answer, marks and hands raised — ready to send to their parent.'));
         return;
       }
       var intro = el('div', 'vcRepIntro');
-      intro.appendChild(el('p', 'vcMuted', 'A performance report for each student’s parent: time in class, answers and marks, answer speed, focus and their recent live lessons. Emails go from admin@polymathlc.com.sg. Nothing is sent until you press Send.'));
+      intro.appendChild(el('p', 'vcMuted', 'Each family receives only their child’s questions, answers, final marks and feedback. Large picture reports may arrive in numbered parts.'));
       var allRow = el('div', 'vcRow vcSmall');
       allRow.appendChild(btn('', '⧉ Copy all', 'Copy every report', function () {
         copyText(people.map(function (p) { return reportFor(p.identity); }).join('\n\n— — —\n\n')).then(function () { say('Every report copied.'); });
       }));
       if (typeof env.sendEmail === 'function' && !S.demo) allRow.appendChild(btn('vcPrimary', '✉ Send to every parent', null, function () { sendAll(people); }));
-      intro.appendChild(allRow);
+      if (!S.reviewId) intro.appendChild(allRow);
       if (S.demo) intro.appendChild(el('p', 'vcNote vcDemoNote', DEMO_WORDS.email));
       box.appendChild(intro);
 
@@ -11249,7 +11699,7 @@
           if (lvc && lvc.count) chips.push('left ' + lvc.count + '×' + (lvc.flagged ? ' ⚠ ' + lvc.flagged : ''));
           if (chips.length) head.appendChild(el('span', 'vcRepChips', chips.join('  ·  ')));
         }
-        if (sent) head.appendChild(el('span', 'vcTag ok', '✓ sent ' + new Date(sent.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
+        if (sent) head.appendChild(el('span', 'vcTag ok', '✓ queued ' + new Date(sent.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
         row.appendChild(head);
         if (open) row.appendChild(reportEditor(p));
         list.appendChild(row);
@@ -11260,6 +11710,7 @@
       var wrap = el('div', 'vcRepBody');
       var id = p.identity;
       wrap.appendChild(perfPanel(p));
+      paintFeedback(wrap, p);
       var noteLab = el('label', 'vcField');
       noteLab.appendChild(el('span', null, 'Your note to the parent (optional)'));
       var note = el('input'); note.type = 'text'; note.value = (S.session.notes || {})[id] || '';
@@ -11277,7 +11728,11 @@
         saveSoon();
         if (!(S.reports[id] && S.reports[id].edited)) ta.value = reportFor(id);
       });
-      ta.addEventListener('input', function () { S.reports[id] = { edited: true, text: ta.value }; });
+      ta.addEventListener('input', function () {
+        S.reports[id] = { edited: true, text: ta.value };
+        S.session.reportEdits = S.reports;
+        saveSoon();
+      });
       var toLab = el('label', 'vcField');
       toLab.appendChild(el('span', null, 'Parent’s email'));
       var to = el('input'); to.type = 'text'; to.placeholder = 'Loading the family’s email…';
@@ -11289,15 +11744,14 @@
       });
       var row = el('div', 'vcRow');
       row.appendChild(btn('', '⧉ Copy', null, function () { copyText(ta.value).then(function () { say('Report copied.'); }); }));
-      if (S.reports[id] && S.reports[id].edited) row.appendChild(btn('', '↺ Rebuild', 'Throw away your edits and build the report again', function () { delete S.reports[id]; ta.value = reportFor(id); paintSide(); }));
-      if (typeof env.sendEmail === 'function') {
+      if (S.reports[id] && S.reports[id].edited) row.appendChild(btn('', '↺ Rebuild', 'Throw away your edits and build the report again', function () { delete S.reports[id]; saveSoon(); ta.value = reportFor(id); paintSide(); }));
+      if (S.sending[id]) row.appendChild(el('span', 'vcMuted', 'Preparing email…'));
+      else if (typeof env.sendEmail === 'function') {
         // A copy to the teacher's own inbox first, to see exactly what the parent will get.
         row.appendChild(btn('', '✉ Test to me', 'Email this report to yourself only, to check it before a parent sees it', function () {
-          var text = ta.value;
-          Promise.resolve(env.sendEmail({ to: [], test: true, subject: '[Test] ' + subjectFor(p), text: text, html: reportMailHtml(id, text), rosterId: p.rosterId || '', epoch: S.session.epoch }))
-            .then(function (res) { say('✓ Test sent to ' + ((res && res.to && res.to.join(', ')) || 'you') + '.'); }, function (e) { say('The test could not be sent: ' + ((e && e.message) || e)); });
+          sendOne(p, [], ta.value, true);
         }));
-        row.appendChild(btn('vcPrimary', '✉ Send', 'Email this report to the parent', function () {
+        if (!S.demo) row.appendChild(btn('vcPrimary', '✉ Send to parent', 'Email this report to the parent', function () {
           var addrs = to.value.split(/[,;\s]+/).map(function (x) { return x.trim(); }).filter(function (x) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x); }).slice(0, 4);
           if (!addrs.length) { say('Type the parent’s email first.'); to.focus(); return; }
           if (!root.confirm('Send ' + p.name + '’s report to ' + addrs.join(', ') + '?')) return;
@@ -11307,22 +11761,54 @@
       wrap.appendChild(row);
       return wrap;
     }
-    function sendOne(p, addrs, text) {
+    async function sendOne(p, addrs, text, test) {
+      if (!isTeacher() || !S.session || (S.demo && !test) || S.sending[p.identity]) return false;
+      var s = S.session, id = p.identity, view = S.sending, cache = S.images;
+      var rows = participation(s, id, s.endedAt || now()).rows;
+      if (rows.some(function (r) { return S.aiq[r.q.id] || S.aiMarking[r.q.id]; })) {
+        say('Marking is still in progress. Send once the marks are ready.'); return false;
+      }
+      var subject = subjectFor(p), history = historyOf(id);
+      var edited = S.reports[id] && S.reports[id].edited ? text : null;
+      var key = (test ? 'test-' : 'parent-') + id;
+      var request = S.mailAttempts[key] || (S.mailAttempts[key] = randomId('mail'));
+      view[id] = true;
       updateProgress(true);
-      var job = Promise.resolve(env.sendEmail({ to: addrs, subject: subjectFor(p), text: text, html: reportMailHtml(p.identity, text), rosterId: p.rosterId || '', epoch: S.session.epoch }));
-      return job.then(function () {
-        recordSent(p.identity, addrs);
-        say('✓ Sent ' + p.name + '’s report.');
-        paintSide();
+      paintSide(true);
+      try {
+        var pictures = {};
+        for (var row of rows) {
+          for (var picture of feedbackPictures(row)) {
+            pictures[picture.cid] = await inlinePicture(picture, s.epoch, cache);
+          }
+        }
+        var parts = feedbackParts(s, id, s.endedAt || now(), centreName(), history, pictures, edited);
+        for (var i = 0; i < parts.length; i++) {
+          if (!isTeacher() || view !== S.sending || (S.demo && !test)) throw new Error('The lesson changed. Reopen the report to continue.');
+          var suffix = parts.length > 1 ? ' (' + (i + 1) + '/' + parts.length + ')' : '';
+          await env.sendEmail(Object.assign(parts[i], {
+            to: addrs, test: !!test, subject: (test ? '[Test] ' : '') + subject + suffix,
+            rosterId: p.rosterId || '', epoch: s.epoch, requestId: request + '-' + i
+          }));
+        }
+        if (view !== S.sending) return true;
+        delete S.mailAttempts[key];
+        if (!test) recordSent(id, addrs);
+        say(test ? '✓ Test queued for your inbox.' : '✓ Queued ' + p.name + '’s report.');
         return true;
-      }, function (e) {
-        say('The report could not be sent: ' + ((e && e.message) || e));
+      } catch (e) {
+        say('The report could not be sent. ' + (e.message || e));
         return false;
-      });
+      } finally {
+        delete view[id];
+        if (view === S.sending) paintSide(true);
+      }
     }
     function sendAll(people) {
+      var view = S.sending;
       Promise.all(people.map(function (p) { return emailsFor(p).then(function (list) { return { p: p, to: list }; }); })).then(function (rows) {
-        var ready = rows.filter(function (r) { return r.to.length && !sentOf(r.p.identity); });
+        if (view !== S.sending || !isTeacher() || S.demo) return;
+        var ready = rows.filter(function (r) { return r.to.length && !view[r.p.identity] && !sentOf(r.p.identity); });
         var missing = rows.filter(function (r) { return !r.to.length; }).map(function (r) { return r.p.name; });
         if (!ready.length) { say(missing.length ? 'No emails on file for ' + missing.join(', ') + '.' : 'Every report has been sent already.'); return; }
         var msg = 'Send ' + ready.length + ' report' + (ready.length === 1 ? '' : 's') + ' to the parents of ' + ready.map(function (r) { return r.p.name; }).join(', ') + '?' +
@@ -11330,9 +11816,12 @@
         if (!root.confirm(msg)) return;
         var chain = Promise.resolve(0);
         ready.forEach(function (r) {
-          chain = chain.then(function (n) { return sendOne(r.p, r.to, reportFor(r.p.identity)).then(function (ok) { return n + (ok ? 1 : 0); }); });
+          chain = chain.then(function (n) {
+            if (view !== S.sending || !isTeacher() || S.demo || sentOf(r.p.identity)) return n;
+            return sendOne(r.p, r.to, reportFor(r.p.identity)).then(function (ok) { return n + (ok ? 1 : 0); });
+          });
         });
-        chain.then(function (n) { say('✓ Sent ' + n + ' of ' + ready.length + ' reports.'); });
+        chain.then(function (n) { say('Queued ' + n + ' of ' + ready.length + ' reports.'); });
       });
     }
 
@@ -11346,11 +11835,15 @@
       clear(S.body);
       var wrap = el('div', 'vcEndedWrap');
       var top = el('div', 'vcCard vcEndedTop');
-      top.appendChild(el('h3', null, '🎉 The class has ended'));
+      top.appendChild(el('h3', null, S.reviewing ? lessonName({ epoch: S.epoch, label: S.slotLabel }) : '🎉 The class has ended'));
       var people = roster(S.session);
-      top.appendChild(el('p', 'vcMuted', people.length + ' student' + (people.length === 1 ? '' : 's') + ' · ' + S.session.questions.length + ' question' + (S.session.questions.length === 1 ? '' : 's') + ' · the record is saved.'));
+      if (!S.reviewId) top.appendChild(el('p', 'vcMuted', people.length + ' student' + (people.length === 1 ? '' : 's') + ' · ' + S.session.questions.length + ' question' + (S.session.questions.length === 1 ? '' : 's') + (S.saveError ? ' · Save failed. Retry in Reports.' : '')));
       var row = el('div', 'vcRow');
-      row.appendChild(btn('', '▶ Start another class', null, function () { S.session = null; S.reports = {}; openTeacher(); }));
+      row.appendChild(btn('', S.reviewing ? 'Back to live class' : '▶ Start another class', null, async function () {
+        if (S.saveTimer && !(await saveNow())) return;
+        if (!S.demo && (!S.reviewing || S.learnTimer)) learnSync(false);
+        S.session = null; resetLessonView(); openTeacher();
+      }));
       row.appendChild(btn('', 'Close', null, function () { close(); }));
       top.appendChild(row);
       wrap.appendChild(top);
@@ -11372,6 +11865,10 @@
     }
     function close() {
       S.seq++;
+      if (S.mode === 'ended' && isTeacher() && S.session) {
+        if (S.saveTimer) saveNow();
+        if (!S.reviewing || S.learnTimer) learnSync(false);
+      }
       if (S.room) {
         S.leaving = true;
         if (S.role === 'teacher') saveNow();
@@ -11419,6 +11916,7 @@
 
     return {
       open: open,
+      reviewLesson: reviewLesson,
       close: close,
       roleChanged: roleChanged,
       isOpen: function () { return S.mode !== 'closed'; },

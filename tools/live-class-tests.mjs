@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.251.0');
+  assert.equal(P.VERSION, '1.252.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.251\.0/);
+  assert.match(html, /live-class\.js\?v=1\.252\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -366,9 +366,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.251.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.252.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.251\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.252\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -1098,7 +1098,7 @@ test('📈 the report: tracking lines and recent lessons in the words, a card in
   assert.match(html, /90%/);
   assert.match(html, /Fully focused/);
   assert.match(html, /Recent live lessons/);
-  assert.match(html, /\(today\)/);
+  assert.match(html, /\((?:today|this lesson)\)/);
   assert.match(html, /How we measure/);
   assert.equal(P.reportCardHtml(s, 'r:nobody_x', end), '');
 });
@@ -2725,4 +2725,90 @@ test('🪟 a student\'s window opens full size the first time they get in', () =
   assert.equal(P.joinView('teacher', false, false), '');
   assert.match(src, /if \(joinView\(S\.role, !!S\.demoAs, S\.joinedFull\)\) \{ S\.joinedFull = true; S\.view = 'full'; S\.lastOpenView = 'full'; \}\s*\n\s*paintLive\(\);/);
   assert.match(src, /function openStudent\(\) \{\s*\n\s*S\.joinedFull = false;/);
+});
+
+test('feedback keeps every revision, final marker and AI comment, and isolates each child', () => {
+  const id = 'r:famA_s1', other = 'g:anon12345';
+  const s = learnLesson();
+  const original = s.answers.q3[id];
+  original.ai = { v: 'wrong', why: 'First attempt' };
+  const revised = P.recordAnswer(s, id, { qid: 'q3', aid: 'a5', v: 'Conduction <hot> ' + 'z'.repeat(980), ph: 'p5' }, 6200).session;
+  assert.equal(P.recordAnswer(revised, id, { qid: 'q3', aid: 'a3', v: 'old' }, 6300).reason, 'duplicate');
+  assert.equal(P.recordAnswer(revised, other, { qid: 'q3', aid: 'a6', v: 'other' }, 6400).fresh, false);
+  const e = revised.answers.q3[id];
+  assert.equal(e.attempts[0].ai.why, 'First attempt');
+  Object.assign(e, { by: 'ai', ok: 'partial', pts: 2, ai: { v: 'partial', why: 'Mention the direction.' }, comment: 'Add a comparison.' });
+  revised.questions[2].text = 'Explain why ' + 's'.repeat(1000);
+  revised.questions[2].img = { ref: 'i3', n: 1 };
+  revised.questions[2].imgHidden = true;
+  revised.endedAt = 9000;
+  const r = P.learnRows(revised, id, 9000)[2];
+  assert.equal(r.by, 'ai');
+  assert.equal(r.confirmed, true);
+  assert.equal(r.why, 'Mention the direction.');
+  const txt = P.reportText(revised, id, 9000);
+  for (const part of ['s'.repeat(1000), 'z'.repeat(980), 'Mention the direction.', 'Add a comparison.', 'Points earned: 2', 'A. Wood', 'B. Iron']) assert.ok(txt.includes(part), part);
+  const html = P.reportCardHtml(revised, id, 9000);
+  assert.ok(html.includes('&lt;hot&gt;'));
+  assert.match(html, /cid:work-q3/);
+  assert.doesNotMatch(html, /cid:question-q3|First attempt/);
+  assert.doesNotMatch(P.reportCardHtml(revised, other, 9000), /direction|comparison|hot|cid:work-q3/);
+  e.by = 'teacher'; e.ok = true; e.held = true;
+  const updated = P.learnRows(revised, id, 9000)[2];
+  assert.deepEqual([updated.m, updated.system, updated.why], ['correct', 'partial', 'Mention the direction.']);
+  assert.doesNotMatch(P.reportText(revised, id, 9000), /Mention the direction/);
+  const print = P.learnPrint(P.learnPlan(revised, 9000));
+  e.comment = 'A different note';
+  assert.notEqual(P.learnPrint(P.learnPlan(revised, 9000)), print);
+});
+
+test('a late joiner keeps received questions, including a pending answer, and no others', () => {
+  const s = learnLesson(), id = 'g:anon12345';
+  s.people[id].joinedAt = 90000;
+  s.delivered = { q1: [], q2: [id], q3: [id], q4: [] };
+  const rows = P.learnRows(s, id, 91000);
+  assert.deepEqual(plain(rows.map(r => r.qid)), ['q1', 'q2']);
+  assert.equal(P.participation(s, id, 91000).asked, 2);
+  assert.equal(rows[1].m, 'none');
+});
+
+test('picture reports split on whole questions and reject missing pictures', () => {
+  const s = learnLesson(), id = 'r:famA_s1';
+  const pics = {};
+  for (const q of s.questions) {
+    q.img = { ref: 'i' + q.id, n: 1 };
+    const cid = 'question-' + q.id;
+    pics[cid] = { cid, data: 'a'.repeat(300000), mime: 'image/jpeg' };
+  }
+  const messages = P.feedbackParts(s, id, 9000, 'School', [], pics);
+  assert.equal(messages.length, 2);
+  assert.deepEqual(plain(messages.flatMap(m => m.images.map(x => x.cid))), Object.keys(pics));
+  for (const m of messages) {
+    assert.ok(Buffer.byteLength(JSON.stringify(m)) < 880000);
+    m.images.forEach(pic => assert.ok(m.html.includes('cid:' + pic.cid)));
+  }
+  assert.throws(() => P.feedbackParts(s, id, 9000, 'School', [], {}), /Unable to load/);
+});
+
+test('an oversized lesson and its saved questions round trip through one atomic batch', async () => {
+  const docs = new Map();
+  const ref = path => ({
+    id: path, collection: c => ({ doc: id => ref(path + '/' + c + '/' + (id || 'unique')) }),
+    get: async () => ({ exists: docs.has(path), data: () => docs.get(path), ref: ref(path) })
+  });
+  const db = { batch() {
+    const writes = [];
+    return { set: (doc, data) => writes.push([doc.id, data]), commit: async () => writes.forEach(([k, v]) => docs.set(k, v)) };
+  } };
+  const firebase = { firestore: { FieldValue: { serverTimestamp: () => 100 } } };
+  const code = glue.slice(glue.indexOf('async function liveClassReadRecord'), glue.indexOf('async function liveClassPastLessons'));
+  const { save, load } = new Function('db', 'firebase', 'liveClassDoc', code + ';return {save:liveClassSaveSession,load:liveClassLoadSession}')(db, firebase, ref);
+  const session = learnLesson();
+  session.savedQuestions = ['q1'];
+  session.answers.q3['r:famA_s1'].v = '学🪴'.repeat(180000);
+  await save('123', session);
+  assert.ok(docs.get('123').parts > 1 && docs.get('123').hasSaved);
+  assert.deepEqual(await load('123'), plain(session));
+  docs.delete('123/photos/record.0');
+  await assert.rejects(load('123'), /reopen/);
 });
