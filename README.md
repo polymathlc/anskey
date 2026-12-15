@@ -5,6 +5,16 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🙋 v1.255.0 — Guests ask to join and the teacher lets them in (no more password)
+
+- Zhi Kai (16 Dec 2026): "Have a pop up to request signing in rather than have a password. When students use live lesson I will have a pop up that shows that someone is requesting to join if they never use log in. They enter their name then click request entry then click approve." Then: "Just scrap the password system."
+- **The child** (no login, on 🏫 Centre guest sign-in) taps their name — or ➕ types it with a level — and presses **🙋 Request entry**. The window says **"Waiting for your teacher…"** and checks every few seconds. **Cancel request**, ✕ or Escape takes the request back.
+- **The teacher** gets a **🙋 Asking to join** pop-up at the top right of Ans Key, above everything (the live lesson window included): each child's name, whether the name is on this class list / a make-up / added earlier / a new name, the level and how long ago they asked, with **✓ Let in** and **✕ Decline**, and **✓ Let all N in** when several ask at once. ▁ folds it to a pill (it opens again when another child asks), 🔔 / 🔕 is a soft chime, and the tab title shows how many are waiting.
+- **✓ Let in**: the child's device is signed in as before (their own roster account, marked here; or a name added for the day). **✕ Decline**: the child is told, and pointed to Google sign-in if learning online. Nobody answers in ten minutes: the child can Ask again.
+- **The 🔑 guest password is gone** (the 3131 default, the teacher's own, "Remember on this device until tonight" and its day tickets, the wrong-password counter, and the 🔑 box in 🎥 Live class options). The "Where are you right now?" question is gone too — the teacher's yes is now the gate.
+- Kept from v1.250.0: the start screen's two doors (💻 **Online or at home** → *Sign in with Google*, the main button; 🏫 **In class at the centre** → *Centre guest sign-in*, "You ask, and your teacher lets you in"), the window title **🏫 Centre guest sign-in**, and its amber strip "Only for students sitting in class at the Polymath centre. Learning online or at home? Sign in with Google instead."
+- Server: the `guest` action has `request` / `wait` / `cancel` (and refuses the old password `enter` / `add` with "reload"); the teacher's `guestreq` action lists, approves and declines. Only the device that asked can collect a yes, once. Deployed by the functions workflow on merge.
+
 ## 🖥 v1.253.0 — Share your entire screen, a window or a tab, and switch while sharing
 
 - Zhi Kai (15 Dec 2026): "when I share screen, they do not allow me to select the screen. There was a missing button to select that screen." The big Share buttons asked Chrome for this tab only, so Chrome showed "Share this tab?" with nothing to choose.
@@ -344,6 +354,8 @@ it uses the profile the server sent at sign-in. A child /office has no level for
   that child's screen only, and they can reply. Quick lines (*Please unmute and answer*, *Great work!*…) are one tap.
 
 ## 🔑 v1.227.0 — Guest sign-in: your password lets them in, and nothing waits for approval
+
+> **Replaced in v1.255.0:** the password below is gone; children press 🙋 Request entry and you let them in from the pop-up. The "no registration" part still holds.
 
 - **Every guest sign-in asks for the teacher's password**, typed by you on the child's device. It is **3131** until you
   change it. Tapping a name or adding one shows a 🔑 *Teacher's password* box first; a wrong password signs nobody in.

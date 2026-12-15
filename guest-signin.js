@@ -31,18 +31,38 @@
    Everything is written with textContent. Keys pressed in the window stop at
    `.gsBack`; Escape closes it.
 
-   🔑 v1.227.0 — THE TEACHER'S PASSWORD. Signing in (a name tapped or typed,
-   never the list itself) needs the guest password, typed by the teacher on
-   the child's device: that typing is the teacher's approval, so nothing
-   afterwards (My Hero included) asks for one. The SERVER checks it, against a
-   keyed hash; this file never knows what it is. "Remember on this device
-   until tonight" keeps the server's day TICKET (env.ticket / env.remember),
-   never the password, and a ticket the server no longer takes is forgotten.
+   🔑 v1.227.0 had the teacher type a guest password on the child's device.
+   It is GONE (v1.255.0): see below.
+
+   🏫 v1.250.0 — CENTRE ONLY, AND IT SAYS SO. Zhi Kai, 14 Dec 2026: "The
+   guest system many students use they should not be using unless they are
+   physical students. Make the option of writing guest clearer so students
+   don't use it if they are online students."
+   - The window is "🏫 Centre guest sign-in", and every screen carries the
+     amber strip (`.gsOnly`): "Only for students sitting in class at the
+     Polymath centre. Learning online or at home? Sign in with Google
+     instead." with its own Sign in with Google button.
+   - The words live in `CENTRE_ONLY` (pure), so the tests read the same ones.
+
+   🙋 v1.255.0 — THE TEACHER LETS THEM IN. Zhi Kai, 16 Dec 2026: "Have a pop
+   up to request signing in rather than have a password … They enter their
+   name then click request entry then click approve." and "Just scrap the
+   password system."
+   - No password, no ticket, no "Where are you?" question: a child taps (or
+     types) their name and presses 🙋 Request entry (`request`). The window
+     shows "Waiting for your teacher" (`paintWaiting`) and asks the server
+     again every few seconds (`wait`, `waitDelay`). The teacher's pop-up
+     (guest-requests.js) says yes or no.
+   - Yes: the server hands THIS device its token, once, and the glue signs in
+     exactly as before. No: `paintDeclined` (online? Sign in with Google).
+     Nobody answered: `paintExpired` (Ask again). Cancel, ✕ or Escape while
+     waiting takes the request back (`cancel`), so the teacher's pop-up never
+     shows a child who has gone.
+   - A dropped wifi never ends the wait: a failed ask is tried again, slower.
 
    create(env):
      env.call(op, body)  → Promise of the `guest` action's answer
-     env.ticket()        → today's remembered ticket, or ''
-     env.remember(t)     → keep a ticket for today ('' forgets it)
+                           (op: list | request | wait | cancel)
      env.signIn(res)     → Promise; signs in with res.token (glue)
      env.google()        → the ordinary Google sign-in
      env.toast(text)
@@ -97,7 +117,8 @@
     if (code === 'no_lesson') return 'closed';
     if (code === 'guest_off') return 'off';
     if (code === 'guest_gone' || code === 'wrong_list' || code === 'not_on_roster') return 'reload';
-    if (code === 'code_required' || code === 'code_wrong') return 'code';
+    // 🙋 The request is no longer there (a new day, used, another device): ask again.
+    if (code === 'request_gone' || code === 'request_used') return 'again';
     return 'say';
   }
   function welcomeText(me) {
@@ -105,8 +126,6 @@
     var first = oneLine(me.name, NAME_MAX).split(' ')[0];
     return 'Welcome, ' + first + '! You are signed in as ' + whoLine(me) + '. Pick a worksheet from 📚.';
   }
-  // What is typed as the password: digits only, at most 8.
-  function cleanCode(v) { return String(v == null ? '' : v).replace(/\D+/g, '').slice(0, 8); }
   function countdown(ms) {
     var m = Math.ceil(Math.max(0, ms) / 60000);
     if (m <= 1) return 'in a minute';
@@ -115,9 +134,60 @@
     return 'in ' + h + ' h' + (r ? ' ' + r + ' min' : '');
   }
 
+  /* 🏫 v1.250.0 — who guest sign-in is for, in the words every screen uses.
+     One place for them, so the window, the tests and the browser check all
+     agree on what a child reads. */
+  var CENTRE_ONLY = Object.freeze({
+    title: '🏫 Centre guest sign-in',
+    ariaLabel: 'Centre guest sign-in — only for students in class at the centre',
+    strip: 'Only for students sitting in class at the Polymath centre.',
+    stripOnline: 'Learning online or at home? Sign in with Google instead.',
+    stripButton: 'Sign in with Google',
+    stripButtonTitle: 'Online students: sign in with your own Google account'
+  });
+
+  /* 🙋 v1.255.0 — asking the teacher, in the words every screen uses. */
+  var REQUEST = Object.freeze({
+    lead: 'Tap your name, then press Request entry. Your teacher lets you in.',
+    pickFirst: 'Tap your name first',
+    button: '🙋 Request entry',
+    addButton: '🙋 Request entry',
+    waitHead: 'Waiting for your teacher…',
+    waitLead: 'Your teacher can see your name and will let you in. Keep this page open.',
+    cancel: 'Cancel request',
+    noHead: 'Your teacher did not let you in',
+    noLead: 'Guest sign-in is only for students in class at the centre. Learning online? Sign in with your own Google account.',
+    lateHead: 'Your teacher has not answered',
+    lateLead: 'Nobody let you in after ten minutes. Ask again, or put your hand up.',
+    askAgain: '🙋 Ask again',
+    back: '← Back to the list',
+    lost: 'Lost the connection. Still trying…'
+  });
+  // How long to wait before asking again: every 2.5 s, slower after failures (≤ 15 s).
+  var WAIT_MS = 2500;
+  function waitDelay(fails) {
+    var n = Math.max(0, Math.floor(Number(fails) || 0));
+    return Math.min(15000, WAIT_MS * Math.pow(2, Math.min(n, 3)));
+  }
+  // "Asked just now" / "Asked 3 min ago".
+  function agoText(ms) {
+    var s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    if (s < 45) return 'Asked just now.';
+    var m = Math.max(1, Math.round(s / 60));
+    return 'Asked ' + m + ' min ago.';
+  }
+  // The request a body asks for: a tapped name's id, or a typed name and level.
+  function requestBody(kind, pick, name, level) {
+    if (kind === 'pick' && pick && pick.id) return { id: String(pick.id) };
+    var typed = typedName(name);
+    if (!typed) return null;
+    return { name: typed, level: LEVELS.indexOf(level) !== -1 ? level : 'P5' };
+  }
+
   var pure = {
     LEVELS: LEVELS, NAME_MAX: NAME_MAX, oneLine: oneLine, fold: fold, filterNames: filterNames, typedName: typedName,
-    startLevel: startLevel, subjectWord: subjectWord, whoLine: whoLine, errorPlan: errorPlan, welcomeText: welcomeText, countdown: countdown, cleanCode: cleanCode
+    startLevel: startLevel, subjectWord: subjectWord, whoLine: whoLine, errorPlan: errorPlan, welcomeText: welcomeText, countdown: countdown,
+    CENTRE_ONLY: CENTRE_ONLY, REQUEST: REQUEST, WAIT_MS: WAIT_MS, waitDelay: waitDelay, agoText: agoText, requestBody: requestBody
   };
 
   /* ---------------- the window ---------------- */
@@ -138,21 +208,33 @@
 
   function create(env) {
     env = env || {};
-    var S = { back: null, body: null, res: null, query: '', pick: null, adding: false, typed: '', level: '', seq: 0, busy: false, timer: 0, remember: false };
+    var S = { back: null, card: null, body: null, res: null, query: '', pick: null, adding: false, typed: '', level: '', seq: 0, busy: false, timer: 0, req: null };
+
+    // The ordinary Google sign-in, from any screen of this window.
+    function toGoogle() { close(); if (env.google) env.google(); }
 
     function build() {
       if (S.back) return;
       var back = el('div', 'gsBack');
       back.setAttribute('role', 'dialog');
       back.setAttribute('aria-modal', 'true');
-      back.setAttribute('aria-label', 'Guest sign-in');
+      back.setAttribute('aria-label', CENTRE_ONLY.ariaLabel);
       var card = el('div', 'gsCard');
       var head = el('div', 'gsHead');
-      head.appendChild(el('h2', null, '👋 Guest sign-in'));
+      head.appendChild(el('h2', null, CENTRE_ONLY.title));
       var x = btn('gsClose', '✕', 'Close', close);
       x.setAttribute('aria-label', 'Close');
       head.appendChild(x);
       card.appendChild(head);
+      // 🏫 v1.250.0: who this is for, under the title on every screen.
+      var strip = el('div', 'gsOnly');
+      strip.setAttribute('role', 'note');
+      var stripWords = el('div', 'gsOnlyWords');
+      stripWords.appendChild(el('b', 'gsOnlyMain', CENTRE_ONLY.strip));
+      stripWords.appendChild(el('span', 'gsOnlySub', CENTRE_ONLY.stripOnline));
+      strip.appendChild(stripWords);
+      strip.appendChild(btn('gsOnlyGoogle', CENTRE_ONLY.stripButton, CENTRE_ONLY.stripButtonTitle, toGoogle));
+      card.appendChild(strip);
       var body = el('div', 'gsBody');
       card.appendChild(body);
       back.appendChild(card);
@@ -166,7 +248,7 @@
       });
       back.addEventListener('pointerdown', function (e) { if (e.target === back) close(); });
       document.body.appendChild(back);
-      S.back = back; S.body = body;
+      S.back = back; S.card = card; S.body = body;
       // Escape with the focus fallen back to the page (a redraw dropped it)
       // still closes the window, and goes no further.
       document.addEventListener('keydown', function (e) {
@@ -181,22 +263,37 @@
       S.query = ''; S.pick = null; S.adding = false; S.typed = ''; S.level = '';
       load();
     }
+    // 🙋 A request still waiting is taken back, so the teacher's pop-up never
+    // shows a child who has gone. Nothing waits on the answer.
+    function dropRequest() {
+      var req = S.req;
+      S.req = null;
+      if (!req || !req.id) return;
+      Promise.resolve().then(function () { return env.call('cancel', { request: req.id }); }).catch(function () {});
+    }
     function close() {
       S.seq++;
       clearTimeout(S.timer);
       S.busy = false;
+      dropRequest();
       if (S.back) S.back.classList.remove('open');
     }
-    function clear() { while (S.body.firstChild) S.body.removeChild(S.body.firstChild); }
+    // Empties the body for the next screen, and names that screen on the card
+    // (`data-step`).
+    function clear(step) {
+      if (S.card) S.card.setAttribute('data-step', step || 'main');
+      while (S.body.firstChild) S.body.removeChild(S.body.firstChild);
+    }
+
     function paintBusy(text) {
-      clear();
+      clear('busy');
       var box = el('div', 'gsCenter');
       box.appendChild(el('div', 'gsSpin'));
       box.appendChild(el('p', 'gsMuted', text));
       S.body.appendChild(box);
     }
     function paintSay(text, again) {
-      clear();
+      clear('say');
       var box = el('div', 'gsCenter');
       box.appendChild(el('div', 'gsBig', '😕'));
       box.appendChild(el('p', 'gsMsg', text || 'Something went wrong.'));
@@ -265,10 +362,11 @@
 
     function paintList() {
       var res = S.res || {};
-      clear();
+      clear('list');
       var top = el('div', 'gsLesson');
       top.appendChild(el('div', 'gsLessonLabel', res.slotLabel || 'This lesson'));
-      top.appendChild(el('p', 'gsMuted', 'Tap your name. Your parent does not need to sign in.'));
+      // 🙋 v1.255.0: the teacher lets them in (never a password, never "no parent login").
+      top.appendChild(el('p', 'gsMuted gsLead', REQUEST.lead));
       S.body.appendChild(top);
 
       if (S.adding) return paintAdd(res);
@@ -293,13 +391,13 @@
         paintList();
       });
       foot.appendChild(addBtn);
-      var go = btn('btnPrimary gsGo', 'Tap your name first', null, function () { if (S.pick) enter(S.pick); });
+      var go = btn('btnPrimary gsGo', REQUEST.pickFirst, null, function () { if (S.pick) ask('pick', S.pick, '', ''); });
       foot.appendChild(go);
       S.body.appendChild(foot);
 
       function syncGo() {
         go.disabled = !S.pick;
-        go.textContent = S.pick ? 'I am ' + S.pick.label + ' — sign me in' : 'Tap your name first';
+        go.textContent = S.pick ? REQUEST.button + ' as ' + S.pick.label : REQUEST.pickFirst;
       }
       function paintNames() {
         while (list.firstChild) list.removeChild(list.firstChild);
@@ -339,10 +437,10 @@
       if (!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches)) setTimeout(function () { search.focus(); }, 0);
     }
 
-    // ➕ A name that is not on the list: typed, with a level, then signed in.
+    // ➕ A name that is not on the list: typed, with a level, then asked for.
     function paintAdd(res) {
       var box = el('div', 'gsAdd');
-      box.appendChild(el('p', 'gsMuted', 'Type your full name (first name and surname). If you are on another class\'s list, the same name finds you there; otherwise you join this lesson as a guest for today.'));
+      box.appendChild(el('p', 'gsMuted', 'Type your full name (first name and surname). If you are on another class\'s list, the same name finds you there; otherwise you join this lesson as a guest for today. Your teacher lets you in.'));
       var lab = el('label', 'gsField');
       lab.appendChild(el('span', null, 'Your full name'));
       var input = el('input', 'gsNameIn');
@@ -368,10 +466,10 @@
       box.appendChild(levLab);
       var row = el('div', 'gsFoot');
       row.appendChild(btn('', '← Back to the list', null, function () { S.adding = false; paintList(); }));
-      var go = btn('btnPrimary gsGo', 'Add me and sign in', null, function () {
+      var go = btn('btnPrimary gsGo', REQUEST.addButton, null, function () {
         var name = typedName(input.value);
         if (!name) { hint.textContent = 'Type your first name and surname.'; input.focus(); return; }
-        add(name, S.level);
+        ask('typed', null, name, S.level);
       });
       row.appendChild(go);
       box.appendChild(row);
@@ -383,100 +481,131 @@
       setTimeout(function () { input.focus(); }, 0);
     }
 
-    function finish(seq, res, label, usedCode) {
+    /* 🙋 v1.255.0 — ask the teacher, then wait for the yes. */
+    function ask(kind, pick, name, level) {
+      if (S.busy) return;
+      var body = requestBody(kind, pick, name, level);
+      if (!body) return;
+      var label = kind === 'pick' ? pick.label : typedName(name);
+      dropRequest();
+      S.busy = true;
+      var seq = ++S.seq;
+      clearTimeout(S.timer);
+      paintBusy('Asking your teacher to let ' + label + ' in…');
+      Promise.resolve().then(function () { return env.call('request', body); }).then(function (res) {
+        if (seq !== S.seq) {
+          // Closed while asking: take it back at once.
+          if (res && res.request && res.request.id) Promise.resolve().then(function () { return env.call('cancel', { request: res.request.id }); }).catch(function () {});
+          return;
+        }
+        S.busy = false;
+        var r = (res && res.request) || {};
+        if (!r.id) return paintSay('Your teacher could not be asked. Try again.', function () { ask(kind, pick, name, level); });
+        var skew = Number(res.now) ? Number(res.now) - Date.now() : 0;
+        S.req = { id: String(r.id), label: oneLine(r.name || label, NAME_MAX), at: Number(r.at) || Number(res.now) || Date.now(), skew: skew, again: function () { ask(kind, pick, name, level); } };
+        paintWaiting(seq);
+      }, function (e) {
+        if (seq !== S.seq) return;
+        // A dropped wifi or a busy server: Try again asks again. A refusal that
+        // asking again cannot change (two children with that name, too many
+        // asks today): Try again goes back to the list.
+        var retry = !e || e.code === 'offline' || !e.status || e.status >= 500;
+        failed(seq, e, retry ? function () { ask(kind, pick, name, level); } : function () { load(); });
+      });
+    }
+    function paintWaiting(seq) {
+      var req = S.req;
+      clear('wait');
+      var box = el('div', 'gsCenter gsWait');
+      box.setAttribute('role', 'status');
+      box.appendChild(el('div', 'gsBig gsWaitIcon', '🙋'));
+      box.appendChild(el('h3', 'gsWaitHead', REQUEST.waitHead));
+      var who = el('p', 'gsWaitWho');
+      who.appendChild(document.createTextNode('Asked to join as '));
+      who.appendChild(el('b', null, req.label));
+      who.appendChild(document.createTextNode('.'));
+      box.appendChild(who);
+      box.appendChild(el('p', 'gsMuted gsWaitLead', REQUEST.waitLead));
+      box.appendChild(el('div', 'gsSpin'));
+      var ago = el('p', 'gsMuted gsWaitAgo', agoText(Date.now() + req.skew - req.at));
+      box.appendChild(ago);
+      var row = el('div', 'gsRow');
+      row.appendChild(btn('gsWaitCancel', REQUEST.cancel, null, function () { dropRequest(); backToList(); }));
+      box.appendChild(row);
+      S.body.appendChild(box);
+      var fails = 0;
+      var tick = function () {
+        if (seq !== S.seq || !isOpen() || S.req !== req) return;
+        Promise.resolve().then(function () { return env.call('wait', { request: req.id }); }).then(function (res) {
+          if (seq !== S.seq || S.req !== req) return;
+          fails = 0;
+          var status = res && res.status;
+          if (status === 'approved' && res.token) { S.req = null; return finish(seq, res, req.label); }
+          if (status === 'declined') { S.req = null; return paintDeclined(req); }
+          if (status === 'expired') { S.req = null; return paintExpired(req); }
+          if (status === 'cancelled') { S.req = null; return backToList(); }
+          ago.textContent = agoText(Date.now() + req.skew - req.at);
+          S.timer = setTimeout(tick, waitDelay(0));
+        }, function (e) {
+          if (seq !== S.seq || S.req !== req) return;
+          var plan = errorPlan(e);
+          if (e && e.code && e.code !== 'offline' && plan !== 'say') { S.req = null; return failed(seq, e, req.again); }
+          if (plan === 'say' && e && e.status && e.status < 500) { S.req = null; return failed(seq, e, req.again); }
+          // A dropped wifi or a busy server: keep waiting, a little slower.
+          fails += 1;
+          ago.textContent = REQUEST.lost;
+          S.timer = setTimeout(tick, waitDelay(fails));
+        });
+      };
+      S.timer = setTimeout(tick, waitDelay(0));
+    }
+    // Back to the names (never the ➕ form a typed name came from).
+    function backToList() { S.adding = false; S.pick = null; load(); }
+    function paintDeclined(req) {
+      clear('declined');
+      var box = el('div', 'gsCenter gsDeclined');
+      box.appendChild(el('div', 'gsBig', '🚫'));
+      box.appendChild(el('h3', null, REQUEST.noHead));
+      box.appendChild(el('p', 'gsMsg', REQUEST.noLead));
+      var row = el('div', 'gsRow');
+      row.appendChild(btn('btnPrimary', 'Sign in with Google', null, toGoogle));
+      row.appendChild(btn('gsBackList', REQUEST.back, null, backToList));
+      box.appendChild(row);
+      S.body.appendChild(box);
+    }
+    function paintExpired(req) {
+      clear('expired');
+      var box = el('div', 'gsCenter gsExpired');
+      box.appendChild(el('div', 'gsBig', '⌛'));
+      box.appendChild(el('h3', null, REQUEST.lateHead));
+      box.appendChild(el('p', 'gsMsg', REQUEST.lateLead));
+      var row = el('div', 'gsRow');
+      row.appendChild(btn('btnPrimary gsAskAgain', REQUEST.askAgain, null, req.again));
+      row.appendChild(btn('gsBackList', REQUEST.back, null, backToList));
+      box.appendChild(row);
+      S.body.appendChild(box);
+    }
+
+    function finish(seq, res, label) {
       if (seq !== S.seq) return;
-      // 🔑 A password the teacher asked to remember: keep the server's ticket for today.
-      if (res && res.ticket && env.remember && (S.remember || !usedCode)) env.remember(res.ticket);
-      paintBusy('Signing in as ' + label + '…');
+      paintBusy('Your teacher let you in. Signing in as ' + label + '…');
       return Promise.resolve(env.signIn(res)).then(function () {
         if (seq !== S.seq) return;
         close();
         if (env.toast) env.toast(welcomeText(res && res.me), 6000);
+      }, function (e) {
+        if (seq !== S.seq) return;
+        paintSay((e && e.message) || 'You could not be signed in. Ask your teacher again.', function () { load(); });
       });
     }
-    function failed(seq, e, again, label, usedCode) {
+    function failed(seq, e, again) {
       if (seq !== S.seq) return;
       S.busy = false;
       var plan = errorPlan(e);
       if (plan === 'closed') return load();
       if (plan === 'off') return paintOff(e);
-      if (plan === 'reload') { S.pick = null; if (env.toast) env.toast((e && e.message) || 'Choose again.', 5000); return load(); }
-      if (plan === 'code') {
-        // A ticket the server no longer takes (a new day, a new password) is forgotten.
-        if (!usedCode && env.remember) env.remember('');
-        return paintCode(label, again, usedCode && e.code === 'code_wrong');
-      }
-      paintSay((e && e.message) || 'You could not be signed in.', function () { again(''); });
-    }
-    // The approval sent with a sign-in: the password just typed, else today's ticket.
-    function approval(code) {
-      if (code) return { code: code };
-      var ticket = env.ticket ? env.ticket() : '';
-      return ticket ? { ticket: ticket } : {};
-    }
-    function attempt(op, payload, label, code, busyText) {
-      if (S.busy) return;
-      var again = function (c) { attempt(op, payload, label, c, busyText); };
-      // No password and no ticket: ask for the password straight away.
-      if (!code && !(env.ticket && env.ticket())) { ++S.seq; return paintCode(label, again, false); }
-      S.busy = true;
-      var seq = ++S.seq;
-      paintBusy(busyText);
-      var body = {};
-      Object.keys(payload).forEach(function (k) { body[k] = payload[k]; });
-      var ap = approval(code);
-      Object.keys(ap).forEach(function (k) { body[k] = ap[k]; });
-      Promise.resolve().then(function () { return env.call(op, body); })
-        .then(function (res) { return finish(seq, res, op === 'add' ? ((res && res.me && res.me.name) || label) : label, !!code); })
-        .then(function () { S.busy = false; }, function (e) { failed(seq, e, again, label, !!code); });
-    }
-    function enter(pick, code) { attempt('enter', { id: pick.id }, pick.label, code || '', 'Checking ' + pick.label + '…'); }
-    function add(name, level, code) { attempt('add', { name: name, level: level }, name, code || '', 'Adding ' + name + '…'); }
-
-    // 🔑 The teacher types the guest password on the child's device.
-    function paintCode(label, again, wrong) {
-      clear();
-      var box = el('div', 'gsCode');
-      box.appendChild(el('div', 'gsCodeIcon', '🔑'));
-      box.appendChild(el('h3', 'gsCodeHead', 'Teacher\'s password'));
-      box.appendChild(el('p', 'gsCodeLead', 'Ask your teacher to type the guest password to sign in ' + oneLine(label, NAME_MAX) + '.'));
-      var input = el('input', 'gsCodeIn');
-      input.type = 'password';
-      input.setAttribute('inputmode', 'numeric');
-      input.setAttribute('autocomplete', 'off');
-      input.setAttribute('maxlength', '8');
-      input.setAttribute('aria-label', 'Guest password');
-      input.placeholder = '••••';
-      box.appendChild(input);
-      var hint = el('p', 'gsHint gsCodeHint', wrong ? 'That password is not right. Try again.' : '');
-      hint.setAttribute('role', 'status');
-      box.appendChild(hint);
-      var lab = el('label', 'gsCodeKeep');
-      var keep = el('input');
-      keep.type = 'checkbox';
-      keep.className = 'gsCodeKeepBox';
-      keep.checked = !!S.remember;
-      keep.addEventListener('change', function () { S.remember = keep.checked; });
-      lab.appendChild(keep);
-      lab.appendChild(el('span', '', 'Remember on this device until tonight'));
-      box.appendChild(lab);
-      var row = el('div', 'gsRow');
-      row.appendChild(btn('', '← Back to the list', null, function () { S.adding = false; load(); }));
-      var go = btn('btnPrimary gsGo gsCodeGo', 'Sign in', null, function () {
-        var code = cleanCode(input.value);
-        if (code.length < 4) { hint.textContent = 'The password is at least 4 numbers.'; input.focus(); return; }
-        again(code);
-      });
-      row.appendChild(go);
-      box.appendChild(row);
-      input.addEventListener('input', function () {
-        var c = cleanCode(input.value);
-        if (c !== input.value) input.value = c;
-        hint.textContent = '';
-      });
-      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') go.click(); });
-      S.body.appendChild(box);
-      setTimeout(function () { input.focus(); }, 0);
+      if (plan === 'reload' || plan === 'again') { S.pick = null; if (env.toast) env.toast((e && e.message) || 'Choose again.', 5000); return load(); }
+      paintSay((e && e.message) || 'Your teacher could not be asked.', again);
     }
 
     return { open: open, close: close, isOpen: isOpen, state: function () { return S; } };

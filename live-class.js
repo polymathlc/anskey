@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.254.1';
+  var VERSION = '1.255.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -4484,42 +4484,14 @@
         var want = guestBox.checked;
         call('settings', { guestOn: want }).then(function (r) {
           S.status = Object.assign({}, S.status || {}, { settings: r.settings });
-          say(r.settings.guestOn ? 'Children in a lesson can now sign in as a guest from Ans Key\'s start screen.' : 'Guest sign-in is off.');
+          say(r.settings.guestOn ? 'Children in a lesson can now ask to join from Ans Key\'s start screen. You let each one in.' : 'Guest sign-in is off.');
         }, function (e) { guestBox.checked = !want; say((e && e.message) || 'That setting could not be saved.'); });
       });
       guestLab.appendChild(guestBox);
-      guestLab.appendChild(el('span', null, 'Guest sign-in: during a lesson, children can tap their name on Ans Key\'s start screen (no parent login) or add a name for the day. You type the guest password on their device to let them in.'));
+      guestLab.appendChild(el('span', null, 'Guest sign-in: during a lesson, children with no login tap their name on Ans Key\'s start screen (or add a name for the day) and press Request entry. A 🙋 pop-up on your screen lets you approve or decline each one.'));
       opts.appendChild(guestLab);
-      // 🔑 v1.227.0: the guest password. The server keeps only a keyed hash of
-      // it; the window never reads it back, only whether one of the teacher's
-      // own is set (the default 3131 is in the app's public code).
-      var codeRow = el('div', 'vcOpt vcGuestCode');
-      var own = !!(st.guestCode && st.guestCode.custom);
-      var codeNote = caption('span', 'vcGuestCodeNote', own ? '🔑 Guest password: your own (set ' + new Date(st.guestCode.at || Date.now()).toLocaleDateString() + ')' : '🔑 Guest password: 3131 (the default — change it to one only you know)');
-      var codeIn = el('input', 'vcGuestCodeIn');
-      codeIn.type = 'password'; codeIn.setAttribute('inputmode', 'numeric'); codeIn.setAttribute('autocomplete', 'new-password');
-      codeIn.setAttribute('maxlength', '8'); codeIn.setAttribute('aria-label', 'New guest password'); codeIn.placeholder = 'New password';
-      var codeBtn = el('button', 'vcBtn vcGuestCodeSave', 'Change');
-      codeBtn.type = 'button';
-      codeIn.addEventListener('input', function () { var c = codeIn.value.replace(/\D+/g, '').slice(0, 8); if (c !== codeIn.value) codeIn.value = c; });
-      codeIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') codeBtn.click(); });
-      codeBtn.addEventListener('click', function () {
-        var code = codeIn.value.replace(/\D+/g, '');
-        if (code.length < 4 || code.length > 8) { say('A guest password is 4 to 8 numbers.'); codeIn.focus(); return; }
-        if (!window.confirm('Change the guest password to the one you typed? Devices told to remember the old one will ask again.')) return;
-        codeBtn.disabled = true;
-        call('settings', { guestCode: code }).then(function (r) {
-          codeIn.value = '';
-          S.status = Object.assign({}, S.status || {}, { guestCode: r.guestCode });
-          codeNote.textContent = r.guestCode && r.guestCode.custom ? '🔑 Guest password: your own (set just now)' : '🔑 Guest password: 3131 (the default)';
-          say('Guest password changed.');
-        }, function (e) { say((e && e.message) || 'The password could not be changed.'); }).then(function () { codeBtn.disabled = false; });
-      });
-      codeRow.appendChild(codeNote);
-      var codeLine = el('span', 'vcGuestCodeLine');
-      codeLine.appendChild(codeIn); codeLine.appendChild(codeBtn);
-      codeRow.appendChild(codeLine);
-      opts.appendChild(codeRow);
+      // 🙋 v1.255.0: the 🔑 guest password (v1.227.0) is gone: the teacher
+      // approves each child in the pop-up (guest-requests.js) instead.
       paintAttSettings(opts, st);
       card.appendChild(opts);
       S.body.appendChild(card);
