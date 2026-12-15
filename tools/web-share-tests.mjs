@@ -246,12 +246,103 @@ test('🖥 Screen / window / tab is always beside Sharing, opens on Entire scree
   assert.equal(LC.surfaceWords('window'), 'the window you chose');
   assert.equal(LC.surfaceWords('browser'), 'the tab you chose');
   const src = fs.readFileSync(new URL('../live-class.js', import.meta.url), 'utf8');
-  const bar = src.slice(src.indexOf("ctl('vcWinShare'") - 400, src.indexOf("ctl('vcWinShare'") + 200);
+  const bar = src.slice(src.indexOf("ctl('vcCore vcWinShare'") - 400, src.indexOf("ctl('vcCore vcWinShare'") + 200);
   assert.ok(!/S\.shareMore \|\| S\.shareKind === 'window'\)/.test(src), 'no longer folded behind ▾');
-  assert.match(bar, /if \(canShare\) share\.appendChild\(ctl\('vcWinShare'/);
+  assert.match(bar, /if \(canShare\) share\.appendChild\(ctl\('vcCore vcWinShare'/);
   assert.match(src, /🖥 Screen \/ window \/ tab/);
   // the recording records the shared picture AND its sound
   const sync = src.slice(src.indexOf('function syncRecorder()'), src.indexOf('function showAudioGate'));
   assert.match(sync, /h\.setVideo\('screen', S\.shareTrack/);
   assert.match(sync, /h\.setAudio\('windowsound', S\.shareAudio \|\| null\)/);
+});
+
+/* ---------- 🖥 v1.253.0: the Share menu — pick the screen, or switch while sharing ---------- */
+test('every Share button offers the whole chooser: worksheet, entire screen, a window, another tab', () => {
+  const plan = LC.shareChoices('', true, false);
+  assert.deepEqual(plain(plan.rows.map(r => r.k)), ['worksheet', 'monitor', 'window', 'browser'], 'four choices, no Stop before sharing');
+  assert.ok(plan.rows.every(r => !r.off), 'all can be picked');
+  assert.match(plan.title, /What do you want to share/);
+  // each surface opens Chrome's chooser on its own pane, but never ONLY that pane
+  for (const k of ['monitor', 'window', 'browser']) {
+    const c = plain(LC.windowShareConstraints(k));
+    assert.equal(c.video.displaySurface, k);
+    assert.equal(c.preferCurrentTab, false, 'never the "This tab?" box that has nothing to pick');
+    assert.equal(c.monitorTypeSurfaces, 'include', 'the entire screen is always offered');
+    assert.equal(c.selfBrowserSurface, 'exclude');
+    assert.equal(c.systemAudio, 'exclude');
+  }
+  assert.equal(plain(LC.windowShareConstraints('nonsense')).video.displaySurface, 'monitor');
+  assert.equal(LC.cleanShareSurface('window'), 'window');
+  assert.equal(LC.cleanShareSurface(undefined), 'monitor');
+});
+
+test('while sharing, the menu switches (what is shown now is marked) and can stop', () => {
+  const w = LC.shareChoices(LC.shareNowKey('window', 'monitor'), true, false);
+  assert.match(w.title, /Switch/);
+  assert.deepEqual(plain(w.rows.map(r => r.k)), ['worksheet', 'monitor', 'window', 'browser', 'stop']);
+  const mon = w.rows.find(r => r.k === 'monitor');
+  assert.ok(mon.now && mon.off, 'the screen being shared is marked, not offered again');
+  assert.ok(!w.rows.find(r => r.k === 'worksheet').off, 'back to the worksheet is offered');
+  assert.ok(!w.rows.find(r => r.k === 'window').off, 'another window is offered');
+  const ws = LC.shareChoices(LC.shareNowKey('worksheet', ''), true, false);
+  assert.ok(ws.rows.find(r => r.k === 'worksheet').now);
+  assert.ok(!ws.rows.find(r => r.k === 'monitor').off, 'from the worksheet straight to the entire screen');
+  const web = LC.shareChoices(LC.shareNowKey('web', ''), true, false);
+  assert.ok(web.rows.find(r => r.k === 'worksheet').now, 'the 🌐 page over the worksheet counts as the worksheet share');
+  assert.equal(LC.shareNowKey('window', ''), 'window-any', 'an unknown surface marks nothing');
+  assert.equal(LC.shareNowKey('', ''), '');
+  assert.ok(LC.shareChoices('', false, false).rows.every(r => r.off), 'no getDisplayMedia, nothing to pick');
+  assert.match(LC.shareChoices('', false, false).note, /cannot share/);
+});
+
+test('a Mac is told how to allow Screen Recording; the refusal is told apart from a cancel', () => {
+  assert.match(LC.shareChoices('', true, true).note, /Screen & System Audio Recording/);
+  assert.doesNotMatch(LC.shareChoices('', true, false).note, /System Settings/);
+  assert.equal(LC.isMacPlatform('MacIntel'), true);
+  assert.equal(LC.isMacPlatform('macOS'), true);
+  assert.equal(LC.isMacPlatform('Win32'), false);
+  assert.equal(LC.shareRefusedBySystem({ name: 'NotAllowedError', message: 'Permission denied by system' }), true);
+  assert.equal(LC.shareRefusedBySystem({ name: 'NotAllowedError', message: 'Permission denied' }), false);
+});
+
+test('the menu sits by its button, inside the screen', () => {
+  const below = LC.shareMenuPlace({ left: 100, top: 40, width: 120, height: 34, bottom: 74 }, 1280, 800, 360, 400);
+  assert.equal(below.y, 80);
+  assert.ok(below.x >= 8 && below.x + 360 <= 1272);
+  const above = LC.shareMenuPlace({ left: 600, top: 700, width: 100, height: 40, bottom: 740 }, 1280, 800, 360, 400);
+  assert.equal(above.y, 700 - 6 - 400);
+  const edge = LC.shareMenuPlace({ left: 1250, top: 10, width: 30, height: 30, bottom: 40 }, 1280, 800, 360, 300);
+  assert.equal(edge.x, 1280 - 360 - 8);
+  const tiny = LC.shareMenuPlace(null, 320, 500, 360, 600);
+  assert.ok(tiny.w <= 304 && tiny.h <= 484 && tiny.x >= 8 && tiny.y >= 8);
+});
+
+test('the Share buttons open the menu; switching keeps the old share until the new one is granted', () => {
+  const src = fs.readFileSync(new URL('../live-class.js', import.meta.url), 'utf8');
+  assert.match(src, /S\.shareTrack \? '🔴 Sharing' : '🖥 Share ▾'/);
+  assert.match(src, /if \(S\.shareTrack \|\| shareOn\) stopShare\(\); else openShareMenu\(this\);/);
+  assert.match(src, /S\.shareTrack \? '🔁 Switch' : '🖥 Screen \/ window \/ tab'/);
+  assert.match(src, /if \(S\.shareTrack\) openShareMenu\(this\);/);
+  assert.doesNotMatch(src, /stopShareTrack\(\); startShare\(\);/, 'never stop first and then ask (a cancel would leave the class on nothing)');
+  const start = src.slice(src.indexOf('function startShare(opts)'), src.indexOf('function stopShareTrack()'));
+  assert.match(start, /\(S\.shareTrack && !replace\)\) return;/);
+  assert.ok(start.indexOf('getDisplayMedia(') < start.indexOf('stopShareTrack();'), 'the old share stops only after the new one is granted');
+  const win = src.slice(src.indexOf('function startWindowShare(surface)'), src.indexOf('/* ---------- 📞 the Zoom room'));
+  assert.match(win, /getDisplayMedia\(windowShareConstraints\(surface\)\)/);
+  assert.ok(win.indexOf('getDisplayMedia(') < win.indexOf('stopShareTrack();'));
+  // the menu: one door, keys stop in it, closed on disconnect, exported
+  const menu = src.slice(src.indexOf('function closeShareMenu('), src.indexOf('function startWindowShare('));
+  assert.match(menu, /e\.stopPropagation\(\);/);
+  assert.match(menu, /e\.key === 'Escape'/);
+  assert.match(menu, /if \(!isTeacher\(\)\) return false;/);
+  assert.match(menu, /if \(!isTeacher\(\)\) return;/, 'a pick asks again');
+  assert.doesNotMatch(menu, /innerHTML/);
+  assert.match(src, /function disconnect\(\) \{[\s\S]{0,120}closeShareMenu\(false\);/);
+  assert.match(src, /shareMenu: openShareMenu,/);
+  // the small window keeps 🖥 / 🔁
+  assert.match(lcCss, /\.vcWin\[data-view="mini"\] \.vcCtl\.vcWinShare \{ display: inline-flex; \}/);
+  assert.match(lcCss, /\.vcShareMenu \{[^}]*position: fixed; z-index: 4360;/);
+  // the page's big button opens the same menu
+  assert.match(glue, /if \(liveClass\.shareMenu\) \{ liveClass\.shareMenu\(this\); return; \}/);
+  assert.match(html, /id="classShareBtn"[^>]*aria-haspopup="menu"/);
 });

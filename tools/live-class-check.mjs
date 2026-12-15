@@ -473,6 +473,18 @@ try {
 
   /* ---------- 1b. 🖥 the worksheet, and only the worksheet ---------- */
   await T.locator('.vcCtl.vcShare').click();
+  /* 🖥 v1.253.0: Share opens the menu — the whole chooser, never only "This tab". */
+  ok('🖥 Share opens the menu: Worksheet only, Entire screen, A window, Another tab', await until(async () =>
+    (await T.locator('.vcShareMenu .vcShareOpt').count()) === 4
+    && await T.locator('.vcShareMenu .vcShareOpt[data-share="monitor"]').isVisible()
+    && await T.locator('.vcShareMenu .vcShareOpt[data-share="window"]').isVisible()
+    && await T.locator('.vcShareMenu .vcShareOpt[data-share="browser"]').isVisible(), 5000));
+  await T.waitForTimeout(300);
+  await shot(T, '01a-share-menu');
+  await T.keyboard.press('Escape');
+  ok('…Escape closes it', await until(async () => (await T.locator('.vcShareMenu').count()) === 0, 3000));
+  await T.locator('.vcCtl.vcShare').click();
+  await T.locator('.vcShareMenu .vcShareOpt[data-share="worksheet"]').click();
   ok('the worksheet share starts', await until(() => T.evaluate(() => window.lc.state().sharing), 15000), JSON.stringify(await T.evaluate(() => window.toasts)));
   const how = await T.evaluate(() => window.lc.state().shareHow);
   ok('the share is narrowed to the worksheet (Element Capture or Region Capture), not the whole tab', how === 'element' || how === 'crop', how);
@@ -532,7 +544,15 @@ try {
   });
   const magenta = px => !!px && px[0] > 150 && px[1] < 80 && px[2] > 90;
   ok('🌐 before: Amy sees the white worksheet', await until(async () => { const px = await centre(); return px && px[0] > 200 && px[1] > 200; }, 10000), JSON.stringify(await centre()));
-  ok('🖥 Screen / window / tab sits beside Sharing, never folded away', await T.locator('.vcCtl.vcWinShare').isVisible() && /Screen \/ window \/ tab/.test(await T.locator('.vcCtl.vcWinShare').textContent()));
+  ok('🔁 Switch sits beside Sharing while the class watches, never folded away', await T.locator('.vcCtl.vcWinShare').isVisible() && /Switch/.test(await T.locator('.vcCtl.vcWinShare').textContent()));
+  await T.locator('.vcCtl.vcWinShare').click();
+  ok('…it opens the same menu with the worksheet marked "now", the other choices and Stop', await until(async () =>
+    /now/.test(await T.locator('.vcShareMenu .vcShareOpt[data-share="worksheet"]').textContent())
+    && await T.locator('.vcShareMenu .vcShareOpt[data-share="worksheet"]').isDisabled()
+    && await T.locator('.vcShareMenu .vcShareOpt[data-share="monitor"]').isEnabled()
+    && await T.locator('.vcShareMenu .vcShareOpt[data-share="stop"]').isVisible(), 5000));
+  await T.keyboard.press('Escape');
+  ok('…Escape closes it and the class still sees the worksheet', await until(async () => (await T.locator('.vcShareMenu').count()) === 0, 3000) && await T.evaluate(() => window.lc.state().shareKind === 'worksheet'));
   ok('…and the share button is red and says what the class sees', /Sharing/.test(await T.locator('.vcCtl.vcShare').textContent()) && /sees the worksheet/.test(await T.locator('.vcCtl.vcShare').getAttribute('title')) && await T.evaluate(() => window.shareState && window.shareState.kind === 'worksheet'));
   await T.evaluate(() => window.ws.open());  // the page's own 🌐 Web page button (#webShareBtn) does exactly this
   ok('🌐 the web window opens over the worksheet', await until(() => T.locator('#webShare').isVisible(), 5000));
