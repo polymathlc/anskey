@@ -433,6 +433,10 @@ async function checkTeacherGallery(page, view) {
     const bounds = grid.getBoundingClientRect();
     const tiles = [...grid.querySelectorAll(':scope > .vcTile')];
     const boxes = tiles.map(t => t.getBoundingClientRect());
+    const self = document.querySelector('#vcWin .vcSelf:not([hidden])')?.getBoundingClientRect();
+    const cameraCoversTile = !!self && boxes.some(tile =>
+      Math.min(self.right, tile.right) - Math.max(self.left, tile.left) > 1 &&
+      Math.min(self.bottom, tile.bottom) - Math.max(self.top, tile.top) > 1);
     const overlaps = boxes.some((a, i) => boxes.slice(i + 1).some(b =>
       Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
       Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1));
@@ -447,8 +451,9 @@ async function checkTeacherGallery(page, view) {
         obscured.push(name.textContent);
       }
     });
-    return { overlaps, obscured, boxes: boxes.map(r => [r.x, r.y, r.width, r.height].map(Math.round)) };
+    return { overlaps, cameraCoversTile, obscured, boxes: boxes.map(r => [r.x, r.y, r.width, r.height].map(Math.round)) };
   });
+  ok(view + ' keeps the teacher camera clear of student controls', !result.cameraCoversTile, JSON.stringify(result));
   ok(view + ' keeps the three gallery tiles separate and their names in view',
     result.boxes.length === 3 && !result.overlaps && !result.obscured.length, JSON.stringify(result));
 }
@@ -693,6 +698,13 @@ try {
   await until(() => T.evaluate(() => document.querySelectorAll('.vcTile').length === 3), 15000);
   ok('the teacher\'s grid has three students', await T.evaluate(() => document.querySelectorAll('.vcTile').length) === 3);
   await shot(T, '03-teacher-grid');
+  const teacherCamera = T.locator('#vcWin .vcCamCtl');
+  await teacherCamera.click();
+  ok('stopping video removes the local preview even with a muted track', await until(async () =>
+    await T.locator('#vcWin .vcSelf').isHidden() && /Start video/.test(await teacherCamera.innerText()), 10000));
+  await teacherCamera.click();
+  ok('starting video restores a single teacher preview', await until(async () =>
+    await T.locator('#vcWin .vcSelf video:visible').count() === 1 && /Stop video/.test(await teacherCamera.innerText()), 10000));
 
   // Amy's account on a second device is asked before it takes over.
   const S1b = await openPage('s4');
@@ -1330,6 +1342,13 @@ try {
   ok('the teacher\'s own copy shows the link too', await T.locator('.vcQmsg a.vcChatLink').count().then(n => n >= 1));
   await shot(S1, '07g-student-message');
   await shot(T, '07h-teacher-quick-message');
+  await T.fill('.vcQmsg .vcQmsgInput', 'Ready for the next one?');
+  await T.locator('.vcCtl.vcMoreCtl').press('Enter');
+  await T.keyboard.press('Escape');
+  ok('Escape in More leaves an unsent private message in place', await T.evaluate(() =>
+    document.activeElement.matches('.vcMoreCtl[aria-expanded="false"]') &&
+    document.querySelector('.vcQmsg:not([hidden]) .vcQmsgInput')?.value === 'Ready for the next one?'));
+  await T.fill('.vcQmsg .vcQmsgInput', '');
   await T.press('.vcQmsg .vcQmsgInput', 'Escape');
   ok('Escape closes the quick box', await until(() => T.evaluate(() => { const b = document.querySelector('.vcQmsg'); return !b || b.hidden; }), 3000));
   await amyMsg.click();
@@ -1439,7 +1458,12 @@ try {
   await T.keyboard.press('ArrowDown');
   ok('ArrowDown wraps to the first command', await T.locator('.vcMoreBox [role="menuitem"]').first().evaluate(b => document.activeElement === b));
   await T.keyboard.press('Escape');
-  ok('Escape returns to More', await T.locator('.vcMoreCtl').evaluate(b => document.activeElement === b && b.getAttribute('aria-expanded') === 'false'));
+  // Read focus and the current trigger in the same frame. A camera or
+  // recording update can replace the button between separate browser calls.
+  ok('Escape returns to More', await T.evaluate(() => {
+    const trigger = document.querySelector('#vcWin .vcMoreCtl');
+    return !!trigger && document.activeElement === trigger && trigger.getAttribute('aria-expanded') === 'false';
+  }));
   await T.locator('.vcCtl.vcMoreCtl').click();
   await T.locator('.vcMoreBox .vcCtl.vcDemoAdd').click();
   ok('👤 + Student opens a demo STUDENT window on the same screen', await until(() => T.evaluate(() => { var w = document.getElementById('vcWinDemo1'); return !!(w && w.dataset.demo === 'student' && w.dataset.mode === 'live'); }), 30000),

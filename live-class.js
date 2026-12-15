@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.254.0';
+  var VERSION = '1.254.1';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -6099,6 +6099,14 @@
       S.moreBox.id = S.win.id + '-more';
       S.moreBox.setAttribute('aria-label', 'More class controls');
       S.moreBox.addEventListener('keydown', function (e) {
+        // Escape belongs to the focused menu, even if a private message is
+        // open behind it. Keep that student's draft and return to More.
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          closeMore();
+          return;
+        }
         if (!/^(ArrowDown|ArrowUp|Home|End)$/.test(e.key)) return;
         var buttons = Array.from(S.moreBox.querySelectorAll('[role="menuitem"]:not(:disabled)'));
         if (!buttons.length) return;
@@ -7465,7 +7473,10 @@
     // Where every picture goes, decided from scratch each time something changes.
     function layout() {
       if (S.mode !== 'live' || !S.stage) return;
-      var selfCam = media('self', 'camera');
+      // A muted camera can still have an attached LiveKit video. Leave the
+      // track alone, but do not cover a tile with a black preview.
+      var local = S.room && S.room.localParticipant;
+      var selfCam = local && local.isCameraEnabled === false ? null : media('self', 'camera');
       if (S.role === 'teacher') {
         var ids = Object.keys(S.tiles).sort(function (a, b) {
           var ha = S.hands[a] ? 0 : 1, hb = S.hands[b] ? 0 : 1;
@@ -7511,11 +7522,13 @@
         if (!ids.length && S.mainEmpty.parentNode !== S.grid) S.grid.appendChild(S.mainEmpty);
         placeQuickMsg();
         if (ids.length && S.mainEmpty.parentNode) S.mainEmpty.remove();
-        var g = gridFor(ids.length, S.grid.clientWidth || 600, S.grid.clientHeight || 400);
+        // Keep the column count stable while showing or hiding my own preview.
+        var g = gridFor(ids.length, S.grid.clientWidth || 600, S.stage.clientHeight || S.grid.clientHeight || 400);
         S.grid.style.gridTemplateColumns = 'repeat(' + (spot ? Math.max(4, ids.length - 1) : g.cols) + ', minmax(0, 1fr))';
         S.grid.dataset.count = String(ids.length);
         if (selfCam) put(S.self, selfCam);
         S.self.hidden = !selfCam;
+        S.grid.classList.toggle('vcReserveSelf', !!selfCam && ids.length > 0 && (!!spot || ids.length % g.cols === 0));
         S.pip.hidden = true;
         S.strip.hidden = true;
         S.stage.classList.toggle('sharing', !!S.sharing);

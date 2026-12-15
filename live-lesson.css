@@ -138,10 +138,21 @@
   background: #111925;
 }
 .vcWin[data-role="teacher"] .vcStage { container: class-stage / inline-size; }
+/* Leave room for my camera when the last tile reaches the bottom corner.
+   Keep the scrollable area clear of it, including the last student's mic. */
+.vcWin[data-role="teacher"] .vcStage > .vcSelf {
+  width: clamp(44px, 12cqw, 96px);
+  bottom: 8px;
+  right: 10px;
+}
+.vcWin[data-role="teacher"]:not([data-view="mini"]) .vcGrid.vcReserveSelf {
+  bottom: calc(clamp(33px, 9cqw, 72px) + 8px);
+}
 @container class-stage (min-width: 440px) {
   /* Two balanced rows leave room for the teacher's preview in the corner. */
   .vcWin[data-role="teacher"] .vcStage:not(.vcPvOpen) .vcGrid[data-count="3"]:not(.vcSpeakerGrid) {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    bottom: 0;
   }
 }
 .vcWin .vcTile { border-radius: 12px; background: #283345; }
