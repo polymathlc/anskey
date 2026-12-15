@@ -223,7 +223,7 @@ test('the glue: present, teacher-gated, wired to the live class', () => {
 
 /* ---------- 🖥 v1.244.0: the share button is always there and impossible to miss ---------- */
 test('the share worksheet button: always shown to the teacher, solid and labelled', () => {
-  assert.match(html, /id="classShareBtn"[^>]*>🖥 <span class="btnLabel">Share worksheet<\/span>/);
+  assert.match(html, /id="classShareBtn"[^>]*><svg [^>]*aria-hidden="true"[^>]*><path [^>]*><\/svg> <span class="btnLabel">Share worksheet<\/span>/);
   assert.match(glue, /b\.style\.display = teacher \? '' : 'none';/, 'never hidden from the teacher, live or not');
   assert.match(glue, /label: '🖥 Share worksheet'/);
   assert.match(glue, /b\.classList\.toggle\('ready', !!webShareLive\.live && !webShareLive\.kind\);/);

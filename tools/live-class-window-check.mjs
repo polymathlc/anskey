@@ -34,6 +34,9 @@ const near = (a, b, d) => Math.abs(a - b) <= (d == null ? 3 : d);
 const PAGE = `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/live-class.css">
+<link rel="stylesheet" href="/live-lesson.css">
+<link rel="stylesheet" href="/live-library.css">
+<link rel="stylesheet" href="/live-people.css">
 <style>body{margin:0;font-family:system-ui,sans-serif;background:#f4f3ef}h1{margin:40px}</style>
 </head><body><h1>Worksheet page</h1>
 <script src="/live-class.js"></script>
@@ -92,7 +95,8 @@ try {
   await sleep(200);
   const views = await page.$$eval('.vcWin .vcViewBtn', bs => bs.map(b => b.dataset.winView + ':' + b.textContent.trim()));
   ok('four sizes named in words on the title bar: Bar, Small, Window, Full screen',
-    views.join('|') === 'bar:▬Bar|mini:▭Small|float:▢Window|full:⤢Full screen', views.join('|'));
+    views.join('|') === 'bar:Bar|mini:Small|float:Window|full:Full screen', views.join('|'));
+  ok('all four named sizes have scalable icons', await page.locator('.vcViewBtn .vcViewIcon svg[aria-hidden="true"]').count() === 4);
   ok('the move handle ⠿ is on the title bar', await page.locator('.vcWin .vcMoveGrip').isVisible());
   const edges = await page.$$eval('.vcWin .vcEdge', es => es.map(e => e.dataset.edge).sort().join(','));
   ok('eight resize handles: every edge and every corner', edges === 'e,n,ne,nw,s,se,sw,w', edges);

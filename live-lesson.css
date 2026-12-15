@@ -1,0 +1,403 @@
+/* Live Lesson · visual layer for the existing window, tiles and controls.
+   Keep the worksheet and the four saved window geometries independent. */
+.vcWin, .vcShareMenu {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --ink: #192434;
+  --ink-soft: #536173;
+  --ink-faint: #647185;
+  --bg: #fff;
+  --bg-soft: #f5f7fa;
+  --bg-viewer: #eef1f6;
+  --line: #dce2ea;
+  --line-strong: #bcc6d4;
+  --blue: #225cc5;
+  --accent: #e8f0ff;
+  --accent-strong: #c3d7fd;
+  --accent-deep: #376dc9;
+  --star-ink: #26579d;
+  --star-tint: #edf4ff;
+  --ok: #217455;
+  --danger: #b3333b;
+  --shadow-card: 0 1px 2px #10274509, 0 8px 28px #15264508;
+  --shadow-btn: 0 1px 4px #10274515;
+  --shadow-modal: 0 2px 8px #0b172119, 0 20px 60px #0b172133;
+  --dock: #1c2431;
+  font-family: var(--font);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+.vcWin { container: lesson / inline-size; isolation: isolate; }
+.vcShareMenu { background: var(--bg); color: var(--ink); border-color: var(--line); box-shadow: var(--shadow-modal); }
+.vcShareMenu .vcBtn { font: inherit; color: inherit; }
+.vcShareMenu .vcShareMenuTitle { font-weight: 650; letter-spacing: -.015em; }
+.vcShareMenu .vcShareOptWord { font-weight: 600; }
+.vcShareMenu .vcShareOptSub, .vcShareMenu .vcShareMenuNote { color: var(--ink-soft); }
+.vcShareMenu .vcShareOptIcon { display: inline-grid; place-items: center; color: var(--star-ink); }
+.vcShareMenu .vcShareOptIcon .vcGlyph { width: 21px; height: 21px; }
+.vcShareMenu .vcShareOpt.stop .vcShareOptIcon { color: var(--danger); }
+.vcShareMenu .vcBtn.vcShareOpt.now { background: var(--star-tint); border-color: var(--accent-strong); }
+.vcWin [hidden] { display: none !important; }
+.vcWin, .vcWin *, .vcWin *::before, .vcWin *::after { box-sizing: border-box; }
+.vcWin :is(input, button, textarea, select) { font-family: var(--font); }
+.vcWin :is(input, button, textarea, select):focus-visible, .vcWin [tabindex]:focus-visible, .vcWin a:focus-visible, .vcWin summary:focus-visible {
+  outline: 3px solid #639bef;
+  outline-offset: 2px;
+}
+.vcWin :is(input, select, textarea) { accent-color: var(--blue); }
+.vcWin .vcBtn { font-size: 13.5px; font-weight: 550; line-height: 1.3; }
+.vcWin .vcBtn.vcChip { font-size: 12.5px; min-height: 32px; }
+.vcWin .vcPrimary, .vcWin .vcGo, .vcWin .vcAiSendBtn {
+  color: white;
+  border-color: var(--blue);
+  background: var(--blue);
+  box-shadow: 0 1px 2px #12336618;
+  font-weight: 600;
+}
+.vcWin .vcPrimary:not(:disabled):hover, .vcWin .vcGo:hover, .vcWin .vcAiSendBtn:not(:disabled):hover { background: #194ba5; }
+.vcWin .vcDanger { color: var(--danger); }
+.vcWin .vcChip.on { background: var(--star-tint); color: var(--star-ink); border-color: var(--accent-strong); }
+.vcGlyph { flex: none; display: inline-block; pointer-events: none; vertical-align: middle; }
+.vcWin :is(.vcCtlIcon, .vcTileIcon, .vcViewIcon, .vcTileMsgIcon) { display: inline-flex; align-items: center; flex: none; }
+.vcWin .vcIcon .vcGlyph, .vcWin .vcChip .vcGlyph { width: 16px; height: 16px; }
+.vcWin :is(h3,h4,p) { margin-block: 0; }
+.vcWin .vcHeading, .vcWin .vcAiHead { display: flex; align-items: center; gap: 8px; letter-spacing: -.018em; }
+.vcWin .vcHeading .vcGlyph, .vcWin .vcAiHead .vcGlyph { color: var(--blue); }
+.vcWin .vcHeading .vcGlyph { width: 24px; height: 24px; }
+.vcWin .vcBig .vcGlyph { width: 42px; height: 42px; color: var(--star-ink); stroke-width: 1.45; }
+.vcWin :is(.vcLockHint,.vcQmsgPrivate,.vcKind,.vcShotPrivate,.vcTag,.vcMuted,.vcHint) .vcGlyph { width: 1.08em; height: 1.08em; vertical-align: -.15em; }
+.vcWin .vcAiPreset .vcCtlIcon, .vcWin .vcAiType .vcCtlIcon { margin-right: 4px; vertical-align: middle; }
+.vcWin .vcAiType .vcGlyph { width: 15px; height: 15px; }
+
+/* Waiting room, sign-in, setup and the same window size switch. */
+.vcWin:not([data-mode="live"]) .vcBody { background: var(--bg-soft); }
+.vcWin .vcCard { max-width: 580px; height: max-content; flex: none; border-radius: 18px; }
+.vcWin .vcCard h3 { color: var(--ink); font-size: 21px; font-weight: 650; letter-spacing: -.025em; }
+.vcWin .vcCard :is(.vcMuted,.vcMsg,.vcNote) { line-height: 1.55; }
+.vcWin .vcCard .vcGo { min-height: 44px; font-size: 15px; }
+.vcWin .vcOpts { font-size: 14px; }
+.vcWin .vcCard .vcOpt { font-size: 14px; color: var(--ink-soft); }
+.vcWin .vcCard label.vcOpt:has(input[type=checkbox]) { align-items: flex-start; flex-wrap: nowrap; }
+.vcWin .vcCard label.vcOpt > input[type=checkbox] { flex: none; margin: 1px 2px 0 0; }
+.vcWin .vcCard .vcOpts { gap: 9px; }
+.vcWin .vcCard .vcOpt { border-width: 1px; border-radius: 11px; }
+.vcWin .vcCard .vcOpt:focus-within { border-color: var(--blue); }
+.vcWin .vcCard .vcOpt span { min-width: 0; }
+.vcWin .vcCard .vcOpt span .vcGlyph { width: 16px; height: 16px; }
+.vcWin .vcCard .vcOpt input { font-variant-numeric: tabular-nums; }
+.vcWin .vcHead { min-width: 0; gap: 9px; padding-block: 7px; }
+.vcWin .vcTitle { font-weight: 630; letter-spacing: -.015em; }
+.vcWin .vcLiveDot { width: 8px; height: 8px; box-shadow: 0 0 0 3px #929fb91e; }
+.vcWin[data-mode="live"] .vcLiveDot { background: #cb414a; box-shadow: 0 0 0 3px #c33d4418; animation: none; }
+.vcWin .vcElapsed { color: var(--ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 500; white-space: nowrap; }
+.vcWin:not([data-mode="live"]) .vcElapsed, .vcWin[data-view="bar"] .vcElapsed, .vcWin .vcElapsed:empty, .vcWin .vcNet:empty { display: none; }
+.vcWin .vcViewSeg { padding: 3px; background: var(--bg-viewer); border: 0; border-radius: 11px; align-items: stretch; }
+.vcWin .vcViewBtn { font-size: 12px; font-weight: 550; gap: 5px; min-height: 32px; padding-inline: 9px; border-radius: 8px; }
+.vcWin .vcViewBtn.on { box-shadow: 0 1px 3px #14234223, 0 0 0 1px #14234206; }
+.vcWin .vcViewIcon .vcGlyph { width: 16px; height: 16px; }
+.vcWin .vcMoveGrip { background: transparent; border-style: none; color: var(--ink-faint); }
+.vcWin .vcPanelToggle, .vcWin .vcClose { color: var(--ink-soft); font-size: 12.5px; }
+.vcWin .vcPanelToggle[aria-expanded="false"] { color: var(--star-ink); background: var(--star-tint); border-color: var(--accent-strong); }
+.vcWin .vcClose { border-color: transparent; }
+.vcWin .vcClose:hover { color: #992c31; }
+.vcWin .vcHeadBtns { gap: 6px; align-items: center; }
+.vcWin .vcPanelToggle { padding-inline: 10px; }
+.vcWin .vcDemoTag { letter-spacing: .06em; }
+.vcWin .vcQuickBtn { font-size: 12px; }
+.vcWin .vcQuickOpen { background: var(--blue); }
+.vcWin .vcQuickHot { background: #ffedcc; border-color: #eece9b; color: #704a0c; }
+@container vchead (max-width: 820px) {
+  .vcWin .vcPanelLabel, .vcWin .vcElapsed { display: none; }
+  .vcWin .vcPanelToggle { padding-inline: 8px; }
+}
+@container vchead (max-width: 445px) {
+  .vcWin .vcViewBtn { padding-inline: 6px; min-width: 30px; }
+  .vcWin .vcHeadBtns { gap: 3px; }
+  .vcWin .vcTitle { gap: 6px; font-size: 13px; }
+  .vcWin .vcQuickBtn { padding-inline: 7px; }
+}
+
+/* The stage retains the actual LiveKit tracks and the student's preview. */
+.vcWin .vcStage { background: #101620; }
+.vcWin .vcGrid { gap: 10px; }
+.vcWin[data-role="teacher"] .vcGrid { padding-top: 10px; }
+/* The implicit rows own the height. An intrinsic 16:9 tile can otherwise
+   spill over the next name and its controls when the side panel is open.
+   For a large class, scroll from the first row instead of clipping it. */
+.vcWin .vcGrid:not(.vcSpeakerGrid) {
+  align-content: start;
+  grid-auto-rows: minmax(126px, 1fr);
+}
+.vcWin .vcGrid:not(.vcSpeakerGrid) > .vcTile {
+  aspect-ratio: auto;
+  min-width: 0;
+  min-height: 0;
+  align-self: stretch;
+}
+.vcWin[data-role="teacher"] .vcGrid:not(.vcSpeakerGrid) .vcTileMedia .vcVideo {
+  object-fit: contain;
+  background: #111925;
+}
+.vcWin[data-role="teacher"] .vcStage { container: class-stage / inline-size; }
+@container class-stage (min-width: 440px) {
+  /* Two balanced rows leave room for the teacher's preview in the corner. */
+  .vcWin[data-role="teacher"] .vcStage:not(.vcPvOpen) .vcGrid[data-count="3"]:not(.vcSpeakerGrid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+.vcWin .vcTile { border-radius: 12px; background: #283345; }
+.vcWin .vcTileName { letter-spacing: .005em; font-size: 12px; font-weight: 550; }
+.vcWin .vcTileMic { bottom: 4px; right: 7px; background: #9d2f39; width: 22px; height: 22px; }
+.vcWin .vcTileMic .vcGlyph { width: 14px; height: 14px; }
+.vcWin .vcTileNet { bottom: 4px; right: 33px; background: #101725ed; border-radius: 6px; padding: 3px; }
+.vcWin .vcTile:has(.vcTileNet:not(:empty)) .vcTileName { max-width: calc(100% - 90px); }
+.vcWin .vcTileHand { display: grid; place-items: center; color: #472e09; width: 26px; height: 26px; border-radius: 8px; background: #f3d290; animation: none; }
+.vcWin .vcTile.speaking { outline-color: #66d2aa; }
+.vcWin .vcTile.hand { outline-color: #efc07b; }
+.vcWin .vcTile.vcPinned { outline-color: #7fafff; }
+.vcWin .vcTileMsg { font-weight: 600; font-size: 12px; background: #1d4f9e; color: #fff; border: 1px solid #ffffff70; box-shadow: 0 2px 6px #12192735; }
+.vcWin .vcTileMsg.hot { color: #3d2908; background: #f5d697; animation: none; }
+.vcWin .vcTileMsg.open { color: #194d9b; background: white; }
+.vcWin .vcTileCtl { background: #121a29dc; gap: 2px; max-width: calc(100% - 12px); overflow: auto; scrollbar-width: thin; }
+.vcWin .vcTileBtn { color: white; background: transparent; flex: none; }
+.vcWin .vcTileBtn:hover { background: #ffffff20; }
+.vcWin .vcTileBtn.lock { color: #ffb4ae; background: #803b454d; }
+.vcWin .vcTileBtn.live { background: #194d44; color: #b2f2dc; }
+.vcWin :is(.vcTileBtn,.vcTileMsg) .vcGlyph { width: 15px; height: 15px; }
+.vcWin .vcTileWord { font-weight: 500; }
+.vcWin .vcTile.vcViaZoom::after { content: "Zoom"; }
+.vcWin .vcTile.vcMicLocked .vcTileName::after { content: " · Mic locked"; font-weight: 500; }
+.vcWin .vcStageView .vcSegCtl { border: 1px solid #ffffff30; background: #151c29de; padding: 3px; box-shadow: 0 2px 8px #0c122136; }
+.vcWin .vcSegOpt { min-height: 34px; font-size: 12.5px; }
+.vcWin .vcStageView .vcSegOpt.on { background: #344960; }
+.vcWin .vcSegOpt .vcCtlWord { font-weight: 550; }
+.vcWin .vcQ { color: var(--ink); box-shadow: 0 16px 48px #0a14253d, 0 2px 7px #0a142524; }
+.vcWin .vcQ .vcOpt { font-size: 15px; font-weight: 500; }
+.vcWin .vcQ .vcOpt.on:not(.right, .wrong) { background: var(--star-tint); border-color: var(--blue); }
+.vcWin .vcQ .vcPrimary { min-height: 42px; font-size: 14px; }
+.vcWin .vcPop, .vcWin .vcChatBox { overscroll-behavior: contain; border-radius: 16px; }
+.vcWin .vcMoreItem { white-space: normal; border-color: transparent; gap: 10px; font-weight: 600; flex-shrink: 0; }
+.vcWin .vcMoreItem:hover, .vcWin .vcMoreItem:focus-visible { background: var(--bg-soft); box-shadow: none; }
+.vcWin .vcMoreItem.on { background: var(--star-tint); color: var(--star-ink); }
+.vcWin .vcMoreItem .vcCtlIcon { color: var(--star-ink); }
+.vcWin .vcMoreNote { font-weight: 400; }
+@container vctile (max-width: 430px) {
+  .vcWin .vcTileWord { display: none; }
+}
+@container vctile (max-width: 200px) {
+  .vcWin .vcTileBtn { min-width: 26px; padding-inline: 3px; }
+  .vcWin .vcTileMsg { padding-inline: 7px; }
+}
+
+/* Same order and groups as before. Contrast separates local media,
+   sharing, class actions and the destructive Leave / End class controls. */
+.vcWin .vcBar, .vcWin[data-mode="live"][data-role="teacher"] .vcBar {
+  padding-block: 11px max(10px, env(safe-area-inset-bottom));
+  background: var(--dock);
+  color: #f7f9fc;
+  border-top: 1px solid #ffffff16;
+  gap: 8px 10px;
+}
+.vcWin .vcBar .vcGroup {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  gap: 5px;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.vcWin .vcBar .vcGroupLabel {
+  position: static;
+  color: #abb7cb;
+  background: transparent;
+  font-weight: 600;
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: .065em;
+  padding-inline: 5px;
+}
+.vcWin .vcBar .vcGroupBtns { flex-wrap: wrap; gap: 4px; }
+.vcWin .vcBar .vcGroup .vcCtl, .vcWin .vcBar > .vcCtl, .vcWin .vcBar .vcSegOpt {
+  background: #ffffff0c;
+  color: #f3f6fc;
+  border: 1px solid #ffffff10;
+  min-height: 40px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  padding: 6px 9px;
+  white-space: normal;
+  gap: 6px;
+  line-height: 1.2;
+  font-weight: 520;
+}
+.vcWin .vcBar .vcGroup .vcCtl:hover, .vcWin .vcBar > .vcCtl:hover { background: #ffffff20; }
+.vcWin .vcBar .vcCtl .vcCtlWord { font-size: inherit; font-weight: inherit; }
+.vcWin .vcBar :is(.vcCtl,.vcSegOpt) .vcGlyph { width: 18px; height: 18px; }
+.vcWin .vcBar .vcGroup .vcCtl.on:not(.vcMicCtl,.vcCamCtl,.vcLocked,.vcShare,.vcRecOn,.vcHands,.vcHandUp) { color: #cde0ff; background: #294570; }
+.vcWin .vcBar .vcGroup .vcCtl.off, .vcWin .vcBar .vcGroup .vcCtl.vcLocked { color: #ffc4c1; background: #50333d; }
+.vcWin .vcBar .vcGroup .vcCtl.vcShare { color: white; background: #225fc6; border-color: #4781df; animation: none; }
+.vcWin .vcBar .vcGroup .vcCtl.vcShare:hover { background: #1f54b1; }
+.vcWin .vcBar .vcGroup .vcCtl.vcShareLive, .vcWin .vcBar .vcGroup .vcCtl.vcShareLive:hover { background: #b52f40; border-color: #df6269; }
+.vcWin .vcBar .vcGroup .vcCtl.vcRecOn { color: #fbd2d0; background: #472f3b; white-space: nowrap; }
+.vcWin .vcBar .vcGroup .vcCtl.vcRecOn::before { animation: none; background: #ff8083; margin: 0 1px; }
+.vcWin .vcBar .vcGroup .vcCtl.vcHands, .vcWin .vcBar .vcGroup .vcCtl.vcHandUp,
+.vcWin .vcBar > .vcCtl:is(.vcHands,.vcHandUp), .vcWin .vcBar .vcGroup .vcCtl.vcDoor { background: #f1d69e; border-color: #f1d69e; color: #493007; }
+.vcWin .vcBar > .vcCtl { align-self: flex-end; }
+.vcWin .vcBar > .vcCtl.vcEnd { color: white; background: #b33442; border-color: #c54451; min-width: 74px; padding-inline: 15px; font-weight: 600; }
+.vcWin .vcBar > .vcCtl.vcEnd:hover { background: #9c2834; }
+.vcWin .vcBar .vcGroup .vcSegCtl { padding: 2px; gap: 2px; border-color: #ffffff1e; background: #101824; }
+.vcWin .vcBar .vcSegOpt { min-height: 34px; background: transparent; border: none; color: #c7d3e6 !important; }
+.vcWin .vcBar .vcSegOpt.on { background: #364c69; color: white !important; }
+.vcWin .vcBar .vcMoreBusy::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #9dc3ff; }
+.vcWin .vcBar .vcRuleKnob { width: 28px; height: 16px; background: #3b9875; }
+.vcWin .vcBar .vcRuleKnob::after { width: 12px; height: 12px; left: 14px; }
+.vcWin .vcBar .vcLocked .vcRuleKnob::after { left: 2px; }
+.vcWin .vcBar .vcRuleSwitch .vcCtlIcon { display: none; }
+.vcWin[data-view="mini"] .vcBar { gap: 4px; }
+.vcWin[data-view="mini"] .vcBar .vcGroup .vcCtl, .vcWin[data-view="mini"] .vcBar > .vcCtl {
+  min-height: 34px; padding: 5px 7px; font-size: 12px;
+}
+@container vcbar (max-width: 800px) {
+  .vcWin .vcBar .vcGroup .vcCtl, .vcWin .vcBar > .vcCtl, .vcWin .vcBar .vcSegOpt { padding-inline: 7px; font-size: 12px; }
+  .vcWin .vcBar .vcGroupLabel { display: none; }
+  .vcWin .vcBar .vcGroup .vcCtl.vcWinShare { max-width: 116px; }
+  .vcWin .vcBar .vcGroup .vcCtl.vcWinShare .vcGlyph { display: none; }
+}
+@container vcbar (max-width: 580px) {
+  .vcWin .vcBar .vcGroup { display: contents; }
+  .vcWin .vcBar .vcGroupBtns { display: contents; }
+  .vcWin .vcBar .vcGroup .vcCtl:not(.vcMicCtl,.vcCamCtl,.vcMuteAll,.vcMicLockCtl) .vcCtlWord { display: inline; }
+  .vcWin .vcBar .vcGroup .vcCtl, .vcWin .vcBar > .vcCtl, .vcWin .vcBar .vcSegOpt {
+    min-height: 42px; font-size: 11.5px; padding-inline: 6px; gap: 4px;
+  }
+  .vcWin .vcBar .vcGroup .vcCtl .vcGlyph, .vcWin .vcBar .vcSegOpt .vcGlyph { width: 16px; height: 16px; }
+  .vcWin .vcBar .vcGroup .vcCtl.vcShare, .vcWin .vcBar .vcGroup .vcCtl.vcWinShare { max-width: 101px; }
+  .vcWin .vcBar .vcSegOpt { min-height: 36px; }
+}
+@container lesson (max-width: 580px) {
+  .vcWin[data-mode="live"] .vcBody .vcBar { gap: 5px; padding: 7px 8px max(7px,env(safe-area-inset-bottom)); }
+  .vcWin[data-mode="live"]:not([data-view="full"]) .vcBody .vcBar { padding-right: 28px; }
+  .vcWin[data-role="student"]:not([data-view="mini"]) .vcBar .vcGroup .vcCtl { flex: 1 0 auto; }
+  /* Keep the student's labels visible. The same two rows keep the speaker,
+     hand and teacher chat in reading order even at 320px. */
+  .vcWin[data-role="student"][data-view="full"] .vcBar:has(.vcGroupClass) {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0,1fr));
+    align-items: stretch;
+  }
+  .vcWin[data-role="student"][data-view="full"] .vcBar .vcBarGap { display: none; }
+  .vcWin[data-role="student"][data-view="full"] .vcBar .vcGroup .vcCtl,
+  .vcWin[data-role="student"][data-view="full"] .vcBar > .vcCtl.vcEnd {
+    min-width: 0; flex-direction: column; padding: 5px 1px; font-size: clamp(10px, 2.7vw, 12px);
+    gap: 3px; line-height: 1.1; min-height: 46px; align-self: stretch; letter-spacing: -.01em;
+  }
+  .vcWin[data-role="student"][data-view="full"] .vcBar .vcGroup .vcCtl .vcCtlWord:not(:empty) { display: inline !important; overflow-wrap: anywhere; }
+  .vcWin[data-role="student"][data-view="full"] .vcBar > .vcCtl.vcEnd { grid-column: 5; font-size: 12px; }
+  .vcWin[data-role="student"][data-view="full"] .vcBar:has(.vcQPill) .vcGroup .vcQPill { grid-row: 3; grid-column: 1 / -1; min-height: 34px; flex-direction: row; }
+  .vcWin .vcCard { margin: 12px auto; padding: 16px 14px; }
+  .vcWin .vcCard label, .vcWin .vcCard .vcRow, .vcWin .vcCard .vcLinkRow { min-width: 0; }
+  .vcWin .vcCard input[type="text"], .vcWin .vcCard select, .vcWin .vcCard textarea { font-size: 16px; }
+}
+@media (max-height: 510px) {
+  .vcWin[data-mode="live"] .vcBar { max-height: 35dvh; overflow: auto; }
+  .vcWin .vcHead { min-height: 44px; padding-block: 3px; }
+}
+
+/* Teacher tools. Keep all seven destinations in the same sequence, with
+   enough room for the labels as the splitter moves. */
+.vcWin .vcSide { container: lesson-tools / inline-size; min-height: 0; }
+.vcWin .vcSide .vcTabs {
+  display: grid; grid-template-columns: repeat(3, minmax(0,1fr));
+  background: transparent; gap: 4px; padding: 10px; margin: 0;
+  border-bottom: 1px solid var(--line); border-radius: 0;
+  overflow: auto; max-height: 45%;
+}
+.vcWin .vcSide .vcTab {
+  min-height: 34px; padding: 6px 4px;
+  gap: 5px; color: var(--ink-soft);
+  background: transparent; border: 0; font-size: 12.5px;
+  font-weight: 540; line-height: 1.25; border-radius: 8px;
+}
+.vcWin .vcSide .vcTab:hover { background: var(--bg-soft); box-shadow: none; }
+.vcWin .vcSide .vcTab.on { font-weight: 650; background: var(--accent); color: var(--star-ink); box-shadow: none; }
+.vcWin .vcSide .vcTab:last-child:nth-child(7) { grid-column: 1 / -1; }
+.vcWin .vcSide .vcTab .vcGlyph { width: 15px; height: 15px; }
+.vcWin .vcSide .vcBadge {
+  display: inline-flex; justify-content: center; align-items: center;
+  gap: 2px; color: var(--star-ink); background: var(--star-tint);
+  font-size: 11px; font-weight: 650; min-width: 18px; border-radius: 6px;
+  padding: 2px 4px; margin: 0; white-space: nowrap;
+}
+.vcWin .vcSide .vcTab.on .vcBadge { color: white; background: var(--blue); }
+.vcWin .vcSide .vcBadge .vcGlyph { width: 11px; height: 11px; }
+.vcWin .vcSideBody { overscroll-behavior: contain; padding: 14px; gap: 12px; }
+.vcWin .vcSideBody:focus-visible { outline-offset: -3px; }
+.vcWin .vcSideBody > * { min-width: 0; flex-shrink: 0; }
+.vcWin :is(.vcAiSend, .vcAnsHead, .vcAiNote) {
+  background: var(--bg-soft); border: 1px solid var(--line); border-radius: 13px; padding: 13px;
+}
+.vcWin .vcAiNote { padding: 0; background: transparent; border: 0; box-shadow: none; }
+.vcWin .vcAiNoteTitle, .vcWin .vcAiWhy { font-size: 13.5px; color: var(--ink); font-weight: 550; }
+.vcWin .vcAiNote .vcAiNoteInput { background: var(--bg); color: var(--ink); border-color: var(--line-strong); font-size: 14px; line-height: 1.45; }
+.vcWin .vcAiPreset, .vcWin .vcAiType { font-size: 12.5px; font-weight: 540; }
+.vcWin .vcAiType.on, .vcWin .vcAiPreset.on { color: var(--star-ink); background: var(--bg); border-color: var(--accent-strong); }
+.vcWin .vcAiOpts { border-color: var(--line); }
+.vcWin .vcAiPresets .vcChip { white-space: normal; font-size: 12px; padding-inline: 9px; }
+.vcWin .vcAiHead { font-weight: 650; font-size: 15px; }
+.vcWin :is(.vcAiShot,.vcPredictCheck,.vcPredictHint) { background: var(--bg); border-color: var(--line); }
+.vcWin .vcAiTypes, .vcWin .vcTabs { background: var(--bg-viewer); }
+.vcWin .vcSide .vcTabs { background: var(--bg); }
+.vcWin .vcAnsTitle { flex-wrap: wrap; }
+.vcWin .vcAnsHead { font-size: 14px; }
+.vcWin .vcKind { font-size: 12px; text-transform: none; letter-spacing: 0; }
+.vcWin :is(.vcAnsHead,.vcAns,.vcAsk,.vcAskFoot,.vcMoreBox) .vcBtn { white-space: normal; }
+.vcWin .vcQuestionNav { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; }
+.vcWin :is(.vcQuestionRow,.vcFindInfo,.vcQuestionScopes) { display: flex; align-items: center; gap: 6px; }
+.vcWin .vcQuestionRow { min-width: 0; }
+.vcWin .vcQuestionRow .vcFindQ, .vcWin .vcQuestionRow .vcQChip { min-height: 34px; font-size: 12px; padding: 6px 10px; flex-shrink: 0; }
+.vcWin .vcQuestionRow .vcFindQ[aria-expanded="true"], .vcWin .vcQuestionScopes .vcChip[aria-pressed="true"] {
+  color: var(--star-ink); background: var(--star-tint); border-color: var(--accent-strong);
+}
+.vcWin .vcQuestionNav .vcQStrip { min-width: 0; flex: 1; padding: 4px; scrollbar-width: thin; overscroll-behavior: contain; }
+.vcWin .vcQuestionNav .vcQChip.on { background: var(--blue); color: white; border-color: var(--blue); }
+.vcWin .vcQuestionNav .vcQChip.on .vcDot { background: white; }
+.vcWin .vcFindForm { display: grid; min-width: 0; gap: 6px; }
+.vcWin .vcQuestionSearch { width: 100%; border: 1px solid var(--line-strong); border-radius: 9px; padding: 8px 10px; font-size: 14px; background: var(--bg); color: var(--ink); }
+.vcWin .vcQuestionScopes, .vcWin .vcFindInfo { flex-wrap: wrap; }
+.vcWin .vcQuestionScopes .vcChip { font-size: 12px; padding: 4px 10px; }
+.vcWin .vcFindInfo { min-height: 30px; font-size: 12px; color: var(--ink-soft); justify-content: space-between; }
+.vcWin .vcClearQ, .vcWin .vcJumpQ { background: transparent; border: 0; color: var(--star-ink); font-size: 12.5px; padding: 4px; min-height: 30px; }
+.vcWin .vcJumpQ { justify-self: start; }
+@container lesson-tools (min-width: 482px) {
+  .vcWin .vcSide .vcTabs { display: flex; }
+  .vcWin .vcSide .vcTab { flex: 1 1 22%; }
+}
+@container lesson-tools (max-width: 358px) {
+  .vcWin .vcSide .vcTab .vcCtlIcon { display: none; }
+  .vcWin .vcSide .vcTab { font-size: 12px; gap: 3px; padding: 5px 2px; flex-wrap: wrap; }
+  .vcWin .vcSideBody { padding-inline: 10px; }
+  .vcWin .vcSide .vcTabs { padding: 6px; gap: 3px; }
+  .vcWin :is(.vcAiSend,.vcAnsHead) { padding: 9px; }
+  .vcWin .vcQuestionSearch { font-size: 16px; }
+}
+@container lesson-tools (max-width: 275px) {
+  .vcWin .vcSide .vcTabs { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .vcWin .vcSide .vcTab { white-space: normal; overflow-wrap: anywhere; }
+}
+@container lesson (max-width: 740px) {
+  .vcWin[data-role="teacher"] .vcLiveRow { flex-direction: column; }
+  .vcWin[data-role="teacher"] .vcLiveRow .vcLive { flex: 0 0 43%; }
+  .vcWin[data-role="teacher"] .vcSideGrip { display: none; }
+  .vcWin[data-role="teacher"] .vcLiveRow .vcSide { flex: 1 1 0 !important; width: 100% !important; max-width: 100% !important; border-left: 0; }
+  .vcWin[data-role="teacher"] .vcLiveRow .vcTabs { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .vcWin[data-role="teacher"] .vcLiveRow .vcTab { font-size: 12px; white-space: normal; flex-wrap: wrap; }
+  .vcWin[data-role="teacher"] .vcLiveRow .vcTab:last-child:nth-child(7) { grid-column: auto; }
+  .vcWin .vcLiveRow .vcTab .vcCtlIcon { display: none; }
+}
+.vcWin.vcSideOff[data-role="teacher"] .vcLiveRow .vcLive, .vcWin[data-role="teacher"][data-view="mini"] .vcLiveRow .vcLive { flex: 1 1 auto; }
+@media (pointer: coarse) {
+  .vcWin .vcQuestionSearch { min-height: 44px; font-size: 16px; }
+  .vcWin .vcQuestionRow .vcQChip, .vcWin .vcQuestionRow .vcFindQ, .vcWin .vcQuestionScopes .vcChip { min-height: 40px; }
+}
+@media (forced-colors: active) {
+  .vcWin button[aria-selected="true"], .vcWin button[aria-pressed="true"], .vcWin .vcQChip.on { outline: 2px solid Highlight; outline-offset: -3px; }
+}

@@ -1,0 +1,164 @@
+/* Teacher's People pane. Its width follows the splitter, not the viewport. */
+.vcWin .vcPeoplePanel {
+  container: people / inline-size;
+  --people-blue: #225cc5;
+  --people-soft: #58687f;
+  --people-line: #dbe3ee;
+  --people-hit: 34px;
+  color: #192434;
+  background: #fff;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  gap: 12px;
+}
+.vcPeoplePanel > * { flex-shrink: 0; min-width: 0; }
+.vcWin .vcPeoplePanel [hidden] { display: none; }
+.vcPeoplePanel :is(p, h4) { margin: 0; }
+.vcPeoplePanel .vcMuted { color: var(--people-soft); font-size: 12px; }
+.vcPeoplePanel svg { width: 16px; height: 16px; flex-shrink: 0; }
+.vcWin .vcPeoplePanel .vcBtn {
+  border: 1px solid var(--people-line);
+  background: white;
+  color: #293b54;
+  border-radius: 8px;
+  min-height: var(--people-hit);
+  min-width: 0;
+  padding: 6px 9px;
+  font: 570 12.5px/1.3 system-ui, sans-serif;
+  gap: 5px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: none;
+}
+.vcWin .vcPeoplePanel .vcBtn:hover:not(:disabled) { background: #f0f5fb; border-color: #b5c6dc; }
+.vcWin .vcPeoplePanel .vcBtn[aria-disabled=true] { opacity: .62; cursor: wait; }
+.vcWin .vcPeoplePanel .vcBtn:focus-visible { outline: 2px solid var(--people-blue); outline-offset: 2px; }
+.vcWin .vcPeoplePanel .vcBtn:is(.vcPrimary, [aria-expanded=true]) {
+  color: #174faa; background: #ebf3ff; border-color: #dce9ff;
+}
+.vcWin .vcPeoplePanel .vcBtn.vcPrimary:hover { background: #dceaff; border-color: #b6cefa; }
+.vcWin .vcPeoplePanel .vcBtn:is(.vcDanger, .vcOnLock) { color: #ad2b38; border-color: #f0ccd0; background: #fff5f6; }
+.vcWin .vcPeoplePanel .vcBtn:is(.vcDanger, .vcOnLock):hover { background: #ffe9ec; }
+
+/* Hands stay in arrival order even when the roster is filtered. */
+.vcPeopleLive, .vcPeopleTools { display: flex; flex-direction: column; gap: 8px; }
+.vcPeoplePanel .vcHandsBox { background: #f2f7ff; border: 1px solid #d7e6fc; padding: 12px; gap: 10px; }
+.vcPeoplePanel .vcHandsBox h4 {
+  display: flex; align-items: center; gap: 7px;
+  color: #184e99; font-size: 13px; font-weight: 650;
+}
+.vcPeoplePanel .vcHandsBox h4:focus-visible { outline: 2px solid var(--people-blue); outline-offset: 2px; }
+.vcPeoplePanel .vcHandFind { margin-left: auto; }
+.vcPeoplePanel .vcHandRow { gap: 6px; }
+.vcPeoplePanel .vcHandRow + .vcHandRow { padding-top: 10px; border-top: 1px solid #d7e6fc; }
+.vcHandTitle { display: flex; gap: 8px; align-items: center; flex-basis: 100%; min-width: 0; margin-bottom: 3px; }
+.vcHandTitle b { min-width: 0; flex: 1; }
+.vcHandTitle .vcMuted { font-variant-numeric: tabular-nums; }
+.vcHandNumber {
+  display: grid; place-items: center; min-width: 22px; height: 22px;
+  border-radius: 50%; color: white; background: var(--people-blue);
+  font-size: 12px; font-weight: 650;
+}
+.vcWin .vcPeoplePanel .vcHandRow .vcBtn { flex: 1 1 auto; padding-inline: 6px; }
+.vcWin .vcPeoplePanel .vcHandRow .vcPrimary { color: white; background: var(--people-blue); border-color: transparent; }
+.vcWin .vcPeoplePanel .vcHandRow .vcPrimary:hover { background: #194ca7; }
+
+/* Disclosure buttons for the two class-wide tasks. */
+.vcPeopleSections { display: flex; flex-wrap: wrap; gap: 6px; }
+.vcWin .vcPeopleSections .vcBtn { flex: 1 1 125px; }
+.vcPeopleSections .vcBtn svg:last-child { margin-left: auto; width: 14px; }
+.vcPeopleSections [aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.vcPeoplePanel :is(.vcAttList, .vcClassCtl, .vcStatusBox) {
+  border-radius: 10px; margin: 0; padding: 12px;
+  border: 1px solid var(--people-line); background: #f7f9fc;
+}
+.vcPeoplePanel :is(.vcAttList, .vcClassCtl, .vcStatusBox) .vcRow { gap: 6px; }
+.vcPeoplePanel .vcClassCtl .vcRow { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(120px, 100%),1fr)); }
+.vcPeoplePanel .vcStatusLine { flex-wrap: wrap; }
+.vcPeoplePanel .vcAttWord { color: var(--people-soft); }
+.vcPeoplePanel :is(.vcAttRow.late,.vcAttRow.wait) .vcAttWord { color: #875000; }
+
+/* Search and attendance filters. */
+.vcPeopleFind {
+  display: flex; align-items: center; gap: 7px; padding: 2px 3px 2px 11px;
+  border-radius: 10px; color: var(--people-soft);
+  border: 1px solid #cbd6e5; background: #fff;
+}
+.vcPeopleFind:focus-within { outline: 2px solid var(--people-blue); outline-offset: 1px; }
+.vcWin .vcPeoplePanel .vcPeopleSearch {
+  flex: 1; min-width: 0; width: 100%; min-height: 34px; border: 0;
+  background: transparent; color: #192434; padding: 0; box-shadow: none;
+  outline: 0; font: 400 14px/1.4 system-ui, sans-serif;
+}
+.vcPeopleSearch::placeholder { color: #62748c; opacity: 1; }
+.vcPeopleSearch::-webkit-search-cancel-button { display: none; }
+.vcWin .vcPeoplePanel .vcPeopleClear { padding: 4px; width: var(--people-hit); border-color: transparent; }
+.vcPeopleScopes { display: flex; background: #edf1f7; padding: 3px; border-radius: 10px; gap: 3px; }
+.vcWin .vcPeoplePanel .vcPeopleScope {
+  flex: 1; min-height: calc(var(--people-hit) - 4px);
+  background: transparent; border-color: transparent; color: #475973; padding: 5px 3px;
+}
+.vcWin .vcPeoplePanel .vcPeopleScope[aria-pressed=true] {
+  color: #174faa; background: #fff; border-color: #dce6f2;
+  box-shadow: 0 1px 3px rgb(20 48 89 / 8%); font-weight: 670;
+}
+.vcPeopleScope span { font-variant-numeric: tabular-nums; }
+.vcPeopleCount { font-size: 12px; color: var(--people-soft); line-height: 1.45; }
+.vcPeopleEmpty { display: flex; align-items: center; flex-direction: column; padding: 15px 4px; gap: 10px; text-align: center; }
+
+/* Student cards. Frequently used controls stay visible. */
+.vcPeoplePanel .vcPerson {
+  gap: 7px; border-radius: 12px; padding: 12px;
+  border: 1px solid var(--people-line); color: #192434; background: white;
+}
+.vcPeoplePanel .vcPerson.away { opacity: 1; background: #f8fafd; }
+.vcPeoplePanel .vcPerson.focus { border-color: #6c99e6; box-shadow: 0 0 0 2px #e2edff; }
+.vcPeoplePanel .vcPerson .vcAnsTop { gap: 6px; }
+.vcPeoplePanel .vcPerson .vcAnsTop b { flex: 1 1 80px; min-width: 0; font-size: 14px; font-weight: 650; }
+.vcPersonInitials {
+  display: grid; place-items: center; width: 30px; height: 30px;
+  border-radius: 50%; color: #164a99; background: #e6f0ff;
+  font-size: 12px; font-weight: 650;
+}
+.vcPerson.away .vcPersonInitials { color: #4d607b; background: #e5eaf2; }
+.vcPeoplePanel .vcPresence { display: inline-flex; align-items: center; gap: 5px; font-weight: 550; font-size: 12px; }
+.vcPeoplePanel .vcPresence.here { color: #0a7656; }
+.vcPeoplePanel .vcPresence.gone { color: var(--people-soft); }
+.vcPeoplePanel .vcPresence::before { content: ""; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+.vcPeoplePanel .vcPersonCtl { gap: 6px; margin-top: 2px; }
+.vcWin .vcPeoplePanel .vcPersonCtl > .vcBtn { flex: 1 1 auto; }
+.vcWin .vcPeoplePanel .vcPersonCtl > .vcPersonMore { flex: 0 0 var(--people-hit); padding: 4px; }
+.vcPersonMoreWord { display: none; }
+.vcPersonExtra {
+  flex: 1 1 100%; padding-top: 8px; margin-top: 2px;
+  border-top: 1px solid var(--people-line); gap: 6px;
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
+}
+@container people (min-width: 340px) {
+  .vcPersonMoreWord { display: inline; }
+  .vcWin .vcPeoplePanel .vcPersonCtl > .vcPersonMore { flex-basis: auto; padding-inline: 8px; }
+}
+@container people (max-width: 315px) {
+  .vcPeoplePanel .vcPerson, .vcPeoplePanel .vcHandsBox { padding: 9px; }
+  .vcWin .vcPeoplePanel .vcPersonCtl > .vcBtn { padding-inline: 6px; }
+  .vcPersonCtl > .vcBtn:not(.vcPersonMore) svg { display: none; }
+  .vcPeopleSections .vcBtn svg:first-child { display: none; }
+  .vcWin .vcPeoplePanel .vcPeopleSections .vcBtn { flex-basis: 100px; padding-inline: 7px; }
+}
+@container people (max-width: 245px) {
+  .vcWin .vcPeoplePanel .vcPeopleScope { font-size: 12px; gap: 2px; }
+  .vcWin .vcPeoplePanel .vcPersonCtl > .vcPrimary { flex-basis: 100%; }
+  .vcWin .vcPeoplePanel .vcPeopleSections .vcBtn { flex-basis: 100%; }
+  .vcPeopleSections .vcBtn svg:first-child { display: inline; }
+  .vcPersonExtra { grid-template-columns: minmax(0,1fr); }
+}
+@container people (max-width: 182px) {
+  .vcWin .vcPeoplePanel .vcPeopleScope { flex-direction: column; font-size: 11.5px; padding-inline: 1px; }
+  .vcWin .vcPeoplePanel .vcPersonCtl > .vcBtn { flex-basis: 100%; }
+  .vcPeopleSections .vcBtn svg:first-child { display: none; }
+}
+@media (pointer: coarse) {
+  .vcWin .vcPeoplePanel { --people-hit: 44px; }
+  .vcWin .vcPeoplePanel .vcPeopleSearch { font-size: 16px; min-height: 44px; }
+}

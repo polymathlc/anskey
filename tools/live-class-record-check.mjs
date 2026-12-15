@@ -104,7 +104,10 @@ const FINALIZER = html.slice(fStart, fEnd + 6) + '\nwindow.LessonAudioFinalize =
 
 const HARNESS = `<!doctype html><html><head><meta charset="utf-8"><title>Record check</title>
 <style>:root{--ink:#1a1a1a;--accent:#ffe0b2;--line:#ececea;--ok:#43a047;--radius:14px;--font:sans-serif}</style>
-<link rel="stylesheet" href="/live-class.css"></head><body>
+<link rel="stylesheet" href="/live-class.css">
+<link rel="stylesheet" href="/live-lesson.css">
+<link rel="stylesheet" href="/live-library.css">
+<link rel="stylesheet" href="/live-people.css"></head><body>
 <canvas id="screen" width="1280" height="800"></canvas><canvas id="cam" width="320" height="180"></canvas>
 <script src="/lessonfinal.js"></script><script src="/live-class-record.js"></script>
 <script>

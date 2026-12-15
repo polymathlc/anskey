@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.253.0');
+  assert.equal(P.VERSION, '1.254.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.253\.0/);
+  assert.match(html, /live-class\.js\?v=1\.254\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -218,6 +218,65 @@ test('questionStats counts who is still owed an answer', () => {
   assert.equal(st3.asked, 1, 'a question for one student is owed by one');
 });
 
+test('question search keeps the original numbers and matches only prompts, types and shared pictures', () => {
+  const s = lesson();
+  s.questions.push(
+    P.cleanQuestion({ id: 'repeat', n: 11, kind: 'mcq', text: 'Will it conduct heat?', predict: true, options: ['Yes', 'No'], answer: 0 }),
+    P.cleanQuestion({ id: 'teacher', n: 15, kind: 'open', text: 'What changed?', img: { ref: 'solution' }, imgHidden: true, model: 'condensation' }),
+    P.cleanQuestion({ id: 'shown', n: 18, kind: 'open', img: { ref: 'diagram' } }),
+    P.cleanQuestion({ id: 'keywords', n: 21, kind: 'cloze', parts: ['Water turns to ', 0, '.'], keys: [['steam']], model: 'Water turns to steam.' })
+  );
+  const original = JSON.stringify(s);
+  const find = query => s.questions.filter(q => P.questionMatches(q, {}, query, 'all')).map(q => q.n);
+  assert.deepEqual(find(''), [1, 2, 3, 11, 15, 18, 21]);
+  assert.deepEqual(find('  HEAT   choice '), [1, 11]);
+  assert.deepEqual(find('Q1'), [1]);
+  assert.deepEqual(find('#11 prediction'), [11]);
+  assert.deepEqual(find('2'), [2]);
+  assert.deepEqual(find('blank water'), [2]);
+  assert.deepEqual(find('keywords'), [21]);
+  assert.deepEqual(find('picture'), [18]);
+  for (const term of ['solution', 'condensation', 'steam', 'Iron', '100', 'famA_s1']) {
+    assert.deepEqual(find(term), [], 'answer content and recipients are excluded: ' + term);
+  }
+  assert.equal(JSON.stringify(s), original);
+});
+
+test('Open and Needs marking reflect current state, including provisional marks, excluding predictions', () => {
+  let s = lesson();
+  s = P.recordAnswer(s, 'r:famA_s1', { qid: 'q1', aid: 'a1', v: 1 }, 5000).session;
+  s = P.recordAnswer(s, 'r:famA_s1', { qid: 'q3', aid: 'a2', v: 'My working' }, 5100).session;
+  s.questions[0].open = false;
+  const matches = scope => s.questions.filter(q => P.questionMatches(q, P.questionStats(s, q, []), '', scope)).map(q => q.id);
+  assert.deepEqual(matches('open'), ['q2', 'q3']);
+  assert.deepEqual(matches('mark'), ['q1', 'q3']);
+  s.answers.q1['r:famA_s1'].ok = true;
+  assert.deepEqual(matches('mark'), ['q3']);
+  assert.equal(P.questionMatches({ ...s.questions[2], predict: true }, { unmarked: 1 }, '', 'mark'), false);
+  assert.equal(P.questionMatches(s.questions[2], { unmarked: 1 }, 'My working', 'mark'), false);
+  assert.deepEqual(matches('all'), ['q1', 'q2', 'q3']);
+});
+
+test('Focus is a local display preference and keeps lesson controls, devices and question settings', () => {
+  const prefs = P.cleanPrefs({ sideW: 400, tview: 'speaker', aiSendShot: false, lastKind: 'open', micId: 'my-mic' });
+  const hidden = P.cleanPrefs({ ...prefs, sideOff: true });
+  assert.deepEqual(plain(hidden), { ...plain(prefs), sideOff: true });
+  assert.deepEqual(plain(P.cleanPrefs({ ...hidden, sideOff: false })), plain(prefs));
+  assert.equal(P.cleanPrefs({ sideOff: 'false' }).sideOff, false);
+});
+
+test('the roster retains duplicate names and left students without changing the lesson record', () => {
+  let s = lesson();
+  s = P.personJoined(s, { identity: 'r:second', name: 'Ethan Lim' }, 6000);
+  s = P.personLeft(s, 'r:famA_s1', 7000);
+  const before = JSON.stringify(s);
+  const people = plain(P.roster(s));
+  assert.deepEqual(people.map(p => p.name), ['Bella Koh', 'Ethan Lim', 'Ethan Lim']);
+  assert.deepEqual(people.filter(p => !p.here).map(p => p.identity), ['r:famA_s1']);
+  assert.deepEqual(people.filter(p => p.here).map(p => p.identity).sort(), ['g:anon1', 'r:second']);
+  assert.equal(JSON.stringify(s), before);
+});
+
 test('the parent report: facts, every answer, the note, no invention', () => {
   let s = lesson();
   s = P.recordAnswer(s, 'r:famA_s1', { qid: 'q1', aid: 'a1', v: 1 }, 5000).session;
@@ -366,9 +425,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.253.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.254.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.253\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.254\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -1730,7 +1789,7 @@ test('🧪 a demo person is kind demo and the window marks every demo', () => {
   assert.equal(P.cleanPerson({ name: 'Demo student 1', kind: 'demo' }).kind, 'demo');
   assert.equal(P.cleanPrefs({}).quiet, true, 'a demo student is quiet by default (no echo from one device)');
   assert.equal(P.cleanPrefs({ quiet: false }).quiet, false);
-  assert.match(src, /S\.demoTag = el\('span', 'vcDemoTag', '🧪 DEMO'\)/);
+  assert.match(src, /S\.demoTag = el\('span', 'vcDemoTag', 'DEMO'\)/);
   assert.match(src, /w\.dataset\.demo = S\.demo \?/);
   assert.match(css, /\.vcWin\[data-demo="teacher"\]/);
   assert.match(css, /\.vcDemoTag \{/);
@@ -1855,7 +1914,7 @@ test('👁 ONE renderer: the child\'s pop-up and the teacher\'s preview both dra
 
 test('👁 the glue: the bar button, the composer button, the preview follows a push', () => {
   assert.match(src, /ctl\('vcPvCtl', '👁 Student view'/);
-  assert.match(src, /btn\('vcPvBtn', '👁 See it as a student'/);
+  assert.match(src, /action\('vcPvBtn', '👁 See it as a student'/);
   const send = src.slice(src.indexOf('function sendQuestion('), src.indexOf('/* ---------- 📝 Answers'));
   assert.match(send, /S\.pv\.pin = ''; S\.pv\.draftQ = null/, 'after a push the preview follows the class');
   assert.match(src, /paintPreview\(true\);\n/, 'a soft side repaint refreshes it without wiping a try being typed');
@@ -2317,7 +2376,7 @@ test('💬 the window: its own button on every tile, the bar, answers and hands;
   const strip = src.slice(src.indexOf('function paintTileCtl('), src.indexOf('function paintTileMsg('));
   assert.doesNotMatch(strip, /'💬'/, '💬 is no longer one grey icon among the controls');
   assert.match(src, /ctl\('vcCore vcMsgCtl'/, 'the bar has its own 💬 Message button');
-  assert.match(src, /btn\('vcAnsMsg'/, 'a 💬 on each answer');
+  assert.match(src, /action\('vcAnsMsg'/, 'a 💬 on each answer');
   assert.match(src, /QUICK_MSGS\.forEach/);
   const from = src.indexOf('THE QUICK BOX (v1.233.0)');
   const to = src.indexOf('function placeQuickMsg(');
