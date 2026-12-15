@@ -18,6 +18,16 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🖥 Share menu: pick the screen, window or tab, and switch while sharing (v1.253.0)
+
+- Zhi Kai: "when I share screen, they do not allow me to select the screen. There was a missing button to select that screen." The big Share buttons (`#classShareBtn`, the window's `.vcShare`) called `startShare` with `shareConstraints()` = `preferCurrentTab: true`, so Chrome showed only "Share this tab?" with nothing to pick; the full chooser was the smaller `.vcWinShare`, hidden in the Small window.
+- **Every Share button now opens ONE menu** (`openShareMenu(anchor)`, instance `shareMenu`, `.vcShareMenu` on document.body, z 4360): 📄 Worksheet only · 🖥 Entire screen · 🪟 A window · 🗂 Another tab, plus ⏹ Stop while sharing. Pure: `shareChoices(now, can, mac)`, `shareNowKey(kind, surface)`, `shareMenuPlace`, `cleanShareSurface` / `SHARE_SURFACES`, `shareRefusedBySystem`, `isMacPlatform`. Each row calls getDisplayMedia INSIDE its own click (`pickShare`). Keys stop in the menu, Escape / outside tap close it, `disconnect` closes it.
+- `windowShareConstraints(surface)` only picks the pane Chrome opens on; `preferCurrentTab: false` and `monitorTypeSurfaces: 'include'` always, so every pane is offered. `startWindowShare(surface)`.
+- **🔁 Switch** (`.vcCtl.vcCore.vcWinShare` while sharing, kept in the Small window) opens the same menu. Switching never stops first: `startWindowShare` and `startShare({replace:true})` stop the old track only after the new one is granted, so a cancelled chooser leaves the class on what it saw.
+- A Mac without Screen Recording for Chrome ("Permission denied by system") gets the System Settings steps (`shareSystemWords`), and the menu's note says it up front on a Mac.
+- `recNudgeShare` still shares the worksheet directly (its card says "Share worksheet").
+- Run `node --test tools/web-share-tests.mjs tools/live-class-tests.mjs` and `node tools/live-class-check.mjs` (the menu's four rows, Escape, worksheet from the menu, 🔁 Switch marks the worksheet "now" and offers Stop).
+
 ## ✂ Screenshot questions show each part ONCE; a child's window opens full size (v1.251.0)
 
 - Zhi Kai: "I don't want the student to see the question two times like the text shows once and the embedded questions show another time … change not only text but also tables and only use the pictures in the screenshot … similar to the rapid add system of the CER system", and "whenever students join live lesson, the window should be maximise to its full size".

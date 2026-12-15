@@ -1503,7 +1503,8 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 .vcCtl.vcWinShare { color: #1565c0; border: 2px solid #1565c0; white-space: normal; width: 56px; min-width: 0; margin-left: -4px; font-size: 10px; line-height: 1.1; padding: 2px 3px; text-align: center; font-weight: 700; }
 .vcCtl.vcShare { padding-left: 8px; padding-right: 8px; }
 .vcCtl.vcRecOn { padding-left: 8px; padding-right: 8px; }
-.vcWin[data-view="mini"] .vcCtl.vcWinShare { display: none; }
+/* v1.253.0: the small window KEEPS 🖥 Screen / window / tab (🔁 Switch while sharing). */
+.vcWin[data-view="mini"] .vcCtl.vcWinShare { display: inline-flex; }
 .vcCtl.vcWinShare.on { background: #fff4e0; border-color: var(--accent-deep, #e8a54b); }
 /* The splitter between the class and the side panel. */
 .vcSideGrip { flex: 0 0 8px; width: 8px; cursor: col-resize; touch-action: none; position: relative; background: transparent; margin: 0 -4px; z-index: 6; }
@@ -1811,3 +1812,42 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 .vcSaveError { color: #ae361d; }
 .vcRepList, .vcRep, .vcArchive { flex-shrink: 0; }
 .vcSideWide .vcSideBody { min-height: 0; }
+
+/* ---------- 🖥 v1.253.0: the Share menu — pick or switch what the class sees ----------
+   On document.body (fixed), above the live window (4200) and the record
+   nudge (4300), under the QR reader's layer. Placed by shareMenuPlace. */
+.vcShareMenu {
+  position: fixed; z-index: 4360; width: 360px; max-width: calc(100vw - 16px);
+  overflow: auto; box-sizing: border-box;
+  background: var(--card, #fff); color: var(--ink, #2b2a28);
+  border: 1px solid var(--line, #d9d7d2); border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .22), 0 2px 6px rgba(0, 0, 0, .08);
+  padding: 12px; display: flex; flex-direction: column; gap: 6px;
+  font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
+  animation: vcShareMenuIn .14s ease-out;
+}
+@keyframes vcShareMenuIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.vcShareMenuHead { display: flex; align-items: center; gap: 8px; padding: 2px 4px 6px; }
+.vcShareMenuTitle { flex: 1; font-weight: 800; font-size: 15px; }
+.vcShareMenu .vcBtn.vcShareMenuX { flex: 0 0 auto; min-width: 32px; min-height: 32px; padding: 0; border-radius: 8px; background: transparent; border: 1px solid transparent; font-size: 15px; cursor: pointer; }
+.vcShareMenu .vcBtn.vcShareMenuX:hover { background: rgba(0, 0, 0, .06); }
+.vcShareMenu .vcBtn.vcShareOpt {
+  display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: left;
+  white-space: normal; padding: 10px 12px; border-radius: 10px; min-height: 52px;
+  background: transparent; border: 1px solid transparent; color: inherit; cursor: pointer; font: inherit;
+}
+.vcShareMenu .vcBtn.vcShareOpt:hover:not([disabled]), .vcShareMenu .vcBtn.vcShareOpt:focus-visible { background: #e8f1fc; border-color: #9cc0ea; outline: none; }
+.vcShareMenu .vcBtn.vcShareOpt[disabled] { cursor: default; opacity: .62; }
+.vcShareMenu .vcBtn.vcShareOpt.now { opacity: 1; background: #fff4e0; border-color: var(--accent-deep, #e8a54b); }
+.vcShareMenu .vcBtn.vcShareOpt.stop { margin-top: 4px; border-top: 1px solid var(--line, #ece9e4); border-radius: 0 0 10px 10px; }
+.vcShareMenu .vcBtn.vcShareOpt.stop .vcShareOptWord { color: #c62828; }
+.vcShareOptIcon { flex: 0 0 28px; font-size: 22px; line-height: 28px; text-align: center; }
+.vcShareOptWords { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vcShareOptWord { font-weight: 700; font-size: 14.5px; }
+.vcShareOptSub { font-size: 12.5px; color: var(--muted, #6b6862); }
+.vcShareMenuNote { margin-top: 4px; padding: 10px 12px; border-radius: 10px; background: #f4f6f9; color: var(--muted, #5d5a55); font-size: 12.5px; line-height: 1.45; }
+@media (pointer: coarse) { .vcShareMenu .vcBtn.vcShareOpt { min-height: 58px; } }
+@media (prefers-reduced-motion: reduce) { .vcShareMenu { animation: none; } }
+@media print { .vcShareMenu { display: none !important; } }
+/* The page's big 🖥 Share worksheet button opens the Share menu: a small ▾ says so. */
+#classShareBtn .wbCaret { margin-left: 4px; font-size: 10px; opacity: .85; }

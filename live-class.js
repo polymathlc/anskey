@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.252.0';
+  var VERSION = '1.253.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -2449,8 +2449,11 @@
   // v1.245.0: Chrome's chooser opens on its "Entire screen" pane
   // (`displaySurface: 'monitor'` is only the pane it starts on — a window or
   // a tab can still be picked from the same chooser).
-  function windowShareConstraints() {
-    return { video: { displaySurface: 'monitor', frameRate: { ideal: WINDOW_SHARE.fps, max: WINDOW_SHARE.fps } },
+  // v1.253.0: the pane the chooser OPENS on is the teacher's pick from the
+  // 🖥 Share menu ('monitor' | 'window' | 'browser'); every pane is still
+  // offered, so the whole screen, any window or any tab can always be chosen.
+  function windowShareConstraints(surface) {
+    return { video: { displaySurface: cleanShareSurface(surface), frameRate: { ideal: WINDOW_SHARE.fps, max: WINDOW_SHARE.fps } },
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
       preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: 'exclude',
       monitorTypeSurfaces: 'include', windowAudio: 'window' };
@@ -2473,6 +2476,68 @@
     if (surface === 'browser') return 'the tab you chose';
     return 'what you chose';
   }
+  /* 🖥 v1.253.0 — "when I share screen, they do not allow me to select the
+     screen". The big Share buttons asked Chrome for THIS TAB
+     (`preferCurrentTab`), and Chrome then shows only "Share this tab?" — no
+     Entire screen, no window, no other tab, nothing to pick. The whole
+     chooser was behind a second, smaller button that the small window hid.
+     Now every Share button opens ONE menu (`shareChoices`): 📄 the worksheet
+     only, 🖥 the entire screen, 🪟 a window, 🗂 another tab — and while the
+     class is watching, the same menu SWITCHES what they see (the old share
+     stays up until the new one is granted) or stops it. */
+  var SHARE_SURFACES = ['monitor', 'window', 'browser'];
+  function cleanShareSurface(v) { return SHARE_SURFACES.indexOf(v) >= 0 ? v : 'monitor'; }
+  // What the class sees now, as the menu names it: '' | 'worksheet' | 'web'
+  // | 'monitor' | 'window' | 'browser'. A window share whose surface is not
+  // known (an older browser says nothing) is 'monitor'-ish: '' marks nothing.
+  function shareNowKey(kind, surface) {
+    if (kind === 'worksheet' || kind === 'web') return kind;
+    if (kind === 'window') return SHARE_SURFACES.indexOf(surface) >= 0 ? surface : 'window-any';
+    return '';
+  }
+  // The menu's rows, in order. `now` = shareNowKey(…); `can` = whether this
+  // browser can share at all; `mac` = a Mac (the Screen Recording hint).
+  function shareChoices(now, can, mac) {
+    var sharing = !!now;
+    var rows = [
+      { k: 'worksheet', icon: '📄', word: 'Worksheet only', sub: 'The class sees only the worksheet — never your toolbars or the answers. Pick “This tab” if Chrome asks.' },
+      { k: 'monitor', icon: '🖥', word: 'Entire screen', sub: 'Your whole desktop: PowerPoint, Zoom, any app. Choose which screen in the next window.' },
+      { k: 'window', icon: '🪟', word: 'A window', sub: 'One app’s window, such as Keynote or a video player.' },
+      { k: 'browser', icon: '🗂', word: 'Another tab', sub: 'Another Chrome tab, with its sound (tick “Also share tab audio”).' }
+    ].map(function (r) {
+      r.now = now === r.k || (now === 'web' && r.k === 'worksheet');
+      r.off = !can || r.now;
+      if (r.now) r.sub = 'The class is seeing this now.';
+      return r;
+    });
+    if (sharing) rows.push({ k: 'stop', icon: '⏹', word: 'Stop sharing', sub: 'The class stops seeing your screen.', now: false, off: false, stop: true });
+    return {
+      title: sharing ? 'Switch what the class sees' : 'What do you want to share?',
+      rows: rows,
+      note: !can ? 'This browser cannot share a screen. Use Chrome or Edge on a computer.'
+        : mac ? 'On a Mac, if “Entire screen” or “Window” is empty or greyed out: System Settings → Privacy & Security → Screen & System Audio Recording → turn on Google Chrome, then quit and reopen Chrome.'
+        : 'Chrome then asks you to pick the exact screen, window or tab. You can switch at any time from this menu.'
+    };
+  }
+  // Where the menu sits: below its button, else above, else over it; always
+  // inside the screen with a 8px margin. Pure, so the test needs no DOM.
+  function shareMenuPlace(a, vw, vh, w, h) {
+    var m = 8;
+    w = Math.min(w, vw - 2 * m); h = Math.min(h, vh - 2 * m);
+    if (!a) return { x: Math.round((vw - w) / 2), y: Math.round((vh - h) / 2), w: w, h: h };
+    var x = Math.min(Math.max(m, a.left + a.width / 2 - w / 2), vw - w - m);
+    var y;
+    if (a.bottom + 6 + h <= vh - m) y = a.bottom + 6;
+    else if (a.top - 6 - h >= m) y = a.top - 6 - h;
+    else y = Math.max(m, vh - h - m);
+    return { x: Math.round(x), y: Math.round(y), w: w, h: h };
+  }
+  // Was a refused share the computer's own setting rather than a cancel?
+  // (Chrome on a Mac without Screen Recording says "Permission denied by system".)
+  function shareRefusedBySystem(e) {
+    return /system/i.test(String((e && (e.message || e.name)) || ''));
+  }
+  function isMacPlatform(p) { return /mac/i.test(String(p || '')); }
   function publishPlan(role, lowData) {
     if (role === 'teacher') return { camera: { w: 320, h: 180, fps: 15, bps: 150000 }, screen: SCREEN, audioBps: 24000 };
     return { camera: lowData ? { w: 160, h: 120, fps: 8, bps: 45000 } : { w: 320, h: 240, fps: 12, bps: 110000 }, screen: null, audioBps: 24000 };
@@ -3443,7 +3508,7 @@
     resizeWinBox: resizeWinBox, winKeyStep: winKeyStep, winGripWords: winGripWords,
     TEACHER_VIEWS: TEACHER_VIEWS, cleanTeacherView: cleanTeacherView, spotlightPick: spotlightPick,
     micCtlWords: micCtlWords, camCtlWords: camCtlWords,
-    shareConstraints: shareConstraints, windowShareConstraints: windowShareConstraints, shareWords: shareWords, surfaceWords: surfaceWords, WEB: WEB, WINDOW_SHARE: WINDOW_SHARE,
+    shareConstraints: shareConstraints, windowShareConstraints: windowShareConstraints, shareWords: shareWords, surfaceWords: surfaceWords, SHARE_SURFACES: SHARE_SURFACES, cleanShareSurface: cleanShareSurface, shareNowKey: shareNowKey, shareChoices: shareChoices, shareMenuPlace: shareMenuPlace, shareRefusedBySystem: shareRefusedBySystem, isMacPlatform: isMacPlatform, WEB: WEB, WINDOW_SHARE: WINDOW_SHARE,
     filterNames: filterNames, cleanPrefs: cleanPrefs,
     cleanTrialCode: cleanTrialCode, trialFromSearch: trialFromSearch,
     cleanPassCode: cleanPassCode, passFromSearch: passFromSearch, cleanPinInput: cleanPinInput, passLink: passLink, studyLink: studyLink, studyBase: studyBase,
@@ -5730,6 +5795,7 @@
     function disconnect() {
       talkStop(true, false);
       closeQuickMsg();
+      closeShareMenu(false);
       S.pttOn = false; stopMeter();
       stopRecording(false);
       stopShareTrack();
@@ -5964,19 +6030,25 @@
         var share = group('Share', 'vcGroupShare');
         var canShare = !!(root.navigator && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
         var sw = shareWords(shareKind(), true);
-        if (canShare) share.appendChild(ctl('vcCore vcShare' + (S.shareTrack ? ' vcShareLive' : ''), S.shareTrack ? '🔴 Sharing' : '🖥 Share worksheet', sw.title, !!(shareOn || S.shareTrack), function () {
-          if (S.shareTrack || shareOn) stopShare(); else startShare();
+        // 🖥 v1.253.0: "🖥 Share ▾" opens the Share menu (worksheet, entire
+        // screen, a window, another tab); while sharing it stops.
+        if (canShare) share.appendChild(ctl('vcCore vcShare' + (S.shareTrack ? ' vcShareLive' : ''), S.shareTrack ? '🔴 Sharing' : '🖥 Share ▾',
+          S.shareTrack ? sw.title : 'Choose what the class sees: the worksheet only, your entire screen, a window or another tab', !!(shareOn || S.shareTrack), function () {
+          if (S.shareTrack || shareOn) stopShare(); else openShareMenu(this);
         }));
         // 🖥 v1.245.0: the whole screen, a window or a tab is ALWAYS beside
         // Sharing (it used to be folded behind ▾ as "🪟 Share a tab", and the
         // teacher could not find a way to share the desktop). Chrome's chooser
         // opens on "Entire screen"; the recording follows whatever is shared.
-        if (canShare) share.appendChild(ctl('vcWinShare' + (S.shareKind === 'window' ? ' on' : ''), S.shareKind === 'window' ? '📄 Back to worksheet' : '🖥 Screen / window / tab',
-          S.shareKind === 'window' ? 'Stop sharing your screen and share the worksheet again' : 'Share your entire screen, a window or another tab (the recording records it too)',
-          S.shareKind === 'window', function () {
+        // v1.253.0: while the class is watching this is 🔁 Switch — the same
+        // menu, to change to another screen, window, tab or the worksheet
+        // without stopping first. It is a core button: the small window keeps it.
+        if (canShare) share.appendChild(ctl('vcCore vcWinShare' + (S.shareTrack ? ' on' : ''), S.shareTrack ? '🔁 Switch' : '🖥 Screen / window / tab',
+          S.shareTrack ? 'Switch what the class sees: another screen, a window, a tab or the worksheet' : 'Share your entire screen, a window or another tab (the recording records it too)',
+          !!S.shareTrack, function () {
             S.shareMore = false;
-            if (S.shareKind === 'window') { stopShareTrack(); startShare(); paintControls(); }
-            else { startWindowShare(); paintControls(); }
+            if (S.shareTrack) openShareMenu(this);
+            else { startWindowShare('monitor'); paintControls(); }
           }));
         // 🌐 The ▾ that folded 🌐 Web page away is gone (v1.245.0): 🌐 Web
         // page is on the page's own toolbar (#webShareBtn) and inside the
@@ -6240,8 +6312,12 @@
       }
       return Promise.resolve(crop());
     }
-    function startShare() {
-      if (!isTeacher() || !S.room || S.shareTrack) return;
+    // v1.253.0: `opts.replace` — the 🖥 Share menu switches from a screen /
+    // window / tab share BACK to the worksheet. The old share stays up until
+    // Chrome grants the new one, so a cancelled chooser changes nothing.
+    function startShare(opts) {
+      var replace = !!(opts && opts.replace);
+      if (!isTeacher() || !S.room || (S.shareTrack && !replace)) return;
       var md = root.navigator && navigator.mediaDevices;
       if (!md || !md.getDisplayMedia) { say('This browser cannot share the screen.'); return; }
       var room = S.room, LK = S.LK;
@@ -6252,7 +6328,12 @@
       md.getDisplayMedia(shareConstraints()).then(function (stream) {
         var track = stream.getVideoTracks()[0];
         if (!track) throw new Error('No picture came back from the share.');
-        if (S.room !== room || !isTeacher() || S.shareTrack) { track.stop(); return; }
+        if (S.room !== room || !isTeacher() || (S.shareTrack && !replace)) { track.stop(); return; }
+        if (S.shareTrack) {
+          // Switching: the screen / window share goes only now it is replaced.
+          stopShareTrack();
+          if (target && root.document) document.body.classList.add('vcShareArea');
+        }
         try { track.contentHint = 'text'; } catch (e) {}
         return limitShare(track, target).then(function (how) {
           if (S.room !== room || !isTeacher()) { track.stop(); return; }
@@ -6279,9 +6360,119 @@
           });
         }).catch(function (e) { try { track.stop(); } catch (x) {} throw e; });
       }).catch(function (e) {
-        if (!S.shareTrack && root.document) document.body.classList.remove('vcShareArea');
-        if (!/permission|notallowed|abort/i.test((e && (e.name + e.message)) || '')) say('Sharing: ' + ((e && e.message) || e));
+        if ((!S.shareTrack || S.shareKind === 'window') && root.document) document.body.classList.remove('vcShareArea');
+        if (shareRefusedBySystem(e)) say(shareSystemWords());
+        else if (!/permission|notallowed|abort/i.test((e && (e.name + e.message)) || '')) say('Sharing: ' + ((e && e.message) || e));
       });
+    }
+    function onMac() {
+      var nav = root.navigator || {};
+      return isMacPlatform((nav.userAgentData && nav.userAgentData.platform) || nav.platform || nav.userAgent);
+    }
+    // The computer itself refused (a Mac without Screen Recording for Chrome).
+    function shareSystemWords() {
+      return onMac()
+        ? 'Your Mac blocked screen sharing for Chrome. Open System Settings → Privacy & Security → Screen & System Audio Recording, turn on Google Chrome, then quit and reopen Chrome and share again.'
+        : 'Your computer blocked screen sharing for this browser. Allow screen recording for it in the system settings, then share again.';
+    }
+
+    /* ---------- 🖥 v1.253.0: the Share menu — pick, or switch, what the class sees ----------
+       One menu for every Share button (the window's bar, the page's big
+       #classShareBtn): Worksheet only · Entire screen · A window · Another
+       tab, and while sharing also Stop. Every row starts the browser's
+       chooser INSIDE its own click, which is what the browser needs. It
+       lives on document.body (fixed), so it opens beside a button on the
+       page as well as inside the window; keys stop in it, Escape and a tap
+       outside close it, a role change or a disconnect takes it away. */
+    function closeShareMenu(refocus) {
+      var m = S.shareMenu;
+      if (!m) return;
+      S.shareMenu = null;
+      try { root.document.removeEventListener('pointerdown', m.outside, true); } catch (e) {}
+      try { root.removeEventListener('resize', m.place); } catch (e) {}
+      if (m.node && m.node.parentNode) m.node.parentNode.removeChild(m.node);
+      if (refocus && m.anchor && m.anchor.focus && root.document.contains(m.anchor)) { try { m.anchor.focus(); } catch (e) {} }
+    }
+    function pickShare(k) {
+      closeShareMenu(false);
+      if (!isTeacher()) return;
+      if (!S.room || S.mode !== 'live') { say('Start the live class first, then share your screen.'); return; }
+      if (k === 'stop') { stopShare(); return; }
+      if (k === 'worksheet') {
+        if (S.shareTrack && S.shareKind !== 'window') return;   // already the worksheet (or the 🌐 page over it)
+        startShare({ replace: !!S.shareTrack });
+        paintControls();
+        return;
+      }
+      startWindowShare(k);
+      paintControls();
+    }
+    function openShareMenu(anchor) {
+      if (!isTeacher()) return false;
+      if (S.shareMenu) { var same = S.shareMenu.anchor === anchor; closeShareMenu(false); if (same) return true; }
+      if (!S.room || S.mode !== 'live') { say('Start the live class first, then share your screen.'); return false; }
+      var doc = root.document;
+      if (!doc || !doc.body) return false;
+      var md = root.navigator && navigator.mediaDevices;
+      var can = !!(md && md.getDisplayMedia);
+      var plan = shareChoices(shareNowKey(shareKind(), S.shareSurface || ''), can, onMac());
+      var node = el('div', 'vcShareMenu');
+      node.setAttribute('role', 'menu');
+      node.setAttribute('aria-label', plan.title);
+      var head = el('div', 'vcShareMenuHead');
+      head.appendChild(el('div', 'vcShareMenuTitle', plan.title));
+      var x = btn('vcShareMenuX', '✕', 'Close', function () { closeShareMenu(true); });
+      head.appendChild(x);
+      node.appendChild(head);
+      var first = null;
+      plan.rows.forEach(function (r) {
+        var b = btn('vcShareOpt' + (r.now ? ' now' : '') + (r.stop ? ' stop' : ''), null, r.sub, function () { if (!r.off) pickShare(r.k); });
+        b.setAttribute('role', 'menuitem');
+        b.dataset.share = r.k;
+        if (r.off) { b.disabled = true; b.setAttribute('aria-disabled', 'true'); }
+        b.appendChild(el('span', 'vcShareOptIcon', r.icon));
+        var words = el('span', 'vcShareOptWords');
+        words.appendChild(el('span', 'vcShareOptWord', r.word + (r.now ? ' · now' : '')));
+        words.appendChild(el('span', 'vcShareOptSub', r.sub));
+        b.appendChild(words);
+        node.appendChild(b);
+        if (!first && !r.off) first = b;
+      });
+      node.appendChild(el('div', 'vcShareMenuNote', plan.note));
+      var items = function () { return Array.prototype.slice.call(node.querySelectorAll('.vcShareOpt:not([disabled])')); };
+      // Every key stays here: the worksheet's one-letter tools must not fire.
+      ['keydown', 'keyup', 'keypress'].forEach(function (t) {
+        node.addEventListener(t, function (e) {
+          e.stopPropagation();
+          if (t !== 'keydown') return;
+          if (e.key === 'Escape') { e.preventDefault(); closeShareMenu(true); return; }
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            var list = items(), i = list.indexOf(doc.activeElement);
+            var n = list[(i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length];
+            if (n) n.focus();
+          }
+        });
+      });
+      doc.body.appendChild(node);
+      var m = { node: node, anchor: anchor || null };
+      m.place = function () {
+        var a = m.anchor && m.anchor.getBoundingClientRect && doc.contains(m.anchor) ? m.anchor.getBoundingClientRect() : null;
+        var r = node.getBoundingClientRect();
+        var p = shareMenuPlace(a, root.innerWidth || 1024, root.innerHeight || 768, r.width || 340, r.height || 380);
+        node.style.left = p.x + 'px'; node.style.top = p.y + 'px';
+        node.style.maxHeight = p.h + 'px';
+      };
+      m.outside = function (e) {
+        if (node.contains(e.target) || (m.anchor && m.anchor.contains && m.anchor.contains(e.target))) return;
+        closeShareMenu(false);
+      };
+      S.shareMenu = m;
+      m.place();
+      doc.addEventListener('pointerdown', m.outside, true);
+      root.addEventListener('resize', m.place);
+      if (first) { try { first.focus(); } catch (e) {} }
+      return true;
     }
     function stopShareTrack() {
       var t = S.shareTrack, a = S.shareAudio;
@@ -6367,13 +6558,14 @@
        open inside Ans Key, or an app that is not a web page. Asked inside the
        tap. The worksheet share, if any, is replaced only once the new one is
        granted, so a cancelled chooser leaves the class seeing what it saw. */
-    function startWindowShare() {
+    function startWindowShare(surface) {
       if (!isTeacher()) return false;
+      surface = cleanShareSurface(surface);
       if (!S.room || S.mode !== 'live') { say('Start the live class first, then share your screen.'); return false; }
       var md = root.navigator && navigator.mediaDevices;
       if (!md || !md.getDisplayMedia) { say('This browser cannot share a tab or window — use Chrome or Edge on a computer. On an iPad, open the site in 🌐 Web page instead.'); return false; }
       var room = S.room, LK = S.LK;
-      md.getDisplayMedia(windowShareConstraints()).then(function (stream) {
+      md.getDisplayMedia(windowShareConstraints(surface)).then(function (stream) {
         var video = stream.getVideoTracks()[0], audio = stream.getAudioTracks()[0] || null;
         var drop = function () { stream.getTracks().forEach(function (x) { try { x.stop(); } catch (e) {} }); };
         if (!video) { drop(); throw new Error('No picture came back from the share.'); }
@@ -6388,18 +6580,20 @@
           S.shareTrack = video; S.shareKind = 'window'; S.shareHow = 'window'; S.shareTarget = null; S.sharing = true; S.shareFps = WINDOW_SHARE.fps;
           var surface = ''; try { surface = (video.getSettings && video.getSettings().displaySurface) || ''; } catch (e) {}
           S.shareSurface = surface;
+          closeShareMenu(false);
           video.addEventListener('ended', function () { if (S.shareTrack === video) { stopShare(); say('Stopped sharing ' + surfaceWords(surface) + '.'); } });
           var sound = audio ? room.localParticipant.publishTrack(audio, { source: LK.Track.Source.ScreenShareAudio, name: WINDOW_SHARE.audioName, dtx: false, red: false, audioPreset: { maxBitrate: WINDOW_SHARE.audioBps } }).then(function () {
             if (S.shareTrack === video) S.shareAudio = audio; else { try { audio.stop(); } catch (e) {} }
           }, function () { try { audio.stop(); } catch (e) {} }) : Promise.resolve();
           return sound.then(function () {
             syncRecorder();
-            say('🖥 The class sees ' + surfaceWords(surface) + (audio ? ', with its sound' : (surface === 'browser' ? ' (no sound came with it — tick “Also share tab audio” for a video)' : '')) + (S.rec ? ' — and the recording records it' : '') + '. Press “📄 Back to worksheet” or “🔴 Sharing” to stop.');
+            say('🖥 The class sees ' + surfaceWords(surface) + (audio ? ', with its sound' : (surface === 'browser' ? ' (no sound came with it — tick “Also share tab audio” for a video)' : '')) + (S.rec ? ' — and the recording records it' : '') + '. Press “🔁 Switch” to share something else, or “🔴 Sharing” to stop.');
             tellShare(); paintControls(); layout();
           });
         }).catch(function (e) { drop(); throw e; });
       }).catch(function (e) {
-        if (!/permission|notallowed|abort/i.test((e && (e.name + e.message)) || '')) say('Sharing a tab: ' + ((e && e.message) || e));
+        if (shareRefusedBySystem(e)) say(shareSystemWords());
+        else if (!/permission|notallowed|abort/i.test((e && (e.name + e.message)) || '')) say('Sharing your screen: ' + ((e && e.message) || e));
       });
       return true;
     }
@@ -11925,6 +12119,9 @@
       toggleShare: toggleShare,
       shareWindow: startWindowShare,
       retargetShare: retargetShare,
+      // 🖥 v1.253.0: the Share menu (pick or switch what the class sees).
+      shareMenu: openShareMenu,
+      closeShareMenu: closeShareMenu,
       shareKind: shareKind,
       // 🧪 demo mode
       demoHere: demoHere,

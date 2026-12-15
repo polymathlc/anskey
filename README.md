@@ -5,6 +5,14 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🖥 v1.253.0 — Share your entire screen, a window or a tab, and switch while sharing
+
+- Zhi Kai (15 Dec 2026): "when I share screen, they do not allow me to select the screen. There was a missing button to select that screen." The big Share buttons asked Chrome for this tab only, so Chrome showed "Share this tab?" with nothing to choose.
+- **Every Share button now opens a Share menu**: 📄 **Worksheet only**, 🖥 **Entire screen**, 🪟 **A window**, 🗂 **Another tab**. Chrome then lets you pick the exact screen, window or tab. The page's big "🖥 Share worksheet ▾" button and the live window's "🖥 Share ▾" both open it.
+- **🔁 Switch while sharing**: beside 🔴 Sharing, 🔁 Switch opens the same menu with what the class sees now marked, so you can go from the worksheet to your whole screen (or back) without stopping. The class keeps seeing the old share until you have picked the new one, so cancelling Chrome's window changes nothing. ⏹ Stop sharing is in the menu too.
+- 🔁 Switch and 🖥 Screen / window / tab now stay on the Small window.
+- On a Mac, if "Entire screen" or "Window" is empty in Chrome's window, the menu (and the message after a refusal) says how to turn on Screen Recording for Chrome in System Settings.
+
 ## 🪟 v1.249.0 — The live lesson window: move it, resize it and fold it at every size
 
 - Zhi Kai (12 Dec 2026): "Live lessons I still cannot minimise and resize the small rectangle that shows the interface for interacting with students etc and gallery and unmute etc still not instinctive. Revamp".
