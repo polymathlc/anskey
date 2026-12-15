@@ -46,7 +46,12 @@ const ok = (name, cond, note) => {
   if (cond) { pass++; console.log('  ✓ ' + name); }
   else { fail++; console.log('  ✗ ' + name + (note ? '\n      ' + note : '')); }
 };
-const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name + '.png') }); };
+const shot = async (page, name) => {
+  if (!SHOTS) return;
+  // Finish finite entrance transitions before capture. A recording indicator
+  // or a live microphone meter can keep animating for the entire lesson.
+  await page.screenshot({ path: path.join(SHOTS, name + '.png'), animations: 'disabled' });
+};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function freePort() {
@@ -200,6 +205,9 @@ body { margin:0; font-family: var(--font); background:#eceae6; height:100vh; }
 #liveClassBtn { position:fixed; left:12px; top:12px; }
 </style>
 <link rel="stylesheet" href="/live-class.css">
+<link rel="stylesheet" href="/live-lesson.css">
+<link rel="stylesheet" href="/live-library.css">
+<link rel="stylesheet" href="/live-people.css">
 <link rel="stylesheet" href="/web-share.css">
 </head><body>
 <button id="liveClassBtn">🎥 Live class</button>
@@ -416,6 +424,34 @@ async function openPage(who, opts = {}) {
 }
 const win = page => page.locator('#vcWin');
 const mode = page => page.evaluate(() => { var w = document.getElementById('vcWin'); return w ? w.dataset.mode : ''; });
+// The three-student fixture fits in this desktop window. Larger classes may
+// scroll. Checking isVisible alone misses tiles covered by the next grid row.
+async function checkTeacherGallery(page, view) {
+  const result = await page.evaluate(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const grid = document.querySelector('#vcWin .vcGrid');
+    const bounds = grid.getBoundingClientRect();
+    const tiles = [...grid.querySelectorAll(':scope > .vcTile')];
+    const boxes = tiles.map(t => t.getBoundingClientRect());
+    const overlaps = boxes.some((a, i) => boxes.slice(i + 1).some(b =>
+      Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+      Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1));
+    const obscured = [];
+    tiles.forEach((tile, i) => {
+      const name = tile.querySelector('.vcTileName');
+      const r = name.getBoundingClientRect();
+      const inside = box => r.left >= box.left - 1 && r.top >= box.top - 1 &&
+        r.right <= box.right + 1 && r.bottom <= box.bottom + 1;
+      if (!r.width || !r.height || !inside(bounds) || !inside(boxes[i]) ||
+        !tile.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) {
+        obscured.push(name.textContent);
+      }
+    });
+    return { overlaps, obscured, boxes: boxes.map(r => [r.x, r.y, r.width, r.height].map(Math.round)) };
+  });
+  ok(view + ' keeps the three gallery tiles separate and their names in view',
+    result.boxes.length === 3 && !result.overlaps && !result.obscured.length, JSON.stringify(result));
+}
 // 🧹 v1.241.0: "✍ Write my own question" and ✨ AI send's "⚙ Settings" fold
 // away. Open one (if it is closed) before using what is inside it.
 const openFold = (page, sel) => page.evaluate(s => { const d = document.querySelector(s); if (d && !d.open) d.querySelector('summary').click(); }, sel);
@@ -481,6 +517,8 @@ try {
     && await T.locator('.vcShareMenu .vcShareOpt[data-share="browser"]').isVisible(), 5000));
   await T.waitForTimeout(300);
   await shot(T, '01a-share-menu');
+  ok('the four share choices keep their names and scalable icons', await T.locator('.vcShareOpt').evaluateAll(items =>
+    items.length === 4 && items.every(el => el.querySelector('.vcShareOptWord').textContent && el.querySelector('.vcShareOptIcon svg path'))));
   await T.keyboard.press('Escape');
   ok('…Escape closes it', await until(async () => (await T.locator('.vcShareMenu').count()) === 0, 3000));
   await T.locator('.vcCtl.vcShare').click();
@@ -631,9 +669,9 @@ try {
   ok('the teacher sees Amy\'s tile', await until(() => T.evaluate(() => [...document.querySelectorAll('.vcTileName')].some(e => e.textContent === 'Amy Tan'))));
   ok('Amy\'s video reaches the teacher', await until(() => T.evaluate(() => { var t = [...document.querySelectorAll('.vcTile')].find(x => x.querySelector('.vcTileName').textContent === 'Amy Tan'); var v = t && t.querySelector('video'); return !!(v && v.videoWidth > 0); }), 20000));
 
-  await S1.locator('.vcCtl', { hasText: '🙂' }).click();
+  await S1.locator('.vcSelfCtl[aria-pressed="true"]', { hasText: 'Me shown' }).click();
   ok('a student can hide their own video from their screen', await until(() => S1.evaluate(() => document.querySelector('.vcSelf').hidden), 5000));
-  await S1.locator('.vcCtl', { hasText: '🙈' }).click();
+  await S1.locator('.vcSelfCtl[aria-pressed="false"]', { hasText: 'Me hidden' }).click();
   ok('…and show it again', await until(() => S1.evaluate(() => !document.querySelector('.vcSelf').hidden), 5000));
 
   const S2 = await openPage('s2');
@@ -744,12 +782,56 @@ try {
   await T.locator('.vcAsk button', { hasText: 'Add what’s on my page' }).click();
   await until(() => T.locator('.vcAsk .vcThumb').isVisible());
   ok('📸 puts the worksheet in the question', await T.locator('.vcAsk .vcThumb').isVisible());
+  await checkTeacherGallery(T, 'The regular class window');
   await shot(T, '04-teacher-ask');
+  // Personal Focus and keyboard navigation must keep the entire unsent draft.
+  const toolsToggle = T.locator('#vcWin .vcPanelToggle');
+  const draftState = () => T.evaluate(() => JSON.stringify({
+    text: document.querySelector('.vcAsk .vcQText').value,
+    options: [...document.querySelectorAll('.vcAsk .vcOptRow input')].map(i => [i.value, i.checked]),
+    picture: document.querySelector('.vcAsk .vcThumb')?.src,
+    auto: document.querySelector('.vcAutoCountPref input').checked
+  }));
+  const draft = await draftState();
+  const lessonState = () => T.evaluate(() => {
+    const state = window.lc.state();
+    return JSON.stringify([state.epoch, state.sharing, state.shareKind, state.recording, state.session.questions.length]);
+  });
+  const beforeFocus = await lessonState();
+  ok('Focus is a teacher control and points to the open tools pane', await toolsToggle.isVisible() &&
+    !(await S1.locator('#vcWin .vcPanelToggle').isVisible()) &&
+    await toolsToggle.evaluate(b => b.getAttribute('aria-expanded') === 'true' &&
+      document.getElementById(b.getAttribute('aria-controls')) === document.querySelector('#vcWin .vcSide')));
+  await toolsToggle.press('Enter');
+  ok('Focus hides the tools on this screen while keeping the class, recording and share intact',
+    !(await T.locator('.vcSide').isVisible()) && await toolsToggle.getAttribute('aria-expanded') === 'false' &&
+    /Show tools/.test(await toolsToggle.textContent()) && await lessonState() === beforeFocus);
+  await checkTeacherGallery(T, 'Focus');
+  await shot(T, '04a-teacher-focus');
+  await toolsToggle.press('Enter');
+  ok('Show tools returns to the same draft', await T.locator('.vcAsk .vcQText').isVisible() &&
+    await draftState() === draft && await toolsToggle.evaluate(b => b === document.activeElement));
+  const tabByKey = async (key, target) => {
+    await T.locator('#vcWin .vcSide [role="tab"][aria-selected="true"]').press(key);
+    return T.evaluate(expected => {
+      const tabs = [...document.querySelectorAll('#vcWin .vcSide [role="tab"]')];
+      const tab = document.activeElement;
+      const panel = document.querySelector('#vcWin .vcSide [role="tabpanel"]');
+      return tabs.filter(t => t.tabIndex === 0).length === 1 && tab.tabIndex === 0 &&
+        tab.getAttribute('aria-selected') === 'true' && tab.textContent.includes(expected) &&
+        panel.getAttribute('aria-labelledby') === tab.id && tab.getAttribute('aria-controls') === panel.id;
+    }, target);
+  };
+  ok('Right and Left move the selected tab and keyboard focus together', await tabByKey('ArrowRight', 'Speech') && await tabByKey('ArrowLeft', 'Ask'));
+  ok('End and Home reach both ends of the lesson tools', await tabByKey('End', 'Zoom') && await tabByKey('Home', 'Ask'));
+  ok('the question, choices, answer, marking preference and picture survive changing tabs without sending',
+    await draftState() === draft && await lessonState() === beforeFocus && !(await S1.locator('.vcQ').isVisible()));
   // 👁 Student view (v1.224.0): the draft as a child will see it, before it is pushed.
   await T.locator('.vcAskFoot .vcPvBtn').click();
   ok('👁 See it as a student shows the draft on a student\'s screen', await until(() => T.locator('.vcPv.draft .vcQ .vcOpt', { hasText: 'Iron' }).isVisible(), 5000));
   ok('…with the worksheet picture and the words "not sent yet"', await until(() => T.evaluate(() => { var i = document.querySelector('.vcPv .vcQImg'); return !!(i && i.naturalWidth > 0); }), 5000) && /not sent yet/.test(await T.locator('.vcPvState').textContent()));
   ok('…and no student has it yet', !(await S1.locator('.vcQ').isVisible()));
+  await checkTeacherGallery(T, 'Student preview');
   await shot(T, '04b-student-view-draft');
   await T.locator('.vcPv button', { hasText: 'Back to editing' }).click();
   ok('Back to editing puts the draft preview away', await until(() => T.evaluate(() => { var b = document.querySelector('.vcPv'); return !b || b.hidden; }), 3000));
@@ -760,7 +842,18 @@ try {
   }
   ok('the picture arrives with the question', await until(() => S1.evaluate(() => { var i = document.querySelector('.vcQ .vcQImg'); return !!(i && i.naturalWidth > 0); }), 15000));
   ok('a student\'s device never holds the answer', await S1.evaluate(() => !JSON.stringify(window.lc.state()).includes('"answer":0')));
+  ok('the phone finishes loading the picture before the question is captured', await until(() => S3.evaluate(() => {
+    const img = document.querySelector('.vcQ .vcQImg');
+    return img && img.complete && img.naturalWidth > 0;
+  }), 15000));
   await shot(S3, '05-phone-question');
+  ok('the phone dock shows the hand, settings and reaction labels and keeps Leave on screen', await S3.evaluate(() => {
+    const bar = document.querySelector('.vcBar');
+    return bar.scrollWidth <= bar.clientWidth && ['.vcHandCtl .vcCtlWord', '.vcSetCtl .vcCtlWord', '.vcReactCtl .vcCtlWord', '.vcEnd'].every(sel => {
+      const node = bar.querySelector(sel), box = node.getBoundingClientRect();
+      return box.width > 0 && box.x >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+    });
+  }));
   await S1.locator('.vcQ .vcOpt').nth(0).click();   // Iron — right
   await S2.locator('.vcQ .vcOpt').nth(1).click();   // Wood — wrong
   ok('Amy is told her answer arrived', await until(() => S1.locator('.vcQStatus', { hasText: 'Your teacher has your answer' }).isVisible()));
@@ -790,9 +883,23 @@ try {
   await T.locator('.vcBarRow').nth(1).click();
   ok('tapping an option\'s bar shows who chose it', /Chose B:.*Zoe Ng/.test(await T.locator('.vcTallyWho').textContent()));
   await T.locator('.vcTallyWho .vcIcon').click();
+  const findButton = T.locator('.vcQuestionNav .vcFindQ');
+  const findQuestion = T.locator('.vcQuestionSearch');
+  const questionLabels = () => T.locator('.vcQStrip .vcQChip').allTextContents();
+  await findButton.click();
+  await T.locator('.vcQuestionScopes [data-scope="mark"]').click();
+  ok('Needs marking includes Q1 while its automatic marks await confirmation', (await questionLabels()).join() === 'Q1');
   await T.locator('.vcConfirmAll').click();
   ok('✓ Confirm all makes them the teacher\'s', await until(() => T.evaluate(() => !document.querySelector('.vcAns.prov') && document.querySelectorAll('.vcMine').length === 2)));
   ok('…and Amy is told she is right', await until(() => S1.locator('.vcQStatus', { hasText: 'Correct!' }).isVisible(), 10000));
+  ok('confirmed marks leave the filter while the selected question and two answers stay on the board',
+    !(await questionLabels()).length && /Viewing Q1/.test(await T.locator('.vcQuestionCount').textContent()) && await T.locator('.vcAns').count() === 2);
+  await T.locator('.vcClearQ').click();
+  ok('clearing the filter brings back the original Q1 and focuses search',
+    (await questionLabels()).join() === 'Q1' && await findQuestion.evaluate(input => input === document.activeElement));
+  await findQuestion.press('Escape');
+  ok('Escape closes the empty search and returns focus to Find', !(await findQuestion.isVisible()) &&
+    await findButton.evaluate(b => b === document.activeElement));
   await shot(T, '06-teacher-answers');
   await T.locator('.vcAnsHead button', { hasText: 'Show the answer' }).click();
   ok('Bella (who did not answer) is shown the answer', await until(() => S3.locator('.vcQStatus', { hasText: 'Answer: A. Iron' }).isVisible()));
@@ -1114,6 +1221,46 @@ try {
   await T.locator('.vcAns', { hasText: 'Zoe Ng' }).locator('.vcMark.no').click();
   ok('…and the same tap gives it back to the automatic mark', await until(() => S2.locator('.vcQStatus', { hasText: 'Correct!' }).isVisible(), 10000));
   await shot(T, '07f-auto-marks');
+  // More than one page of prompts, including both Q1 and Q11. Filtering and
+  // reviewing a past question are local to the teacher and do not republish it.
+  const lessonRecords = () => T.evaluate(() => {
+    const { questions, answers } = window.lc.state().session;
+    return { questions, answers };
+  });
+  const original = await lessonRecords();
+  const numbers = original.questions.map(q => 'Q' + q.n);
+  const openNumbers = original.questions.filter(q => q.open).map(q => 'Q' + q.n);
+  ok('all original question numbers are shown in order', numbers.includes('Q11') &&
+    (await questionLabels()).join() === numbers.join());
+  await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  ok('Ask offers all questions beyond its eight most recent', await T.locator('.vcPastRow').count() === 8 &&
+    (await T.locator('.vcSeeAll').textContent()).includes('all ' + numbers.length));
+  await T.locator('.vcSeeAll').click();
+  ok('See all opens search on the complete lesson', (await questionLabels()).join() === numbers.join() &&
+    await findQuestion.evaluate(input => input === document.activeElement));
+  await T.locator('.vcQuestionScopes [data-scope="open"]').click();
+  ok('Open keeps the actual numbers of questions accepting answers', (await questionLabels()).join() === openNumbers.join());
+  await T.locator('.vcQuestionScopes [data-scope="all"]').click();
+  await findQuestion.fill('Q1');
+  ok('searching Q1 never returns Q10 or Q11', (await questionLabels()).join() === 'Q1');
+  await findQuestion.fill('choice HEAT');
+  ok('a case-insensitive search combines words and question type', (await questionLabels()).join() === 'Q1');
+  await T.locator('.vcQStrip .vcQChip').click();
+  ok('review selects the original question with its original two answers',
+    /conducts heat/.test(await T.locator('.vcAnsQ').textContent()) && await T.locator('.vcAns').count() === 2 &&
+    await T.locator('.vcQStrip [aria-current=true]').evaluate(b => b === document.activeElement));
+  ok('Amy still sees the live question while the teacher reviews Q1', await S1.locator('.vcQ .vcOpt', { hasText: 'Copper' }).isVisible());
+  await shot(T, '07f-question-search');
+  await findQuestion.fill('unmatched text');
+  ok('an empty search keeps the same review question and a route back to the current one',
+    !(await questionLabels()).length && /No matching questions.*Viewing Q1/.test(await T.locator('.vcQuestionCount').textContent()) &&
+    /conducts heat/.test(await T.locator('.vcAnsQ').textContent()));
+  await T.locator('.vcJumpQ').click();
+  ok('Jump to current clears filters, restores all numbers and selects the latest open question',
+    !(await findQuestion.isVisible()) && (await questionLabels()).join() === numbers.join() &&
+    await T.locator('.vcQChip[aria-current=true]').textContent() === openNumbers.at(-1) &&
+    /is a metal/.test(await T.locator('.vcAnsQ').textContent()));
+  ok('browsing the lesson preserves every question, target, mark and answer', JSON.stringify(await lessonRecords()) === JSON.stringify(original));
   await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
   for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
 
@@ -1123,16 +1270,28 @@ try {
   // 💬 v1.233.0: the message button is its own, labelled, blue and always showing.
   const amyMsg = amyTile.locator('.vcTileMsg');
   ok('💬 every student tile has its own labelled Message button', await until(() => amyMsg.isVisible(), 8000) && /Message/.test(await amyMsg.textContent()));
-  ok('…in blue, not only on hover', await amyMsg.evaluate(b => { const cs = getComputedStyle(b); return cs.backgroundColor === 'rgb(47, 111, 214)' && cs.opacity === '1'; }));
+  await T.mouse.move(0, 0);
+  ok('…solid blue with readable text even without hovering', await amyMsg.evaluate(b => {
+    const cs = getComputedStyle(b);
+    const rgb = color => color.match(/[\d.]+/g).map(Number);
+    const luminance = channels => channels.slice(0, 3).reduce((sum, channel, i) => {
+      const c = channel / 255;
+      return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    }, 0);
+    const background = rgb(cs.backgroundColor), text = rgb(cs.color);
+    const [red, green, blue, alpha = 1] = background;
+    const contrast = (luminance(text) + 0.05) / (luminance(background) + 0.05);
+    return !b.matches(':hover') && cs.opacity === '1' && alpha === 1 && blue > green && blue > red && contrast >= 4.5;
+  }));
   ok('…on EVERY student tile', await T.evaluate(() => [...document.querySelectorAll('.vcGrid .vcTile')].filter(t => !t.classList.contains('vcSelfTile')).every(t => t.querySelector('.vcTileMsg'))));
   await amyTile.locator('.vcTileBtn[title*="may unmute themselves"]').click();
-  ok('🔒 Stop unmuting: the server takes Amy\'s microphone away', await until(() => S1.locator('.vcCtl.vcLocked', { hasText: '🔒🎤' }).isVisible(), 15000), await S1.evaluate(() => (document.querySelector('.vcBar') || {}).textContent));
-  await S1.locator('.vcCtl.vcLocked', { hasText: '🔒🎤' }).click();
+  ok('🔒 Stop unmuting: the server takes Amy\'s microphone away', await until(() => S1.locator('.vcMicCtl.vcLocked', { hasText: 'Locked' }).isVisible(), 15000), await S1.evaluate(() => (document.querySelector('.vcBar') || {}).textContent));
+  await S1.locator('.vcMicCtl.vcLocked', { hasText: 'Locked' }).click();
   ok('…and her button says why instead of unmuting', await until(() => S1.evaluate(() => window.toasts.some(t => /turned off unmuting/.test(t))), 5000));
   await amyTile.locator('.vcTileBtn.lock[title*="press to allow it"]').click();
   ok('🔓 Allow unmuting gives it back', await until(() => S1.evaluate(() => !document.querySelector('.vcCtl.vcLocked')), 15000));
   await T.locator('.vcCtl.vcMicLockCtl').click();
-  ok('🔒 Unmute off on the bar stops the whole class unmuting', await until(() => S2.locator('.vcCtl.vcLocked', { hasText: '🔒🎤' }).isVisible(), 15000));
+  ok('🔒 Unmute off on the bar stops the whole class unmuting', await until(() => S2.locator('.vcMicCtl.vcLocked', { hasText: 'Locked' }).isVisible(), 15000));
   await T.locator('.vcCtl.vcMicLockCtl').click();
   ok('…and 🔓 lets them again', await until(() => S2.evaluate(() => !document.querySelector('.vcCtl.vcLocked')), 15000));
 
@@ -1180,9 +1339,36 @@ try {
 
   /* ---------- 4. hands ---------- */
   await shot(S1, '07d-before-hand'); await shot(T, '07e-teacher-before-hand');
-  await S1.locator('.vcCtl', { hasText: '✋' }).first().click();
-  ok('a raised hand reaches the teacher\'s bar', await until(() => T.locator('.vcCtl.vcHands', { hasText: '✋ 1' }).isVisible(), 10000));
+  await toolsToggle.click();
+  ok('the teacher can watch for hands in Focus', !(await T.locator('.vcSide').isVisible()));
+  await S1.locator('.vcCtl.vcHandCtl', { hasText: 'Raise hand' }).first().click();
+  ok('a raised hand reaches the teacher\'s bar', await until(() => T.locator('.vcHandsCtl.vcHands', { hasText: '1 up' }).isVisible(), 10000));
   await T.locator('.vcCtl.vcHands').click();
+  const rosterSearch = T.locator('.vcPeopleSearch');
+  const visibleNames = () => T.locator('.vcPerson:visible .vcAnsTop b').allTextContents();
+  ok('Hands reopens People from Focus with Amy first in line', await rosterSearch.isVisible() &&
+    await toolsToggle.getAttribute('aria-expanded') === 'true' &&
+    await T.locator('.vcHandNumber').textContent() === '1' && await T.locator('.vcHandTitle b').textContent() === 'Amy Tan');
+  await rosterSearch.fill('NG zoe');
+  ok('a name search narrows the roster while leaving the full hand queue visible',
+    (await visibleNames()).join() === 'Zoe Ng' && await T.locator('.vcHandTitle b').textContent() === 'Amy Tan');
+  await S2.locator('.vcCtl.vcHandCtl', { hasText: 'Raise hand' }).click();
+  ok('a second hand joins in order while the teacher is typing', await until(async () =>
+    (await T.locator('.vcHandTitle b').allTextContents()).join() === 'Amy Tan,Zoe Ng', 10000) &&
+    (await T.locator('.vcHandNumber').allTextContents()).join() === '1,2' &&
+    await rosterSearch.evaluate(input => input === document.activeElement && input.value === 'NG zoe'));
+  await shot(T, '07i-teacher-hand-queue');
+  await rosterSearch.press('Escape');
+  ok('Escape clears the name without folding the class', await rosterSearch.inputValue() === '' && (await visibleNames()).length === 4);
+  await T.locator('.vcPeopleScope', { hasText: 'Left' }).click();
+  ok('Left shows only students who left and keeps their records', (await visibleNames()).join() === 'Ethan Lim');
+  await T.locator('.vcPeopleScope', { hasText: 'Here' }).click();
+  ok('Here shows all three current students', (await visibleNames()).sort().join() === 'Amy Tan,Bella Koh,Zoe Ng');
+  await T.locator('.vcPeopleScope', { hasText: 'All' }).click();
+  await T.locator('.vcHandRow', { hasText: 'Zoe Ng' }).locator('button', { hasText: 'Hand down' }).click();
+  ok('lowering Zoe’s hand leaves Amy first and updates only Zoe', await until(() => S2.evaluate(() =>
+    window.toasts.some(t => /put your hand down/.test(t))), 10000) &&
+    (await T.locator('.vcHandTitle b').allTextContents()).join() === 'Amy Tan');
   await T.locator('.vcHandRow button', { hasText: 'Hand down' }).click();
   ok('the teacher puts it down on Amy\'s screen too', await until(() => S1.evaluate(() => window.toasts.some(t => /put your hand down/.test(t))), 10000));
   await shot(T, '07-teacher-people');
@@ -1246,6 +1432,14 @@ try {
   ok('…a student asking the server sees no class and no demo', !sStatus.open && !('demo' in sStatus) && !/demo/i.test(JSON.stringify(sStatus)), JSON.stringify(sStatus));
   const sDemo = await S1.evaluate(() => fetch('/api', { method: 'POST', headers: { 'content-type': 'application/json', 'x-who': 's1' }, body: JSON.stringify({ action: 'demo', op: 'join', n: 1 }) }).then(r => r.status));
   ok('…and cannot join it', sDemo === 403, String(sDemo));
+  await T.locator('.vcCtl.vcMoreCtl').press('Enter');
+  ok('More opens on the first command', await T.locator('.vcMoreBox [role="menuitem"]').first().evaluate(b => document.activeElement === b));
+  await T.keyboard.press('End');
+  ok('End reaches the last command', await T.locator('.vcMoreBox [role="menuitem"]').last().evaluate(b => document.activeElement === b));
+  await T.keyboard.press('ArrowDown');
+  ok('ArrowDown wraps to the first command', await T.locator('.vcMoreBox [role="menuitem"]').first().evaluate(b => document.activeElement === b));
+  await T.keyboard.press('Escape');
+  ok('Escape returns to More', await T.locator('.vcMoreCtl').evaluate(b => document.activeElement === b && b.getAttribute('aria-expanded') === 'false'));
   await T.locator('.vcCtl.vcMoreCtl').click();
   await T.locator('.vcMoreBox .vcCtl.vcDemoAdd').click();
   ok('👤 + Student opens a demo STUDENT window on the same screen', await until(() => T.evaluate(() => { var w = document.getElementById('vcWinDemo1'); return !!(w && w.dataset.demo === 'student' && w.dataset.mode === 'live'); }), 30000),

@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.253.0';
+  var VERSION = '1.254.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -1816,6 +1816,18 @@
     var waiting = asked.filter(function (id) { return !byQ[id]; });
     return { answered: ids.length, right: right, wrong: wrong, partial: partial, unmarked: unmarked, toConfirm: toConfirm, asked: asked.length, waiting: waiting };
   }
+  // This index is strictly a teacher-side view. Only public question text,
+  // its kind, and the original number are searchable. In particular the
+  // model, keyword answers, children's responses and pictures stay out.
+  function questionMatches(q, stats, query, scope) {
+    if (scope === 'open' && !q.open) return false;
+    if (scope === 'mark' && (q.predict || !(stats.unmarked || stats.toConfirm))) return false;
+    var words = [q.text, KIND_LABEL[q.kind], q.predict ? 'prediction' : '', studentImageRef(q) ? 'picture' : ''].join(' ').toLowerCase();
+    return String(query || '').trim().toLowerCase().split(/\s+/).every(function (term) {
+      if (/^[q#]?\d+$/.test(term)) return Number(term.replace(/^[q#]/, '')) === q.n;
+      return words.indexOf(term) !== -1;
+    });
+  }
   // Everyone the lesson saw, present or not, sorted by name.
   function roster(session) {
     return Object.keys(session.people).map(function (k) { return cleanPerson(session.people[k]); })
@@ -2403,8 +2415,11 @@
     if (pinned && ids.indexOf(pinned) !== -1) return pinned;
     talking = talking || {}; hands = hands || {};
     for (var i = 0; i < ids.length; i++) if (talking[ids[i]]) return ids[i];
-    for (var j = 0; j < ids.length; j++) if (hands[ids[j]]) return ids[j];
-    return ids[0];
+    var first = '';
+    for (var j = 0; j < ids.length; j++) {
+      if (hands[ids[j]] && (!first || hands[ids[j]] < hands[first])) first = ids[j];
+    }
+    return first || ids[0];
   }
   // The bar's microphone and camera, in Zoom's own words: the button says
   // what pressing it will DO, its icon says how things are now.
@@ -3467,6 +3482,7 @@
 
   var pure = {
     VERSION: VERSION, TOPIC: TOPIC, OPTION_LONG_CHARS: OPTION_LONG_CHARS, optionsLong: optionsLong, KINDS: KINDS, KIND_LABEL: KIND_LABEL, LIMITS: LIMITS,
+    questionMatches: questionMatches,
     cleanQuestion: cleanQuestion, questionForStudent: questionForStudent, meantFor: meantFor,
     cleanAnswer: cleanAnswer, normAnswer: normAnswer, numberOf: numberOf, blankMatches: blankMatches,
     autoMark: autoMark, answerText: answerText,
@@ -3542,6 +3558,98 @@
     if (text != null) e.textContent = text;
     return e;
   }
+  // Original 24-unit line icons. Only the interface uses these. Lesson
+  // content, names, messages and reactions are always rendered as supplied.
+  var CLASS_ICONS = {
+    calendar: 'M6 5h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V8q0-3 3-3ZM8 3v4m8-4v4M3 10h18M8 15h.1m4 0h.1m4 0h.1',
+    demo: 'M8 3h8M10 3v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3M7 15q3-2 5 0t5 0',
+    alert: 'M10 4q2-3 4 0l8 14q1 2-2 2H4q-3 0-2-2ZM12 9v4m0 3h.01',
+    choice: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+    auto: 'M13 2 4 14h7l-1 8L20 9h-8Z',
+    blanks: 'M3 7h18M3 12h6m6 0h6M10 15h4M3 18h18',
+    easier: 'M12 4v16l-6-6m6 6 6-6',
+    harder: 'M12 20V4l-6 6m6-6 6 6',
+    key: 'M21 8a5.5 5.5 0 1 0-10.6 2L3 17.5V21h4v-3h3v-3l3-2A5.5 5.5 0 0 0 21 8ZM16 7h.1',
+    back: 'M19 12H5m6-6-6 6 6 6',
+    repeat: 'M5 8h13l-3-3m3 3-3 3m4 5H6l3-3m-3 3 3 3',
+    book: 'M12 6q-4-3-10-2v14q6-1 10 2 4-3 10-2V4q-6-1-10 2v14',
+    mail: 'M5 5h14q3 0 3 3v8q0 3-3 3H5q-3 0-3-3V8q0-3 3-3ZM3 7l9 7 9-7',
+    bin: 'M4 6h16m-11 0V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7',
+    star: 'M12 3l3 6 6.5 1-4.8 4.6 1.2 6.4-5.9-3.2L6.1 21l1.2-6.4L2.5 10 9 9Z',
+    bulb: 'M9 17c0-3-4-3-4-8a7 7 0 0 1 14 0c0 5-4 5-4 8Zm1 4h4',
+    stop: 'M6 4h12q2 0 2 2v12q0 2-2 2H6q-2 0-2-2V6q0-2 2-2Z',
+    target: 'M21 12a9 9 0 1 1-9-9M17 12a5 5 0 1 1-5-5M12 12l8-8m-3-1v4h4',
+    mic: 'M9 5a3 3 0 016 0v7a3 3 0 01-6 0ZM5 10v2a7 7 0 0014 0v-2M12 19v3',
+    mute: 'M9 5a3 3 0 016 0v6M9 9v3a3 3 0 004.9 2.3M5 10v2a7 7 0 0011.8 5M19 10v2l-.3 2M12 19v3M3 3l18 18',
+    camera: 'M5 5.5h9a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2v-9a2 2 0 012-2ZM16 10l5-3v10l-5-3',
+    cameraOff: 'M7 5.5h7a2 2 0 012 2V14M3 7v9.5a2 2 0 002 2h9l1.5-.5M16 10l5-3v10l-5-3M3 3l18 18',
+    people: 'M5.5 8a3.5 3.5 0 117 0 3.5 3.5 0 11-7 0ZM2 20v-1a5 5 0 015-5h4a5 5 0 015 5v1M16 5a3.3 3.3 0 010 6.4M18 14a5 5 0 014 5v1',
+    user: 'M8 7a4 4 0 118 0 4 4 0 11-8 0ZM4 21v-1a6 6 0 016-6h4a6 6 0 016 6v1',
+    chat: 'M7 18H6a3 3 0 01-3-3V7a3 3 0 013-3h12a3 3 0 013 3v8a3 3 0 01-3 3h-6l-5 3ZM7.5 9h9M7.5 13h5.5',
+    hand: 'M8 12V5a1.5 1.5 0 013 0v6-7.5a1.5 1.5 0 013 0V11 5a1.5 1.5 0 013 0v7-4a1.5 1.5 0 013 0v6.5a7.5 7.5 0 01-13.4 4.6L3 14.4a1.65 1.65 0 012.5-2.1L8 14.5V12Z',
+    search: 'M17 10a7 7 0 11-14 0 7 7 0 1114 0ZM15 15l6 6',
+    check: 'M4 12l5 5L20 6',
+    close: 'M6 6l12 12M18 6L6 18',
+    more: 'M4 12a.85.85 0 101.7 0 .85.85 0 10-1.7 0M11.15 12a.85.85 0 101.7 0 .85.85 0 10-1.7 0M18.3 12a.85.85 0 101.7 0 .85.85 0 10-1.7 0',
+    down: 'M5 9l7 7 7-7',
+    arrow: 'M5 12h14m-6-6 6 6-6 6',
+    send: 'M21 3L3 10l8 3 3 8 7-18ZM11 13L21 3',
+    settings: 'M4 6h3m4 0h9M4 12h10m4 0h2M4 18h3m4 0h9M7 6a2 2 0 104 0 2 2 0 10-4 0ZM14 12a2 2 0 104 0 2 2 0 10-4 0ZM7 18a2 2 0 104 0 2 2 0 10-4 0Z',
+    gallery: 'M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z',
+    screen: 'M4 4h16a1 1 0 011 1v11a1 1 0 01-1 1H4a1 1 0 01-1-1V5a1 1 0 011-1ZM12 17v4M8 21h8',
+    share: 'M8 8l4-4 4 4M12 4v11M6 10H4a1 1 0 00-1 1v8a1 1 0 001 1h16a1 1 0 001-1v-8a1 1 0 00-1-1h-2',
+    panel: 'M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2ZM14 4v16',
+    smile: 'M21 12a9 9 0 11-18 0 9 9 0 1118 0ZM9 10v.3M15 10v.3M8.5 14a4 4 0 007 0',
+    eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12ZM9 12a3 3 0 116 0 3 3 0 11-6 0Z',
+    eyeOff: 'M3 3l18 18M9 5.5c5-1.8 10 2 13 6.5l-2.5 3.2M6 7.5L2 12s5 9 14 6.3M9 10a3.5 3.5 0 004.8 4.8',
+    signal: 'M4 19v-2M9 19v-7M14 19V8M19 19V4',
+    ask: 'M21 12a9 9 0 11-18 0 9 9 0 1118 0ZM9 9a3 3 0 016 0c0 2.5-3 2.5-3 5M12 17v.1',
+    answers: 'M9 5H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2V7a2 2 0 00-2-2h-3M9 3h6v4H9ZM8.5 13l2.5 2.5 5-5',
+    reports: 'M4 3v16a2 2 0 002 2h15M9 16v-5M14 16V4M19 16V8',
+    lock: 'M6 10h12a2 2 0 012 2v7a2 2 0 01-2 2H6a2 2 0 01-2-2v-7a2 2 0 012-2ZM8 10V7a4 4 0 018 0v3M12 14v3',
+    unlock: 'M6 10h12a2 2 0 012 2v7a2 2 0 01-2 2H6a2 2 0 01-2-2v-7a2 2 0 012-2ZM8 10V7a4 4 0 018 0M12 14v3',
+    pin: 'M8 3h8M9 3l-1 8-3 3v1h14v-1l-3-3-1-8M12 15v7',
+    record: 'M21 12a9 9 0 11-18 0 9 9 0 1118 0ZM16 12a4 4 0 11-8 0 4 4 0 118 0Z',
+    time: 'M21 12a9 9 0 11-18 0 9 9 0 1118 0ZM12 6v6l4 2',
+    document: 'M6 3h8l5 5v13H5V3ZM14 3v5h5M9 12h6M9 16h4',
+    copy: 'M9 9h11v12H9ZM5 15H3V3h11v2',
+    link: 'M10 14l4-4M13 6l2-2a4.3 4.3 0 016 6l-4 4a4.2 4.2 0 01-5 1M11 18l-2 2a4.3 4.3 0 01-6-6l4-4a4.2 4.2 0 015-1',
+    phone: 'M5 3h3l2 5-2.5 2.5a15.5 15.5 0 006 6L16 14l5 2v3a2 2 0 01-2 2A17 17 0 013 5a2 2 0 012-2Z',
+    door: 'M10 4h9v16h-9M3 12h11M10 8l4 4-4 4',
+    play: 'M6 4l13 8-13 8Z',
+    external: 'M14 4h6v6M20 4l-9 9M9 5H4v15h15v-5',
+    save: 'M6 4a1 1 0 011-1h10a1 1 0 011 1v17l-6-4-6 4Z',
+    window: 'M4 4h16v16H4ZM4 8h16',
+    expand: 'M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6',
+    small: 'M3 6h18v12H3ZM13 12h5v3h-5Z',
+    bar: 'M4 16h16v3H4Z',
+    sound: 'M4 10h3l5-5v14l-5-5H4ZM16 8a6 6 0 010 8M19 5a10 10 0 010 14',
+    pencil: 'M4 16L16.5 3.5a2 2 0 013 0l1 1a2 2 0 010 3L8 20l-5 1ZM14 6l4 4M13 21h8',
+    number: 'M9 3L6 21M18 3l-3 18M4 9h17M3 15h17'
+  };
+  function icon(name) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'vcGlyph');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    svg.setAttribute('width', '18');
+    svg.setAttribute('height', '18');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.8');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    var path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', CLASS_ICONS[name]);
+    svg.appendChild(path);
+    return svg;
+  }
+  function withIcon(node, name) {
+    node.insertBefore(icon(name), node.firstChild);
+    return node;
+  }
   // ✂ v1.251.0: the figures Chung GPT boxed, cut out of the screenshot and
   // laid out by figurePlan on white, as one JPEG the class is sent. '' when
   // the browser cannot (the caller then sends the screenshot as before).
@@ -3599,6 +3707,88 @@
       box.appendChild(wrap);
     });
     return box;
+  }
+  // Legacy labels also feed shortcuts and tooltips. Translate only the
+  // supplied control pictogram, never arbitrary text from the classroom.
+  var CONTROL_ICONS = {
+    '🙋': 'hand', '📚': 'book',
+    '🪟': 'window', '🗂': 'copy',
+    '🧪': 'demo',
+    '⏰': 'time',
+    '📅': 'calendar',
+    '⚠️': 'alert',
+    '⚠': 'alert',
+    '🎉': 'check',
+    '🤔': 'ask',
+    '👋': 'hand',
+    '🔘': 'choice',
+    '⚡': 'auto',
+    '🔤': 'blanks',
+    '✅': 'check',
+    '⬆': 'harder',
+    '⬇': 'easier',
+    '👀': 'eye',
+    '◀': 'back',
+    '🔁': 'repeat',
+    '🔄': 'repeat',
+    '🗑': 'bin',
+    '✉': 'mail',
+    '⭐': 'star',
+    '★': 'star',
+    '☆': 'star',
+    '💡': 'bulb',
+    '⏹': 'stop',
+    '📖': 'book',
+    '🎯': 'target',
+    '🔮': 'target',
+    '✨': 'pencil',
+    '⌨': 'pencil',
+    '🧭': 'settings',
+    '😬': 'alert',
+    '🟢': 'check',
+    '▢': 'window',
+    '🎤': 'mic', '🎙': 'mic', '🎥': 'camera', '📷': 'camera', '🚫': 'cameraOff', '🔇': 'mute',
+    '🔒🎤': 'mute', '🔒📷': 'cameraOff', '🔒': 'lock', '🔓': 'unlock', '✋': 'hand',
+    '💬': 'chat', '⋯': 'more', '⚙': 'settings', '🎛': 'settings', '🔳': 'gallery',
+    '👩‍🏫': 'user', '👤': 'user', '👥': 'people', '😀': 'smile', '🙈': 'eyeOff', '🙂': 'eye',
+    '👁': 'eye', '📶': 'signal', '📌': 'pin', '🎞': 'camera', '🏷': 'user', '🔊': 'sound',
+    '📞': 'phone', '❓': 'ask', '📝': 'answers', '🧾': 'reports', '◨': 'panel', '◧': 'panel',
+    '🚪': 'door', '↗': 'external', '📄': 'document', '⏺': 'record', '📱': 'phone',
+    '🖥': 'screen', '🔴': 'share', '🔢': 'number', '🔗': 'link', '⧉': 'copy', '▶': 'play',
+    '📤': 'send', '✍': 'pencil', '📸': 'camera', '🔑': 'key', '✕': 'close', '⏳': 'time'
+  };
+  function controlIcon(mark) {
+    var key = String(mark || '').replace(/\ufe0f/g, '');
+    return Object.prototype.hasOwnProperty.call(CONTROL_ICONS, key) ? CONTROL_ICONS[key] : '';
+  }
+  function controlArt(mark, cls) {
+    var art = el('span', cls || 'vcCtlIcon');
+    var name = controlIcon(mark);
+    if (name) art.appendChild(icon(name));
+    else art.textContent = mark;
+    art.setAttribute('aria-hidden', 'true');
+    return art;
+  }
+  function controlLabel(node, text) {
+    var mark = (text || '').split(' ')[0];
+    if (controlIcon(mark)) {
+      var word = text.slice(mark.length).trim();
+      node.textContent = '';
+      node.appendChild(controlArt(mark));
+      if (word) node.appendChild(el('span', 'vcCtlWord vcKeep', word));
+    }
+    return node;
+  }
+  // Only for authored captions. Names, chat, expressions, questions and
+  // answers go through the unmodified text renderer (including emoji).
+  function caption(tag, cls, text) {
+    var mark = text.split(' ')[0], name = controlIcon(mark);
+    if (!name) return el(tag, cls, text);
+    var word = text.slice(mark.length).trim();
+    return withIcon(el(tag, cls, word ? ' ' + word : ''), name);
+  }
+  function action(cls, text, title, onClick) {
+    return controlLabel(btn(cls, text, title, onClick), text);
   }
   function btn(cls, text, title, onClick) {
     var b = el('button', 'vcBtn' + (cls ? ' ' + cls : ''), text);
@@ -3710,14 +3900,19 @@
       var title = el('div', 'vcTitle');
       title.appendChild(el('span', 'vcLiveDot'));
       // 🧪 Says DEMO on every demo window, so a demo is never mistaken for a class.
-      S.demoTag = el('span', 'vcDemoTag', '🧪 DEMO');
+      S.demoTag = el('span', 'vcDemoTag', 'DEMO');
       S.demoTag.title = 'Demo mode: hidden from every student. Nothing here reaches a real child.';
       S.demoTag.hidden = true;
       title.appendChild(S.demoTag);
       S.titleText = el('span', 'vcTitleText', 'Live class');
       title.appendChild(S.titleText);
       S.netBadge = el('span', 'vcNet');
+      S.netBadge.setAttribute('role', 'status');
       title.appendChild(S.netBadge);
+      S.elapsed = el('span', 'vcElapsed');
+      S.elapsed.setAttribute('role', 'timer');
+      S.elapsed.setAttribute('aria-label', 'Lesson duration');
+      title.appendChild(S.elapsed);
       head.appendChild(title);
       // ▬ What the folded bar carries: the microphone, what is waiting, Open.
       S.headQuick = el('div', 'vcHeadQuick');
@@ -3732,14 +3927,24 @@
         var info = WIN_VIEW_INFO[v];
         var b = btn('vcViewBtn', null, info.title, function () { setView(v === 'full' && S.view === 'full' ? 'float' : v); });
         b.dataset.winView = v;
-        b.appendChild(el('span', 'vcViewIcon', info.icon));
+        b.appendChild(withIcon(el('span', 'vcViewIcon'), { bar: 'bar', mini: 'small', float: 'window', full: 'expand' }[v]));
         b.appendChild(el('span', 'vcViewWord', info.label));
         b.setAttribute('aria-label', info.label + ' — ' + info.title);
         S.viewBtns[v] = b;
         S.viewSeg.appendChild(b);
       });
+      // Personal view only. A single button always brings back the same
+      // tools, even when a lesson opens with the panel folded.
+      S.panelToggle = withIcon(btn('vcPanelToggle', '', 'Hide lesson tools', function () {
+        showSide(S.prefs.sideOff);
+        S.panelToggle.focus({ preventScroll: true });
+      }), 'panel');
+      S.panelLabel = el('span', 'vcPanelLabel');
+      S.panelToggle.appendChild(S.panelLabel);
+      S.panelToggle.hidden = true;
+      hb.appendChild(S.panelToggle);
       hb.appendChild(S.viewSeg);
-      S.closeBtn = btn('vcIcon vcClose', '✕', 'Leave the class', function () { leaveAsk(); });
+      S.closeBtn = action('vcIcon vcClose', '✕', 'Leave the class', function () { leaveAsk(); });
       hb.appendChild(S.closeBtn);
       head.appendChild(hb);
       w.appendChild(head);
@@ -3774,7 +3979,7 @@
           if (type === 'keydown' && e.key === 'Escape') {
             if (S.quick) { closeQuickMsg(); return; }
             if (S.setOpen) { S.setOpen = false; paintSettings(); paintControls(); return; }
-            if (S.moreOpen) { S.moreOpen = false; paintMoreBox(); paintControls(); return; }
+            if (S.moreOpen) { closeMore(); return; }
             if (S.reactOpen) { S.reactOpen = false; paintReactBox(); paintControls(); return; }
             var t = e.target;
             if (S.bigPhoto) { closeBigPhoto(); return; }
@@ -3833,6 +4038,7 @@
       w.dataset.demo = S.demo ? (S.demoAs ? 'student' : 'teacher') : '';
       if (S.demoTag) S.demoTag.hidden = !S.demo;
       paintViewSeg();
+      paintPanelToggle();
       if (view === 'full') { w.style.left = w.style.top = w.style.width = w.style.height = ''; return; }
       var min = winMin(view, S.role);
       var b = boxOf(view);
@@ -3856,7 +4062,7 @@
       });
       if (S.viewBtns.full) {
         var full = view === 'full';
-        S.viewBtns.full.querySelector('.vcViewIcon').textContent = full ? '⤡' : '⤢';
+        S.viewBtns.full.setAttribute('aria-label', full ? 'Leave full screen' : 'Full screen');
         S.viewBtns.full.title = full ? 'Leave full screen (back to the window)' : WIN_VIEW_INFO.full.title;
       }
       if (S.moveGrip) {
@@ -3989,25 +4195,25 @@
         var micOn = !!(lp && lp.isMicrophoneEnabled);
         var locked = S.role === 'student' && !micOn && !myPerm('mic');
         var mw = micCtlWords(micOn, locked);
-        var mic = btn('vcQuickBtn' + (micOn ? '' : ' off'), mw.icon + ' ' + mw.label, mw.title, function (e) { e.stopPropagation(); toggleMic(); });
+        var mic = action('vcQuickBtn' + (micOn ? '' : ' off'), mw.icon + ' ' + mw.label, mw.title, function (e) { e.stopPropagation(); toggleMic(); });
         q.appendChild(mic);
       }
       if (live && S.role === 'teacher') {
-        if (S.shareTrack) q.appendChild(el('span', 'vcQuickChip vcQuickShare', '🔴 Sharing'));
+        if (S.shareTrack) q.appendChild(caption('span', 'vcQuickChip vcQuickShare', '🔴 Sharing'));
         var hands = Object.keys(S.hands || {}).length;
-        if (hands) q.appendChild(btn('vcQuickBtn vcQuickHot', '✋ ' + hands, hands + ' hand' + (hands === 1 ? '' : 's') + ' up — press to see who', function (e) { e.stopPropagation(); S.tab = 'people'; setView('float'); paintSide(); }));
+        if (hands) q.appendChild(action('vcQuickBtn vcQuickHot', '✋ ' + hands, hands + ' hand' + (hands === 1 ? '' : 's') + ' up — press to see who', function (e) { e.stopPropagation(); S.tab = 'people'; showSide(true); paintSide(); }));
         var cun = S.session ? unreadAll() : 0;
-        if (cun) q.appendChild(btn('vcQuickBtn vcQuickHot', '💬 ' + cun, cun + ' new message' + (cun === 1 ? '' : 's') + ' — press to read', function (e) {
+        if (cun) q.appendChild(action('vcQuickBtn vcQuickHot', '💬 ' + cun, cun + ' new message' + (cun === 1 ? '' : 's') + ' — press to read', function (e) {
           e.stopPropagation();
           var first = firstUnread(); if (first) S.chatWho = first;
-          S.tab = 'chat'; setView('float'); paintSide();
+          S.tab = 'chat'; showSide(true); paintSide();
         }));
       }
       if (live && S.role === 'student') {
-        q.appendChild(btn('vcQuickBtn' + (S.handUp ? ' vcQuickHot' : ''), S.handUp ? '✋ Hand up' : '✋', S.handUp ? 'Put your hand down' : 'Raise your hand', function (e) { e.stopPropagation(); toggleHand(); }));
-        if (openQuestions().length) q.appendChild(btn('vcQuickBtn vcQuickHot', '❓ Question', 'Open the class to answer the question', function (e) { e.stopPropagation(); S.popMin = false; setView(S.lastOpenView || 'float'); paintQuestion(); }));
+        q.appendChild(action('vcQuickBtn' + (S.handUp ? ' vcQuickHot' : ''), S.handUp ? '✋ Hand up' : '✋', S.handUp ? 'Put your hand down' : 'Raise your hand', function (e) { e.stopPropagation(); toggleHand(); }));
+        if (openQuestions().length) q.appendChild(action('vcQuickBtn vcQuickHot', '❓ Question', 'Open the class to answer the question', function (e) { e.stopPropagation(); S.popMin = false; setView(S.lastOpenView || 'float'); paintQuestion(); }));
       }
-      q.appendChild(btn('vcQuickBtn vcQuickOpen', '▢ Open', 'Open the class window again', function (e) { e.stopPropagation(); setView(S.lastOpenView || 'float'); }));
+      q.appendChild(action('vcQuickBtn vcQuickOpen', '▢ Open', 'Open the class window again', function (e) { e.stopPropagation(); setView(S.lastOpenView || 'float'); }));
     }
 
     function show() {
@@ -4135,7 +4341,7 @@
     function paintError(e, retry) {
       clear(S.body);
       var box = el('div', 'vcCenter');
-      box.appendChild(el('div', 'vcBig', '⚠️'));
+      box.appendChild(caption('div', 'vcBig', '⚠️'));
       box.appendChild(el('p', 'vcMsg', (e && e.message) || 'Something went wrong.'));
       if (retry) box.appendChild(btn('vcPrimary', 'Try again', null, retry));
       S.body.appendChild(box);
@@ -4201,15 +4407,15 @@
       placeWindow();
       clear(S.body);
       var card = el('div', 'vcCard vcStart');
-      card.appendChild(el('h3', null, '🎥 Start the live class'));
+      card.appendChild(withIcon(el('h3', 'vcHeading', 'Start the live class'), 'camera'));
       var st = S.status || {};
       if (st.open && st.lobby) {
         // 🛋 v1.239.0: children came early and opened the waiting room.
-        card.appendChild(el('p', 'vcMsg', '👋 Students are waiting for you' + (st.slotLabel || st.slot ? ' — ' + (st.slotLabel || st.slot) : '') + '. The waiting room opened by itself at ' + new Date(st.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. Press Start class to join them.'));
+        card.appendChild(caption('p', 'vcMsg', '👋 Students are waiting for you' + (st.slotLabel || st.slot ? ' — ' + (st.slotLabel || st.slot) : '') + '. The waiting room opened by itself at ' + new Date(st.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. Press Start class to join them.'));
       } else if (st.open) {
         card.appendChild(el('p', 'vcMsg', 'A class is running now' + (st.slotLabel || st.slot ? ' — ' + (st.slotLabel || st.slot) : '') + ', started ' + new Date(st.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.'));
       } else {
-        card.appendChild(el('p', 'vcMuted', 'Students join from the 🎥 Live class button in Ans Key, or from the class link. They choose their name from the lesson slot you pick here.'));
+        card.appendChild(el('p', 'vcMuted', 'Students join from the Live class button in Ans Key, or from the class link. They choose their name from the lesson slot you pick here.'));
       }
       var lab = el('label', 'vcField');
       lab.appendChild(el('span', null, 'Lesson slot (whose names students see)'));
@@ -4223,13 +4429,13 @@
         var linkText = el('code', 'vcLink', link);
         linkRow.appendChild(el('span', 'vcMuted', 'Class link for students:'));
         linkRow.appendChild(linkText);
-        linkRow.appendChild(btn('', '⧉ Copy', 'Copy the class link', function () {
+        linkRow.appendChild(action('', '⧉ Copy', 'Copy the class link', function () {
           copyText(link).then(function () { say('Class link copied.'); });
         }));
         card.appendChild(linkRow);
       }
       var row = el('div', 'vcRow');
-      var go = btn('vcPrimary vcGo', st.open && !st.lobby ? '▶ Rejoin the class' : '▶ Start class', null, function () { startClass(sel.value, false); });
+      var go = action('vcPrimary vcGo', st.open && !st.lobby ? '▶ Rejoin the class' : '▶ Start class', null, function () { startClass(sel.value, false); });
       row.appendChild(go);
       if (st.open && st.lobby) {
         row.appendChild(btn('vcDanger', 'Close waiting room', 'Send the waiting students away (no lesson today)', function () { endClass(); }));
@@ -4240,15 +4446,15 @@
         }));
         row.appendChild(btn('vcDanger', 'End class', 'End the running class for everyone', function () { endClass(); }));
       }
-      row.appendChild(btn('', '🔗 Links & PINs', 'Every student\'s own join link, QR code and PIN', function () { openPasses(sel.value); }));
-      row.appendChild(btn('', '⚙ Keys', 'Change the LiveKit keys', function () { paintSetup(false); }));
+      row.appendChild(action('', '🔗 Links & PINs', 'Every student\'s own join link, QR code and PIN', function () { openPasses(sel.value); }));
+      row.appendChild(action('', '⚙ Keys', 'Change the LiveKit keys', function () { paintSetup(false); }));
       card.appendChild(row);
       pastPicker(card);
       // Settings that outlive one class: how early students may come in, and
       // whether the class is recorded.
       var opts = el('div', 'vcOpts');
       var early = el('label', 'vcOpt');
-      early.appendChild(el('span', null, '🚪 Students can join and wait'));
+      early.appendChild(el('span', null, 'Students can join and wait'));
       var earlyIn = el('input');
       earlyIn.type = 'number'; earlyIn.min = '60'; earlyIn.max = '120'; earlyIn.step = '5'; earlyIn.className = 'vcEarly';
       // 🛋 v1.239.0: never under an hour (the server lifts anything lower).
@@ -4268,7 +4474,7 @@
       var recBox = el('input'); recBox.type = 'checkbox'; recBox.checked = S.prefs.record !== false; recBox.className = 'vcRecPref';
       recBox.addEventListener('change', function () { S.prefs.record = recBox.checked; savePrefs(); });
       recLab.appendChild(recBox);
-      recLab.appendChild(el('span', null, '⏺ Record the class (saved to Ans Key and put on the worksheet you teach from)'));
+      recLab.appendChild(el('span', null, 'Record the class (saved to Ans Key and put on the worksheet you teach from)'));
       opts.appendChild(recLab);
       // 👋 v1.226.0: guest sign-in on Ans Key's start screen (the server's switch).
       var guestLab = el('label', 'vcOpt');
@@ -4282,14 +4488,14 @@
         }, function (e) { guestBox.checked = !want; say((e && e.message) || 'That setting could not be saved.'); });
       });
       guestLab.appendChild(guestBox);
-      guestLab.appendChild(el('span', null, '👋 Guest sign-in: during a lesson, children can tap their name on Ans Key\'s start screen (no parent login) or add a name for the day. You type the guest password on their device to let them in.'));
+      guestLab.appendChild(el('span', null, 'Guest sign-in: during a lesson, children can tap their name on Ans Key\'s start screen (no parent login) or add a name for the day. You type the guest password on their device to let them in.'));
       opts.appendChild(guestLab);
       // 🔑 v1.227.0: the guest password. The server keeps only a keyed hash of
       // it; the window never reads it back, only whether one of the teacher's
       // own is set (the default 3131 is in the app's public code).
       var codeRow = el('div', 'vcOpt vcGuestCode');
       var own = !!(st.guestCode && st.guestCode.custom);
-      var codeNote = el('span', 'vcGuestCodeNote', own ? '🔑 Guest password: your own (set ' + new Date(st.guestCode.at || Date.now()).toLocaleDateString() + ')' : '🔑 Guest password: 3131 (the default — change it to one only you know)');
+      var codeNote = caption('span', 'vcGuestCodeNote', own ? '🔑 Guest password: your own (set ' + new Date(st.guestCode.at || Date.now()).toLocaleDateString() + ')' : '🔑 Guest password: 3131 (the default — change it to one only you know)');
       var codeIn = el('input', 'vcGuestCodeIn');
       codeIn.type = 'password'; codeIn.setAttribute('inputmode', 'numeric'); codeIn.setAttribute('autocomplete', 'new-password');
       codeIn.setAttribute('maxlength', '8'); codeIn.setAttribute('aria-label', 'New guest password'); codeIn.placeholder = 'New password';
@@ -4370,9 +4576,9 @@
           var job = it.job || local.filter(function (j) { return it.v === null && j.epoch === it.r.epoch && j.state !== 'done'; })[0];
           if (it.v && it.v.url) {
             row.appendChild(el('span', 'vcMuted', fmtRecClock(it.v.durationMs || 0)));
-            var a = el('a', 'vcBtn', '▶ Watch'); a.href = it.v.url; a.target = '_blank'; a.rel = 'noopener';
+            var a = caption('a', 'vcBtn', '▶ Watch'); a.href = it.v.url; a.target = '_blank'; a.rel = 'noopener';
             row.appendChild(a);
-            row.appendChild(btn('', '⧉ Link', 'Copy the video link', function () { copyText(it.v.url).then(function () { say('Video link copied.'); }); }));
+            row.appendChild(action('', '⧉ Link', 'Copy the video link', function () { copyText(it.v.url).then(function () { say('Video link copied.'); }); }));
           } else if (job) {
             row.appendChild(el('span', 'vcRecUp', job.recording ? '⏺ recording now' : '☁ uploading from this device · ' + job.percent + '%'));
           } else {
@@ -4496,11 +4702,11 @@
       nameLab.appendChild(nameIn);
       var row = el('div', 'vcRow');
       if (d.open) {
-        row.appendChild(btn('vcPrimary vcDemoGo', '▶ Rejoin the demo', 'Back into the demo that is running', function () { startDemo(false); }));
+        row.appendChild(action('vcPrimary vcDemoGo', '▶ Rejoin the demo', 'Back into the demo that is running', function () { startDemo(false); }));
         row.appendChild(btn('', '↻ New demo', 'End the running demo and start an empty one', function () { startDemo(true); }));
         row.appendChild(btn('vcDanger', 'End demo', 'End the demo for every demo student', endDemoIdle));
       } else {
-        row.appendChild(btn('vcPrimary vcDemoGo', '🧪 Start demo', 'Open a practice class only you can see', function () { startDemo(false); }));
+        row.appendChild(action('vcPrimary vcDemoGo', '🧪 Start demo', 'Open a practice class only you can see', function () { startDemo(false); }));
       }
       card.appendChild(row);
       card.appendChild(nameLab);
@@ -4508,7 +4714,7 @@
       lr.appendChild(el('span', 'vcMuted', 'Join as a student in another tab, or on your phone signed in to this account:'));
       var code = el('code', 'vcDemoUrl', '');
       lr.appendChild(code);
-      lr.appendChild(btn('', '⧉ Copy', 'Copy the demo student link', function () {
+      lr.appendChild(action('', '⧉ Copy', 'Copy the demo student link', function () {
         copyText(demoLinkHere()).then(function () { say('Demo student link copied. It only works signed in as you.'); });
       }));
       lr.appendChild(btn('', '↗ Open', 'Open a demo student in a new tab', function () {
@@ -4562,7 +4768,7 @@
         items.sort(function (a, b) { return ((b.v && b.v.startedAt) || b.r.startedAt || 0) - ((a.v && a.v.startedAt) || a.r.startedAt || 0); });
         if (!items.length) { list.appendChild(el('p', 'vcMuted', 'Nothing recorded in a demo yet. Press ⏺ Record in a demo to try it.')); return; }
         if (typeof store.remove === 'function' && rows && rows.length) {
-          h.appendChild(btn('vcSmallBtn', '🗑 Delete all', 'Delete every demo recording and demo record now', function () {
+          h.appendChild(action('vcSmallBtn', '🗑 Delete all', 'Delete every demo recording and demo record now', function () {
             if (!root.confirm('Delete every demo recording now?')) return;
             Promise.all(rows.map(function (r) { return Promise.resolve(store.remove(r.epoch)).catch(function () {}); })).then(function () {
               say('🗑 Demo recordings deleted.');
@@ -4577,7 +4783,7 @@
           row.appendChild(el('span', 'vcRecWhat', DEMO_LABEL + ' · ' + demoLeft(it.r.startedAt || when, now(), DEMO_KEEP_DAYS)));
           if (it.v && it.v.url) {
             row.appendChild(el('span', 'vcMuted', fmtRecClock(it.v.durationMs || 0)));
-            var a = el('a', 'vcBtn', '▶ Watch'); a.href = it.v.url; a.target = '_blank'; a.rel = 'noopener';
+            var a = caption('a', 'vcBtn', '▶ Watch'); a.href = it.v.url; a.target = '_blank'; a.rel = 'noopener';
             row.appendChild(a);
           } else if (it.job) {
             row.appendChild(el('span', 'vcRecUp', it.job.recording ? '⏺ recording now' : '☁ uploading from this device · ' + it.job.percent + '%'));
@@ -4672,7 +4878,7 @@
       placeWindow();
       clear(S.body);
       var box = el('div', 'vcCenter vcWait');
-      box.appendChild(el('div', 'vcBig', '🧪'));
+      box.appendChild(caption('div', 'vcBig', '🧪'));
       box.appendChild(el('h3', null, 'The demo is not running'));
       box.appendChild(el('p', 'vcMuted', message || DEMO_WORDS.closed));
       var row = el('div', 'vcRow');
@@ -4698,6 +4904,7 @@
       S.images = {}; S.pendingPhotos = {}; S.photoOwners = {}; S.photoWrites = {}; S.photoErrors = {};
       S.saveError = ''; S.learnState = null; S.learnAt = 0; S.learnPrinted = '';
       S.savedList = null; S.savedOpen = false; S.loadingSaved = false; S.savedRecipients = {}; S.focusQ = '';
+      S.savedBrowser = null; S.peoplePanel = null; S.focusPerson = ''; S.questionFilter = null;
       S.tab = 'ask';
     }
     function loadSession(res) {
@@ -4832,7 +5039,7 @@
       placeWindow();
       clear(S.body);
       var box = el('div', 'vcCenter vcWait vcGateCard');
-      box.appendChild(el('div', 'vcBig', '⏳'));
+      box.appendChild(caption('div', 'vcBig', '⏳'));
       if (S.me && S.me.name && (passNow() || trialNow())) box.appendChild(el('p', 'vcHello', 'Hi ' + S.me.name + '!'));
       box.appendChild(el('h3', null, g.reason === 'other_day' ? 'This class is not on today' : 'Your lesson has not started yet'));
       if (res.slotLabel) box.appendChild(el('p', 'vcMsg', res.slotLabel));
@@ -4888,7 +5095,7 @@
       placeWindow();
       clear(S.body);
       var box = el('div', 'vcCenter vcWait');
-      box.appendChild(el('div', 'vcBig', '⏳'));
+      box.appendChild(caption('div', 'vcBig', '⏳'));
       if (S.me && S.me.name && (passNow() || trialNow())) box.appendChild(el('p', 'vcHello', 'Hi ' + S.me.name + '!'));
       var n = next && Number(next.opensAt) ? next : null;
       box.appendChild(el('h3', null, n ? 'You are early!' : 'The class has not started yet'));
@@ -4955,7 +5162,7 @@
       tabs.setAttribute('role', 'tablist');
       [['me', 'My name'], ['pin', '🔢 PIN']].forEach(function (t) {
         var on = (S.pickTab === 'pin') === (t[0] === 'pin');
-        var b = btn('vcTab' + (on ? ' on' : ''), t[1], null, function () {
+        var b = action('vcTab' + (on ? ' on' : ''), t[1], null, function () {
           S.pickTab = t[0];
           S.pick = null;
           paintPick();
@@ -5056,7 +5263,7 @@
       S.mode = 'pick';
       clear(S.body);
       var card = el('div', 'vcCard vcCenter');
-      card.appendChild(el('div', 'vcBig', '🤔'));
+      card.appendChild(caption('div', 'vcBig', '🤔'));
       card.appendChild(el('p', 'vcMsg', message || (pick.name + ' is already in the class on another device.')));
       card.appendChild(el('p', 'vcMuted', 'Only press "Yes" if you really are ' + (pick.label || pick.name) + '. The other device will leave the class.'));
       var row = el('div', 'vcRow');
@@ -5118,14 +5325,14 @@
       clear(S.body);
       var me = res.me || {};
       var card = el('div', 'vcCard vcCenter vcMe');
-      card.appendChild(el('div', 'vcBig', '👋'));
+      card.appendChild(caption('div', 'vcBig', '👋'));
       card.appendChild(el('p', 'vcHello', 'Hi ' + (me.name || 'there') + '!'));
       card.appendChild(el('h3', 'vcMeName', 'Your trial lesson is on'));
       if (res.slotLabel) card.appendChild(el('p', 'vcMsg', res.slotLabel));
       card.appendChild(el('p', 'vcMuted', 'Press Join, then Allow the camera and microphone when your browser asks.'));
       if (urlZoom()) { S.prefs.answerOnly = true; savePrefs(); }
       card.appendChild(zoomChoice());
-      var go = btn('vcPrimary vcGo', '▶ Join the class', null, function () {
+      var go = action('vcPrimary vcGo', '▶ Join the class', null, function () {
         joinAsStudent({ kind: 'trialpass', code: code, name: me.name || '', label: me.name || '' }, false);
       });
       card.appendChild(go);
@@ -5143,7 +5350,7 @@
       placeWindow();
       clear(S.body);
       var box = el('div', 'vcCenter vcWait');
-      box.appendChild(el('div', 'vcBig', '⏳'));
+      box.appendChild(caption('div', 'vcBig', '⏳'));
       if (S.me && S.me.name) box.appendChild(el('p', 'vcHello', 'Hi ' + S.me.name + '!'));
       box.appendChild(el('h3', null, 'Your trial lesson has not started yet'));
       if (S.me && S.me.lesson) box.appendChild(el('p', 'vcMsg', S.me.lesson));
@@ -5159,7 +5366,7 @@
       placeWindow();
       clear(S.body);
       var box = el('div', 'vcCenter vcWait');
-      box.appendChild(el('div', 'vcBig', '📅'));
+      box.appendChild(caption('div', 'vcBig', '📅'));
       box.appendChild(el('h3', null, 'This trial lesson link is not open now'));
       box.appendChild(el('p', 'vcMuted', message || 'Use the Zoom link in your email instead.'));
       box.appendChild(btn('', 'Check again', null, openStudent));
@@ -5233,7 +5440,7 @@
       clear(S.body);
       var me = res.me || {};
       var card = el('div', 'vcCard vcCenter vcMe');
-      card.appendChild(el('div', 'vcBig', '👋'));
+      card.appendChild(caption('div', 'vcBig', '👋'));
       card.appendChild(el('p', 'vcMuted', 'You are'));
       card.appendChild(el('h3', 'vcMeName', me.name || 'a student'));
       // 🪪 v1.247.0: the name in class is theirs to change.
@@ -5248,7 +5455,7 @@
       // ticks it; the choice is remembered on the device).
       if (urlZoom()) { S.prefs.answerOnly = true; savePrefs(); }
       card.appendChild(zoomChoice());
-      var go = btn('vcPrimary vcGo', '▶ Join the class', null, function () {
+      var go = action('vcPrimary vcGo', '▶ Join the class', null, function () {
         var typed = oneLine(nameIn.value, 60);
         var name = typed.length >= 2 ? typed : (me.name || '');
         joinAsStudent({ kind: 'pass', code: code, name: name, label: name, typed: typed.length >= 2 && typed !== me.name ? typed : '' }, false);
@@ -5405,7 +5612,7 @@
       var card = el('div', 'vcCard vcPasses');
       card.appendChild(el('h3', null, '🔗 Personal links and PINs'));
       card.appendChild(el('p', 'vcMuted', 'Each student has their own link. Opening it in a lesson goes straight to "You are … — Join": no list to search. The lesson-time door still applies, and a link from another class joins as a make-up. Students without their link can type their four-number PIN on the class link.'));
-      card.appendChild(el('p', 'vcMuted', '📖 The same link and PIN also sign the student into Study Buddy as themselves, at any hour, showing their own level and subjects from /office.'));
+      card.appendChild(caption('p', 'vcMuted', '📖 The same link and PIN also sign the student into Study Buddy as themselves, at any hour, showing their own level and subjects from /office.'));
       var tools = el('div', 'vcPassTools');
       var sel = el('select', 'vcPassSlot');
       sel.setAttribute('aria-label', 'Which lesson');
@@ -5421,7 +5628,7 @@
       tools.appendChild(sel); tools.appendChild(search);
       card.appendChild(tools);
       var acts = el('div', 'vcRow vcPassActs');
-      acts.appendChild(btn('', '⧉ Copy all', 'Every link and PIN shown, one line each (for a message to parents)', function () {
+      acts.appendChild(action('', '⧉ Copy all', 'Every link and PIN shown, one line each (for a message to parents)', function () {
         var shown = passesShown(rows, pv.slot, pv.query);
         if (!shown.length) { say('No students shown.'); return; }
         copyText(passLines(shown, typeof env.classLink === 'function' ? env.classLink() : '')).then(function () { say(shown.length + ' links copied.'); });
@@ -5447,17 +5654,17 @@
           pin.title = 'PIN';
           row.appendChild(pin);
           var b = el('div', 'vcPassBtns');
-          b.appendChild(btn('', '⧉ Link', 'Copy ' + r.name + '\'s link', function () {
+          b.appendChild(action('', '⧉ Link', 'Copy ' + r.name + '\'s link', function () {
             var link = linkFor(r.code);
             if (!link) { say('This link is not ready yet.'); return; }
             copyText(link).then(function () { say(r.name + '\'s link copied.'); });
           }));
-          b.appendChild(btn('', '⧉ 📱 Zoom', 'Copy ' + r.name + '\'s Zoom link: for a phone, when they join from a Zoom meeting (answers only)', function () {
+          b.appendChild(action('', '⧉ 📱 Zoom', 'Copy ' + r.name + '\'s Zoom link: for a phone, when they join from a Zoom meeting (answers only)', function () {
             var link = zoomFor(r.code);
             if (!link) { say('This link is not ready yet.'); return; }
             copyText(link).then(function () { say(r.name + '\'s Zoom link copied.'); });
           }));
-          b.appendChild(btn('', '⧉ Study', 'Copy ' + r.name + '\'s Study Buddy link', function () {
+          b.appendChild(action('', '⧉ Study', 'Copy ' + r.name + '\'s Study Buddy link', function () {
             var link = studyFor(r.code);
             if (!link) { say('This link is not ready yet.'); return; }
             copyText(link).then(function () { say(r.name + '\'s Study Buddy link copied.'); });
@@ -5469,20 +5676,20 @@
             var qbox = el('div', 'vcPassQr');
             var live = el('figure', 'vcQrFig');
             live.appendChild(qrNode(linkFor(r.code), 'vcQrSvg'));
-            live.appendChild(el('figcaption', 'vcMuted', '🎥 Live class'));
+            live.appendChild(caption('figcaption', 'vcMuted', '🎥 Live class'));
             qbox.appendChild(live);
             var zLink = zoomFor(r.code);
             if (zLink) {
               var zf = el('figure', 'vcQrFig');
               zf.appendChild(qrNode(zLink, 'vcQrSvg'));
-              zf.appendChild(el('figcaption', 'vcMuted', '📱 From Zoom'));
+              zf.appendChild(caption('figcaption', 'vcMuted', '📱 From Zoom'));
               qbox.appendChild(zf);
             }
             var sLink = studyFor(r.code);
             if (sLink) {
               var study = el('figure', 'vcQrFig');
               study.appendChild(qrNode(sLink, 'vcQrSvg'));
-              study.appendChild(el('figcaption', 'vcMuted', '📖 Study Buddy'));
+              study.appendChild(caption('figcaption', 'vcMuted', '📖 Study Buddy'));
               qbox.appendChild(study);
             }
             qbox.appendChild(el('span', 'vcMuted', 'Scan with a phone or iPad camera.'));
@@ -5626,6 +5833,7 @@
         return room.connect(S.url, token, { autoSubscribe: S.role === 'teacher' }).then(function () {
           if (S.room !== room) return;
           S.mode = 'live';
+          S.clockStart = S.role === 'teacher' && S.session ? Number(S.session.startedAt) : 0;
           S.rejoinTries = 0;
           // 🪟 v1.251.0: a child's window opens FULL SIZE the first time they
           // get in (joinView); a rejoin keeps the size they picked since.
@@ -5769,7 +5977,7 @@
       S.mode = 'ended';
       clear(S.body);
       var box = el('div', 'vcCenter');
-      box.appendChild(el('div', 'vcBig', '👋'));
+      box.appendChild(caption('div', 'vcBig', '👋'));
       box.appendChild(el('p', 'vcMsg', text));
       var row = el('div', 'vcRow');
       if (canRetry) row.appendChild(btn('vcPrimary', 'Join again', null, function () { S.rejoinTries = 0; rejoin(); }));
@@ -5782,7 +5990,7 @@
       stopTimers();
       clear(S.body);
       var box = el('div', 'vcCenter vcEnded');
-      box.appendChild(el('div', 'vcBig', '🎉'));
+      box.appendChild(caption('div', 'vcBig', '🎉'));
       box.appendChild(el('h3', null, 'The class has ended. Well done!'));
       var answered = Object.keys(S.mine).filter(function (k) { return S.mine[k] && S.mine[k].sent; }).length;
       var right = Object.keys(S.mine).filter(function (k) { return S.mine[k] && S.mine[k].ok === true; }).length;
@@ -5854,7 +6062,7 @@
       S.self = el('div', 'vcSelf');
       S.strip = el('div', 'vcStrip');
       S.qLayer = el('div', 'vcQLayer');
-      S.gate = btn('vcAudioGate', '🔊 Tap to hear the class', null, function () {
+      S.gate = action('vcAudioGate', '🔊 Tap to hear the class', null, function () {
         blessAudio();
         if (S.room && S.room.startAudio) S.room.startAudio().then(function () { showAudioGate(false); }, function () {});
       });
@@ -5888,10 +6096,24 @@
       // ⋯ v1.249.0: the teacher's More menu, over the stage like the others.
       S.moreBox = el('div', 'vcPop vcMoreBox');
       S.moreBox.setAttribute('role', 'menu');
+      S.moreBox.id = S.win.id + '-more';
+      S.moreBox.setAttribute('aria-label', 'More class controls');
+      S.moreBox.addEventListener('keydown', function (e) {
+        if (!/^(ArrowDown|ArrowUp|Home|End)$/.test(e.key)) return;
+        var buttons = Array.from(S.moreBox.querySelectorAll('[role="menuitem"]:not(:disabled)'));
+        if (!buttons.length) return;
+        e.preventDefault();
+        var i = buttons.indexOf(document.activeElement), n = buttons.length;
+        var next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : e.key === 'ArrowUp' ? (i + n - 1) % n : (i + 1) % n;
+        buttons[next].focus();
+      });
       S.moreBox.hidden = true;
       S.stage.appendChild(S.moreBox);
       live.appendChild(S.stage);
       S.bar = el('div', 'vcBar');
+      S.bar.setAttribute('role', 'group');
+      S.bar.setAttribute('aria-label', 'Class controls');
+      lessonTime();
       // 🎛 v1.249.0: the teacher's bar runs the WHOLE width of the window,
       // under the students AND the side panel, as Zoom's does — so its
       // labelled groups sit in two rows instead of five.
@@ -5916,6 +6138,9 @@
         S.sideGrip.title = 'Drag to make the side panel wider or narrower (double-tap to reset)';
         S.liveRow.appendChild(S.sideGrip);
         S.side = el('div', 'vcSide');
+        S.side.id = S.win.id + '-tools';
+        S.side.setAttribute('aria-label', 'Lesson tools');
+        S.side.setAttribute('role', 'region');
         S.liveRow.appendChild(S.side);
         S.body.appendChild(S.bar);
         if (S.win) S.win.classList.toggle('vcSideOff', !!S.prefs.sideOff);
@@ -5962,8 +6187,13 @@
       g.addEventListener('dblclick', function () { S.prefs.sideW = 0; savePrefs(); applySideW(); layout(); });
     }
     function ctl(cls, text, title, on, onClick) {
-      var b = btn('vcCtl' + (cls ? ' ' + cls : '') + (on ? ' on' : ''), text, title, onClick);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var b = action('vcCtl' + (cls ? ' ' + cls : '') + (on ? ' on' : ''), text, title, onClick);
+      b.dataset.control = (cls || '').replace(/^vcCore\s*/, '').split(' ')[0];
+      if (b.classList.contains('vcShare') && !on) {
+        var art = b.querySelector('.vcCtlIcon');
+        if (art) withIcon(clear(art), 'share');
+      }
+      if (!b.classList.contains('vcEnd')) b.setAttribute('aria-pressed', on ? 'true' : 'false');
       return b;
     }
     /* 🎛 v1.249.0: the bar is GROUPS with a caption each — You · Share ·
@@ -5983,7 +6213,7 @@
     // A bar button with its icon and a word (the word hides on a small window).
     function lctl(cls, icon, word, title, on, onClick) {
       var b = ctl(cls, null, title, on, onClick);
-      b.appendChild(el('span', 'vcCtlIcon', icon));
+      b.appendChild(controlArt(icon));
       if (word) b.appendChild(el('span', 'vcCtlWord', word));
       b.setAttribute('aria-label', (word ? word + ' — ' : '') + title);
       return b;
@@ -5992,13 +6222,24 @@
     function segCtl(cls, items, value, onPick) {
       var seg = el('div', 'vcSegCtl' + (cls ? ' ' + cls : ''));
       seg.setAttribute('role', 'radiogroup');
+      seg.setAttribute('aria-label', 'Class layout');
+      seg.addEventListener('keydown', function (e) {
+        if (!/^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End)$/.test(e.key)) return;
+        e.preventDefault();
+        var first = e.key === 'Home', last = e.key === 'End';
+        var other = first ? items[0] : last ? items[items.length - 1] : items.find(function (item) { return item.v !== value; });
+        if (other && other.v !== value) onPick(other.v);
+        var chosen = S.win.querySelector('.' + cls + ' [aria-checked="true"]');
+        if (chosen) chosen.focus({ preventScroll: true });
+      });
       items.forEach(function (it) {
         var on = it.v === value;
         var b = btn('vcSegOpt' + (on ? ' on' : ''), null, it.title, function () { if (!on) onPick(it.v); });
         b.dataset.v = it.v;
         b.setAttribute('role', 'radio');
+        b.tabIndex = on ? 0 : -1;
         b.setAttribute('aria-checked', on ? 'true' : 'false');
-        b.appendChild(el('span', 'vcCtlIcon', it.icon));
+        b.appendChild(controlArt(it.icon));
         b.appendChild(el('span', 'vcCtlWord', it.label));
         seg.appendChild(b);
       });
@@ -6007,10 +6248,22 @@
     function paintControls() {
       tellShare();
       if (!S.bar || !S.room) return;
+      // Changes such as a new hand or the recording clock can repaint the
+      // whole dock mid-keystroke. Restore only the same logical button.
+      var active = document.activeElement;
+      var dock = S.bar.contains(active) ? S.bar : S.stageView && S.stageView.contains(active) ? S.stageView : null;
+      function restoreControl() {
+        if (!dock || !active || !active.dataset) return;
+        var key = active.dataset.control ? 'control' : 'v';
+        var value = active.dataset[key];
+        if (!value) return;
+        var next = Array.from(dock.querySelectorAll('button')).find(function (b) { return b.dataset[key] === value; });
+        if (next) next.focus({ preventScroll: true });
+      }
       clear(S.bar);
       var lp = S.room.localParticipant;
       var micOn = !!(lp && lp.isMicrophoneEnabled), camOn = !!(lp && lp.isCameraEnabled), shareOn = !!(lp && lp.isScreenShareEnabled);
-      if (answerOnlyHere()) { paintAnswerOnlyBar(); paintHeadQuick(); return; }
+      if (answerOnlyHere()) { paintAnswerOnlyBar(); paintHeadQuick(); restoreControl(); return; }
       // 🎛 v1.228.0: a student the teacher has stopped from unmuting sees a
       // locked button that says why (LiveKit refuses the track anyway).
       var micLocked = S.role === 'student' && !micOn && !myPerm('mic');
@@ -6083,6 +6336,7 @@
         var cpm = S.classPerms || {};
         var sw2 = lctl('vcMicLockCtl vcRuleSwitch' + (cpm.mic ? ' vcLocked' : ''), cpm.mic ? '🔒' : '🔓', cpm.mic ? 'Can’t unmute' : 'Can unmute',
           cpm.mic ? 'Students cannot unmute themselves (you can still let one speak from their tile). Press to let them unmute.' : 'Students may unmute themselves. Press to stop that — you can still let one speak.', !!cpm.mic, function () { setPerm(null, 'mic', !!cpm.mic); });
+        sw2.removeAttribute('aria-pressed');
         sw2.setAttribute('role', 'switch');
         sw2.setAttribute('aria-checked', cpm.mic ? 'false' : 'true');
         var knob = el('span', 'vcRuleKnob');
@@ -6090,28 +6344,31 @@
         sw2.appendChild(knob);
         kids.appendChild(sw2);
         var hands = Object.keys(S.hands).length;
-        kids.appendChild(lctl('vcCore vcHandsCtl' + (hands ? ' vcHands' : ''), '✋ ' + hands, hands ? 'up' : '', hands ? hands + ' hand' + (hands === 1 ? '' : 's') + ' up — press to see who' : 'No hands up', !!hands, function () { S.tab = 'people'; showSide(true); paintSide(); }));
+        kids.appendChild(lctl('vcCore vcHandsCtl' + (hands ? ' vcHands' : ''), '✋', String(hands) + (hands ? ' up' : ''), hands ? hands + ' hand' + (hands === 1 ? '' : 's') + ' up — press to see who' : 'No hands up', !!hands, function () { S.tab = 'people'; showSide(true); paintSide(); }));
         var cun = S.session ? unreadAll() : 0;
         // 💬 v1.233.0: Messages has its own button on the bar, labelled, with
         // what is waiting. It opens the child who wrote first.
         var msgB = ctl('vcCore vcMsgCtl' + (cun ? ' vcHands' : ''), null,
-          cun ? cun + ' new message' + (cun === 1 ? '' : 's') + ' from your students — press to read and reply' : 'Message one student (only they see it), or everyone', S.tab === 'chat', function () {
+          cun ? cun + ' new message' + (cun === 1 ? '' : 's') + ' from your students — press to read and reply' : 'Message one student (only they see it), or everyone', S.tab === 'chat' && !S.prefs.sideOff, function () {
             if (cun) { var first = firstUnread(); if (first) S.chatWho = first; }
             S.tab = 'chat'; S.chatFocus = true; showSide(true); paintSide();
           });
-        msgB.appendChild(el('span', 'vcCtlIcon', '💬'));
+        msgB.appendChild(controlArt('💬'));
         msgB.appendChild(el('span', 'vcCtlWord vcKeep', cun ? cun + ' new' : 'Message'));
         kids.appendChild(msgB);
         var pvOn = S.prefs.studentView !== false;
         kids.appendChild(ctl('vcPvCtl', '👁 Student view', pvOn ? 'Hide what your students see' : 'See each question as your students see it', pvOn, function () { setStudentView(!pvOn); }));
         /* ---- ⋯ More: what a lesson needs now and then ---- */
         var tk = S.talk && S.talk.on, z = S.zoom, tally = statusTally(S.statuses);
-        var busyMarks = (tk ? '🎙' : '') + (z ? '📞' : '') + (tally.length ? '😀' : '') + (S.prefs.sideOff ? '◧' : '');
-        var more = lctl('vcMoreCtl' + (busyMarks ? ' vcMoreBusy' : ''), '⋯', 'More' + (busyMarks ? ' ' + busyMarks : ''),
+        var busyMarks = [tk && 'Transcript', z && 'Zoom', tally.length && 'Reactions', S.prefs.sideOff && 'Tools hidden'].filter(Boolean).join(', ');
+        var more = lctl('vcMoreCtl' + (busyMarks ? ' vcMoreBusy' : ''), '⋯', 'More',
           'More: each student, videos or names, transcript, Zoom, reactions, the side panel, camera and microphone settings', !!S.moreOpen, function () {
             S.moreOpen = !S.moreOpen; S.reactOpen = false; S.setOpen = false; paintReactBox(); paintSettings(); paintMoreBox(); paintControls();
+            if (S.moreOpen) S.moreBox.querySelector('[role="menuitem"]').focus({ preventScroll: true });
           });
-        more.setAttribute('aria-haspopup', 'true');
+        if (busyMarks) more.title += '. Active: ' + busyMarks;
+        more.setAttribute('aria-haspopup', 'menu');
+        more.setAttribute('aria-controls', S.win.id + '-more');
         more.setAttribute('aria-expanded', S.moreOpen ? 'true' : 'false');
         S.bar.appendChild(more);
         S.bar.appendChild(el('span', 'vcBarGap'));
@@ -6162,6 +6419,13 @@
         S.bar.appendChild(ctl('vcCore vcEnd', 'Leave', 'Leave the class', false, leaveAsk));
       }
       paintHeadQuick();
+      restoreControl();
+    }
+    function closeMore() {
+      S.moreOpen = false;
+      paintMoreBox(); paintControls();
+      var trigger = S.bar && S.bar.querySelector('.vcMoreCtl');
+      if (trigger) trigger.focus({ preventScroll: true });
     }
     /* ⋯ v1.249.0: the teacher's More menu. Every row is a whole button
        with its words, and says how things stand ("🎙 Transcript — listening").
@@ -6173,7 +6437,7 @@
       clear(S.moreBox);
       var head = el('div', 'vcMoreHead');
       head.appendChild(el('b', null, 'More'));
-      head.appendChild(btn('vcIcon', '✕', 'Close', function () { S.moreOpen = false; paintMoreBox(); paintControls(); }));
+      head.appendChild(action('vcIcon', '✕', 'Close', closeMore));
       S.moreBox.appendChild(head);
       function item(cls, icon, word, note, title, on, act) {
         var b = btn('vcCtl vcMoreItem' + (cls ? ' ' + cls : '') + (on ? ' on' : ''), null, title, function () {
@@ -6182,7 +6446,7 @@
           paintControls();
         });
         b.setAttribute('role', 'menuitem');
-        b.appendChild(el('span', 'vcCtlIcon', icon));
+        b.appendChild(controlArt(icon));
         var words = el('span', 'vcMoreWords');
         words.appendChild(el('span', 'vcCtlWord', word));
         if (note) words.appendChild(el('span', 'vcMoreNote', note));
@@ -6223,11 +6487,21 @@
       }
     }
     // ◧ v1.249.0: the teacher's side panel shown or folded away (remembered).
+    function paintPanelToggle() {
+      if (!S.panelToggle) return;
+      S.panelToggle.hidden = S.mode !== 'live' || S.role !== 'teacher' || S.view === 'bar' || S.view === 'mini';
+      var open = !S.prefs.sideOff;
+      S.panelToggle.setAttribute('aria-expanded', String(open));
+      S.panelToggle.setAttribute('aria-controls', S.win.id + '-tools');
+      S.panelLabel.textContent = open ? 'Focus' : 'Show tools';
+      S.panelToggle.title = open ? 'Focus on the class. Hide lesson tools on your screen only' : 'Show lesson tools, including Ask, Answers and People';
+      S.panelToggle.setAttribute('aria-label', S.panelToggle.title);
+    }
     function showSide(on) {
       on = !!on;
       if (on && (S.view === 'mini' || S.view === 'bar')) setView('float');
       if (S.prefs.sideOff === !on) { if (S.win) S.win.classList.toggle('vcSideOff', !on); return; }
-      S.prefs.sideOff = !on; savePrefs();
+      S.prefs.sideOff = !on; savePrefs(); paintPanelToggle();
       if (S.win) S.win.classList.toggle('vcSideOff', !on);
       layout(); placeQuickMsg(); paintControls();
     }
@@ -6421,7 +6695,7 @@
       node.setAttribute('aria-label', plan.title);
       var head = el('div', 'vcShareMenuHead');
       head.appendChild(el('div', 'vcShareMenuTitle', plan.title));
-      var x = btn('vcShareMenuX', '✕', 'Close', function () { closeShareMenu(true); });
+      var x = action('vcShareMenuX', '✕', 'Close', function () { closeShareMenu(true); });
       head.appendChild(x);
       node.appendChild(head);
       var first = null;
@@ -6430,7 +6704,7 @@
         b.setAttribute('role', 'menuitem');
         b.dataset.share = r.k;
         if (r.off) { b.disabled = true; b.setAttribute('aria-disabled', 'true'); }
-        b.appendChild(el('span', 'vcShareOptIcon', r.icon));
+        b.appendChild(controlArt(r.icon, 'vcShareOptIcon'));
         var words = el('span', 'vcShareOptWords');
         words.appendChild(el('span', 'vcShareOptWord', r.word + (r.now ? ' · now' : '')));
         words.appendChild(el('span', 'vcShareOptSub', r.sub));
@@ -6704,14 +6978,14 @@
     /* ---------- 📞 the Zoom panel: the feed, the volume and the guide ---------- */
     function paintZoom(box) {
       var z = S.zoom;
-      box.appendChild(el('h4', 'vcZoomH', '📞 Zoom hybrid'));
+      box.appendChild(caption('h4', 'vcZoomH', '📞 Zoom hybrid'));
       box.appendChild(el('p', 'vcMuted', 'Children in a Zoom meeting take the same class: they hear the children here, you hear them, and they answer the pop-ups on a phone.'));
       var card = el('div', 'vcCard vcZoomCard');
       if (!zoomSupported()) {
         card.appendChild(el('p', 'vcMsg', 'This browser cannot capture sound. Use Chrome or Edge on a computer.'));
         box.appendChild(card);
       } else if (z) {
-        card.appendChild(el('p', 'vcZoomLive', '🟢 Zoom’s sound is in the class'));
+        card.appendChild(caption('p', 'vcZoomLive', '🟢 Zoom’s sound is in the class'));
         if (z.label) card.appendChild(el('p', 'vcMuted', 'From: ' + z.label));
         var meter = el('div', 'vcZoomMeter');
         S.zoomBar = el('div', 'vcZoomLevel');
@@ -6736,7 +7010,7 @@
         duckRow.appendChild(el('span', '', 'Turn Zoom down while a child here is speaking (stops double-talk)'));
         card.appendChild(duckRow);
         if (z.route === 'input') { var h = loopbackHint(z.label); card.appendChild(el('p', 'vcZoomHint ' + h.kind, h.note)); }
-        card.appendChild(btn('vcDanger', '⏹ Stop Zoom sound', 'Take the Zoom room out of the class', function () { stopZoom(); }));
+        card.appendChild(action('vcDanger', '⏹ Stop Zoom sound', 'Take the Zoom room out of the class', function () { stopZoom(); }));
         box.appendChild(card);
       } else {
         S.zoomBar = null; S.zoomDuckNote = null;
@@ -6772,16 +7046,16 @@
       }
       // The Zoom children's own links.
       var links = el('div', 'vcCard');
-      links.appendChild(el('h4', 'vcZoomH', '📱 The Zoom children'));
+      links.appendChild(caption('h4', 'vcZoomH', '📱 The Zoom children'));
       links.appendChild(el('p', 'vcMuted', 'Each child opens their 📱 Zoom link on a phone. It knows their name, takes no camera or sound, and only shows your questions: they watch and listen on Zoom. Their answers count like everyone else’s.'));
       var zoomKids = presentStudents().filter(function (id) { var p = S.session.people[id]; return p && p.via === 'zoom'; })
         .map(function (id) { return S.session.people[id].name; });
       links.appendChild(el('p', 'vcMsg', zoomKids.length ? 'Answering from Zoom now: ' + zoomKids.join(', ') : 'No Zoom child has joined yet.'));
-      links.appendChild(btn('', '🔗 Links & PINs', 'Every child’s link, with a 📱 Zoom link for each', function () { openPasses(); }));
+      links.appendChild(action('', '🔗 Links & PINs', 'Every child’s link, with a 📱 Zoom link for each', function () { openPasses(); }));
       box.appendChild(links);
       // The guide.
       var g = el('div', 'vcCard vcZoomGuide');
-      g.appendChild(el('h4', 'vcZoomH', '🧭 Setting it up'));
+      g.appendChild(caption('h4', 'vcZoomH', '🧭 Setting it up'));
       var which = S.zoomGuide || guideFor(root.navigator && (navigator.userAgentData && navigator.userAgentData.platform || navigator.platform));
       var tabs = el('div', 'vcSeg');
       ['mac', 'windows'].forEach(function (k) {
@@ -6878,7 +7152,7 @@
       var word = qualityWord(q);
       S.quality[id] = word;
       var tile = S.tiles[id];
-      if (tile) tile.net.textContent = word === 'Weak' || word === 'Lost' ? '📶 ' + word : '';
+      if (tile) tile.net.textContent = word === 'Weak' || word === 'Lost' ? word : '';
       if (S.room && p === S.room.localParticipant) {
         setNet(word === 'Weak' || word === 'Lost' ? '📶 ' + word + ' wifi' : '', word === 'Weak' || word === 'Lost' ? 'warn' : '');
         if (S.role === 'student' && !S.prefs.lowData && S.prefs.autoLow) {
@@ -7057,12 +7331,27 @@
         if (node.play) { var pr = node.play(); if (pr && pr.catch) pr.catch(function () {}); }
       }
     }
+    function tileMic(tile, muted) {
+      if (muted && !tile.mic.firstChild) {
+        tile.mic.appendChild(icon('mute'));
+        tile.mic.setAttribute('role', 'img');
+        tile.mic.setAttribute('aria-label', 'Muted');
+        tile.mic.title = 'Muted';
+      } else if (!muted && tile.mic.firstChild) {
+        clear(tile.mic);
+        tile.mic.removeAttribute('role');
+        tile.mic.removeAttribute('aria-label');
+        tile.mic.removeAttribute('title');
+      }
+    }
     function tileFor(identity, name) {
       if (S.tiles[identity]) { if (name) S.tiles[identity].name.textContent = name; return S.tiles[identity]; }
-      var t = { el: el('div', 'vcTile'), media: el('div', 'vcTileMedia'), name: el('div', 'vcTileName', name || ''), badge: el('div', 'vcTileBadge'), net: el('div', 'vcTileNet'), hand: el('div', 'vcTileHand', '✋'), initials: el('div', 'vcInitials', initials(name)),
+      var t = { el: el('div', 'vcTile'), media: el('div', 'vcTileMedia'), name: el('div', 'vcTileName', name || ''), badge: el('div', 'vcTileBadge'), net: el('div', 'vcTileNet'), hand: withIcon(el('div', 'vcTileHand'), 'hand'), initials: el('div', 'vcInitials', initials(name)),
         // 💬 v1.229.0: a reaction for a few seconds; a ✅ ❌ 🐢 🐇 ☕ until cleared; 🔇 when muted.
         react: el('div', 'vcTileReact'), status: el('div', 'vcTileStatus'), mic: el('div', 'vcTileMic') };
       t.hand.hidden = true;
+      t.hand.setAttribute('aria-label', 'Hand raised');
+      t.hand.setAttribute('role', 'img');
       t.el.dataset.identity = identity;
       if (S.session && S.session.people[identity] && S.session.people[identity].via === 'zoom') t.el.classList.add('vcViaZoom');
       if (S.session && S.session.people[identity] && isAwayNow(cleanPerson(S.session.people[identity]))) t.el.classList.add('vcOutNow');
@@ -7072,7 +7361,11 @@
       if (S.role === 'teacher') {
         t.el.tabIndex = 0;
         t.el.title = 'Tap for this student';
-        t.el.addEventListener('click', function () { S.focusPerson = identity; S.tab = 'people'; paintSide(); });
+        t.el.addEventListener('click', function () { S.focusPerson = identity; S.tab = 'people'; showSide(true); paintSide(); });
+        t.el.addEventListener('keydown', function (e) {
+          if (e.target !== t.el || (e.key !== 'Enter' && e.key !== ' ')) return;
+          e.preventDefault(); e.stopPropagation(); t.el.click();
+        });
         // 🎛 v1.228.0: this student's own controls, on their tile.
         t.ctl = el('div', 'vcTileCtl');
         t.ctl.setAttribute('role', 'toolbar');
@@ -7086,7 +7379,7 @@
           e.stopPropagation();
           openQuickMsg(identity, t.msg);
         });
-        t.msgIcon = el('span', 'vcTileMsgIcon', '💬');
+        t.msgIcon = controlArt('💬', 'vcTileMsgIcon');
         t.msgIcon.setAttribute('aria-hidden', 'true');
         t.msgLabel = el('span', 'vcTileMsgLabel', 'Message');
         t.msg.appendChild(t.msgIcon);
@@ -7115,7 +7408,7 @@
       // the tile is wide enough to hold it), so "🔓" is never a riddle.
       function tbtn(cls, icon, word, title, onClick) {
         var b = btn('vcTileBtn' + (cls ? ' ' + cls : ''), null, title, onClick);
-        b.appendChild(el('span', 'vcTileIcon', icon));
+        b.appendChild(controlArt(icon, 'vcTileIcon'));
         b.appendChild(el('span', 'vcTileWord', word));
         return b;
       }
@@ -7199,7 +7492,7 @@
           var stt = S.statuses && S.statuses[id] ? cleanStatus(S.statuses[id].s) : '';
           t.status.textContent = stt ? STATUS_ICON[stt] : '';
           t.status.title = stt ? STATUS_WORDS[stt] : '';
-          t.mic.textContent = micMutedFor(id) ? '🔇' : '';
+          tileMic(t, micMutedFor(id));
           t.hand.hidden = !S.hands[id];
           t.el.classList.toggle('hand', !!S.hands[id]);
           paintTileCtl(id, t);
@@ -7247,7 +7540,7 @@
       if (mainNode) { put(S.main, mainNode); S.mainEmpty.hidden = true; }
       else {
         S.mainEmpty.hidden = false;
-        if (answerOnlyHere()) S.mainEmpty.textContent = '📱 Answering from this phone. Watch and listen on Zoom — a question pops up here when your teacher sends one.';
+        if (answerOnlyHere()) S.mainEmpty.textContent = 'Answering from this phone. Watch and listen on Zoom — a question pops up here when your teacher sends one.';
         else if (tid) S.mainEmpty.textContent = S.prefs.lowData ? 'Low data is on — you can hear your teacher.' : 'Your teacher’s camera is off.';
       }
       S.main.classList.toggle('screen', !!screen);
@@ -7326,7 +7619,7 @@
         Array.prototype.slice.call(t.media.querySelectorAll('video')).forEach(function (x) { if (x !== v) x.remove(); });
         if (v) put(t.media, v);
         t.initials.hidden = !!v;
-        t.mic.textContent = id === S.identity ? (micOnNow() ? '' : '🔇') : micMutedFor(id) ? '🔇' : '';
+        tileMic(t, id === S.identity ? !micOnNow() : micMutedFor(id));
       });
       Object.keys(S.tiles).forEach(function (id) { if (!keep[id]) dropTile(id); });
       var g = gridFor(order.length, S.grid.clientWidth || 600, S.grid.clientHeight || 400);
@@ -7579,7 +7872,16 @@
       if (!S.session) return;
       S.session.questions.filter(function (q) { return q.open; }).forEach(function (q) { pushQuestion(q, true); });
     }
+    // Keep the elapsed minutes separate from the recording clock. Reuse
+    // the existing teacher heartbeat, with no extra polling or room data.
+    function lessonTime() {
+      if (!S.elapsed) return;
+      var minutes = Math.floor((now() - S.clockStart) / 60000);
+      S.elapsed.textContent = S.role === 'teacher' && S.clockStart && minutes >= 0 ? minutes + ' min' : '';
+    }
     function teacherTick() {
+      lessonTime();
+      updatePeopleWaitTimes();
       // Pictures that only partly arrived are dropped after a few minutes.
       S.assembler.sweep(5 * 60 * 1000);
       attendanceTick(false);
@@ -7779,12 +8081,12 @@
       var who = q.who, person = S.session.people[who], here = !!(person && person.here), name = nameOf(who);
       box.setAttribute('aria-label', 'Message ' + name);
       var head = el('div', 'vcQmsgHead');
-      head.appendChild(el('b', null, '💬 ' + name));
+      head.appendChild(caption('b', null, '💬 ' + name));
       if (!here) head.appendChild(el('span', 'vcTag warn', 'not here now'));
       head.appendChild(el('span', 'vcBarGap'));
-      head.appendChild(btn('vcIcon', '✕', 'Close (Esc)', function () { closeQuickMsg(); layout(); paintControls(); }));
+      head.appendChild(action('vcIcon', '✕', 'Close (Esc)', function () { closeQuickMsg(); layout(); paintControls(); }));
       box.appendChild(head);
-      box.appendChild(el('p', 'vcQmsgPrivate', '🔒 Only ' + name + ' sees this. Classmates never see it, and can never message each other.'));
+      box.appendChild(caption('p', 'vcQmsgPrivate', '🔒 Only ' + name + ' sees this. Classmates never see it, and can never message each other.'));
       var lines = el('div', 'vcChatLines vcQmsgLines');
       var thread = chatFor(S.session.chat || {}, who).slice(-5);
       if (!thread.length) lines.appendChild(el('p', 'vcMuted', 'No messages yet. Type below, or tap a quick line.'));
@@ -8233,14 +8535,14 @@
       var hadFocus = typed && document.activeElement === typed;
       clear(box);
       var head = el('div', 'vcChatHead');
-      head.appendChild(el('b', null, '💬 Your teacher'));
+      head.appendChild(caption('b', null, '💬 Your teacher'));
       head.appendChild(el('span', 'vcBarGap'));
-      head.appendChild(btn('vcIcon', '✕', 'Close the messages', function () {
+      head.appendChild(action('vcIcon', '✕', 'Close the messages', function () {
         S.chatOpen = false; S.chatSeen = now(); paintChatBox(); paintControls();
       }));
       box.appendChild(head);
       var lines = el('div', 'vcChatLines');
-      box.appendChild(el('p', 'vcQmsgPrivate', '🔒 Only your teacher sees what you write here.'));
+      box.appendChild(caption('p', 'vcQmsgPrivate', '🔒 Only your teacher sees what you write here.'));
       if (!list.length) lines.appendChild(el('p', 'vcMuted', 'Your teacher’s messages to you appear here.'));
       list.forEach(function (m) {
         var row = el('div', 'vcChatLine ' + (m.f === 's' ? 'me' : 'them'));
@@ -8487,7 +8789,7 @@
             var th = el('img', 'vcThumb'); th.src = draft.photo; th.alt = 'Your photo';
             th.addEventListener('click', function () { openBigPhoto(draft.photo); });
             tools.appendChild(th);
-            tools.appendChild(btn('vcIcon', '✕', 'Remove the photo', function () { draft.photo = ''; mine.dirty = true; paintQuestion(); }));
+            tools.appendChild(action('vcIcon', '✕', 'Remove the photo', function () { draft.photo = ''; mine.dirty = true; paintQuestion(); }));
           }
         }
         var sendOpen = btn('vcPrimary', mine.sent && !mine.dirty ? 'Send again' : 'Send', null, function () {
@@ -8544,7 +8846,7 @@
       if (q.open && lockMs && !locked) {
         var left = studentLockLeft(q, mine, now());
         if (left === null) {
-          card.insertBefore(el('p', 'vcLockHint', '🔒 After you press Send you have ' + lockWords(lockMs) + ' to change your answer. Then it is locked.'), status);
+          card.insertBefore(caption('p', 'vcLockHint', '🔒 After you press Send you have ' + lockWords(lockMs) + ' to change your answer. Then it is locked.'), status);
         } else {
           var lk = el('div', 'vcLock');
           lk.setAttribute('role', 'timer');
@@ -8561,7 +8863,7 @@
             var sec = Math.ceil(l / 1000);
             if (sec !== shown) {
               shown = sec;
-              lkText.textContent = '⏳ You can change your answer for ' + lockWords(l) + '.';
+              controlLabel(lkText, '⏳ You can change your answer for ' + lockWords(l) + '.');
               lk.classList.toggle('soon', sec <= 3);
             }
             lkFill.style.width = Math.max(0, Math.min(100, (l / lockMs) * 100)).toFixed(1) + '%';
@@ -8642,7 +8944,7 @@
       var back = el('div', 'vcPhotoBack');
       var img = el('img', 'vcPhotoBig'); img.src = src; img.alt = 'Photo';
       back.appendChild(img);
-      back.appendChild(btn('vcIcon vcPhotoX', '✕', 'Close the photo', closeBigPhoto));
+      back.appendChild(action('vcIcon vcPhotoX', '✕', 'Close the photo', closeBigPhoto));
       back.addEventListener('click', function (e) { if (e.target === back) closeBigPhoto(); });
       S.win.appendChild(back);
       S.bigPhoto = back;
@@ -8745,27 +9047,27 @@
       box.style.setProperty('--pv-w', PV_WIDTH[size] + 'px');
       if (host && host.style) host.style.setProperty('--pv-w', PV_WIDTH[size] + 'px');
       if (pv.min) {
-        box.appendChild(btn('vcPvPill', '👁 Student view', 'Show the question as your students see it', function () { pv.min = false; paintPreview(false); }));
+        box.appendChild(action('vcPvPill', '👁 Student view', 'Show the question as your students see it', function () { pv.min = false; paintPreview(false); }));
         return;
       }
       var q = pick.q;
       var sq = pick.draft ? previewShape(q, null) : previewShape(q, revealOf(q));
       var head = el('div', 'vcPvHead');
-      head.appendChild(el('span', 'vcPvTitle', '👁 What students see'));
+      head.appendChild(caption('span', 'vcPvTitle', '👁 What students see'));
       head.appendChild(el('span', 'vcBarGap'));
       if (!pick.draft && S.session.questions.length > 1) {
-        head.appendChild(btn('vcIcon', '◀', 'The question before', function () { pv.pin = previewStep(S.session.questions, q.id, -1); paintPreview(false); }));
-        head.appendChild(btn('vcIcon', '▶', 'The question after (past the newest, it follows the class again)', function () { pv.pin = previewStep(S.session.questions, q.id, 1); paintPreview(false); }));
+        head.appendChild(action('vcIcon', '◀', 'The question before', function () { pv.pin = previewStep(S.session.questions, q.id, -1); paintPreview(false); }));
+        head.appendChild(action('vcIcon', '▶', 'The question after (past the newest, it follows the class again)', function () { pv.pin = previewStep(S.session.questions, q.id, 1); paintPreview(false); }));
       }
       head.appendChild(btn('vcIcon', size === 'phone' ? '▭' : '📱', size === 'phone' ? 'Tablet width' : 'Phone width', function () {
         S.prefs.pvSize = size === 'phone' ? 'tablet' : 'phone'; savePrefs(); paintPreview(false);
       }));
       head.appendChild(btn('vcIcon', '–', 'Make it small', function () { pv.min = true; paintPreview(false); }));
-      head.appendChild(btn('vcIcon', '✕', 'Turn Student view off (👁 on the bar brings it back)', function () { setStudentView(false); }));
+      head.appendChild(action('vcIcon', '✕', 'Turn Student view off (👁 on the bar brings it back)', function () { setStudentView(false); }));
       box.appendChild(head);
       var screen = el('div', 'vcPvScreen');
       screen.setAttribute('aria-label', 'A student’s screen');
-      screen.appendChild(el('div', 'vcPvVideo', '🎥 your video and worksheet'));
+      screen.appendChild(caption('div', 'vcPvVideo', '🎥 your video and worksheet'));
       var layer = el('div', 'vcQLayer vcPvLayer');
       screen.appendChild(layer);
       box.appendChild(screen);
@@ -8785,13 +9087,13 @@
       var tried = pv.mine[q.id];
       var note = el('div', 'vcPvNote');
       if (tried && pv.last && pv.last.qid === q.id) {
-        note.appendChild(el('span', null, '🧪 Your try stays here — nothing was sent. ' + previewMarkWord(q, pv.last.value) + ' '));
+        note.appendChild(caption('span', null, '🧪 Your try stays here — nothing was sent. ' + previewMarkWord(q, pv.last.value) + ' '));
         note.appendChild(btn('vcLinkBtn', '↺ Try again', 'Clear your try', function () { delete pv.mine[q.id]; pv.last = null; pv.cardDraft = null; paintPreview(false); }));
       } else note.textContent = sq && sq.open ? 'Try it: an answer here stays on this screen and is never sent.' : '';
       foot.appendChild(note);
       if (pick.draft) {
         var row = el('div', 'vcRow');
-        row.appendChild(btn('vcPrimary', '📤 Push it', 'Send this question to the class', function () { var c = S.compose; previewClearDraft(); sendQuestion(c, true); }));
+        row.appendChild(action('vcPrimary', '📤 Push it', 'Send this question to the class', function () { var c = S.compose; previewClearDraft(); sendQuestion(c, true); }));
         row.appendChild(btn('', 'Back to editing', 'Close the preview of the draft', function () { previewClearDraft(); paintPreview(false); }));
         foot.appendChild(row);
       }
@@ -8910,7 +9212,7 @@
       wrap.open = !!S.revisitOpen;
       wrap.addEventListener('toggle', function () { S.revisitOpen = wrap.open; if (wrap.open) loadBooks(false); });
       var list = revisitList(S.books || {}, S.session.epoch, 10);
-      wrap.appendChild(el('summary', null, '🔁 Earlier mistakes of the children here' + (list.length ? ' (' + list.length + ')' : '')));
+      wrap.appendChild(caption('summary', null, '🔁 Earlier mistakes of the children here' + (list.length ? ' (' + list.length + ')' : '')));
       if (S.booksBusy && !S.books) wrap.appendChild(el('p', 'vcMuted', 'Reading their records…'));
       else if (!list.length) wrap.appendChild(el('p', 'vcMuted', presentStudents().length ? 'Nobody here has a wrong answer from an earlier live lesson on their record.' : 'When the children join, the questions they got wrong in earlier live lessons show here.'));
       list.forEach(function (it) {
@@ -8921,8 +9223,8 @@
         r.appendChild(t);
         var acts = el('div', 'vcRow');
         var here = it.who.filter(function (id) { return S.session.people[id] && S.session.people[id].here; });
-        acts.appendChild(btn('', '📤 Ask them', 'Send it again to ' + it.names.join(', ') + ' only', function () { revisitSend(it, here); }));
-        acts.appendChild(btn('', '📤 Ask everyone', 'Send it again to the whole class', function () { revisitSend(it, null); }));
+        acts.appendChild(action('', '📤 Ask them', 'Send it again to ' + it.names.join(', ') + ' only', function () { revisitSend(it, here); }));
+        acts.appendChild(action('', '📤 Ask everyone', 'Send it again to the whole class', function () { revisitSend(it, null); }));
         r.appendChild(acts);
         wrap.appendChild(r);
       });
@@ -8962,7 +9264,7 @@
     // 💬 Alt+H and the bar: the teacher's Messages tab, or the child's
     // "Messages with your teacher" box (v1.228.0's private messages).
     function toggleChat(on) {
-      if (S.role === 'teacher') { S.tab = 'chat'; paintSide(); paintControls(); return; }
+      if (S.role === 'teacher') { S.tab = 'chat'; S.chatFocus = true; showSide(true); paintSide(); paintControls(); return; }
       S.chatOpen = on == null ? !S.chatOpen : !!on;
       if (!S.chatOpen) S.chatSeen = now();
       else { S.reactOpen = false; paintReactBox(); }
@@ -9183,9 +9485,9 @@
       if (!S.setOpen) return;
       clear(S.setBox);
       var head = el('div', 'vcChatHead');
-      head.appendChild(el('b', null, '⚙ Settings'));
+      head.appendChild(el('b', null, 'Settings'));
       head.appendChild(el('span', 'vcBarGap'));
-      head.appendChild(btn('vcIcon', '✕', 'Close settings', function () { S.setOpen = false; paintSettings(); }));
+      head.appendChild(action('vcIcon', '✕', 'Close settings', function () { S.setOpen = false; paintSettings(); }));
       S.setBox.appendChild(head);
       var body = el('div', 'vcSetBody');
       S.setBox.appendChild(body);
@@ -9247,7 +9549,7 @@
         check('Turn on low data by itself when the wifi is weak', S.prefs.autoLow, '', function (v) { S.prefs.autoLow = v; savePrefs(); });
       }
       var keys = el('div', 'vcKeys');
-      keys.appendChild(el('b', null, '⌨ Keys (like Zoom)'));
+      keys.appendChild(caption('b', null, '⌨ Keys (like Zoom)'));
       [['Alt + A', 'Mute / unmute'], ['Alt + V', 'Camera on / off'], ['Alt + Y', 'Raise / lower your hand'], ['Alt + H', 'Open / close the chat'], ['Hold Space', 'Talk while muted']].forEach(function (k) {
         if (S.role === 'teacher' && k[0] === 'Alt + Y') return;
         var r = el('div', 'vcKeyRow');
@@ -9304,16 +9606,39 @@
     // nobody is typing in it, so a question half-written is never wiped.
     function paintSide(soft) {
       if (!S.side || S.role !== 'teacher' || !S.session) return;
-      if (soft && typingInSide()) { paintTabs(); paintPreview(true); return; }
+      if (soft && S.tab === 'people' && S.mode === 'live' && refreshPeopleSearch()) { paintTabs(); paintPreview(true); return; }
+      if (soft && typingInSide()) {
+        if (S.tab === 'answers' && S.sideBody && S.sideBody.refreshQuestions) S.sideBody.refreshQuestions();
+        paintTabs(); paintPreview(true); return;
+      }
       var keepScroll = S.sideBody ? S.sideBody.scrollTop : 0;
+      var focusedTab = S.sideTabs && S.sideTabs.contains(document.activeElement);
+      var focusedId = soft && S.sideBody && S.sideBody.contains(document.activeElement) && document.activeElement.id;
+      if (S.tab === 'people' && S.sideBody) rememberPeopleFocus(S.sideBody);
       clear(S.side);
       S.sideTabs = el('div', 'vcTabs');
       S.sideTabs.setAttribute('role', 'tablist');
+      S.sideTabs.setAttribute('aria-label', 'Lesson tools');
+      S.sideTabs.addEventListener('keydown', function (e) {
+        var tabs = Array.prototype.slice.call(S.sideTabs.children);
+        var i = tabs.indexOf(e.target);
+        if (i < 0 || !/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) return;
+        e.preventDefault();
+        var next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 :
+          (i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        tabs[next].click();
+      });
       S.side.appendChild(S.sideTabs);
       S.sideBody = el('div', 'vcSideBody');
       S.side.appendChild(S.sideBody);
-      paintTabs();
       var tab = S.mode === 'ended' && (S.tab === 'ask' || S.tab === 'people' || S.tab === 'zoom' || S.tab === 'chat') ? 'reports' : S.tab;
+      S.tab = S.reviewId ? 'reports' : tab;
+      S.sideBody.id = S.win.id + '-panel';
+      S.sideBody.setAttribute('role', 'tabpanel');
+      S.sideBody.setAttribute('aria-labelledby', S.win.id + '-tab-' + S.tab);
+      S.sideBody.tabIndex = 0;
+      paintTabs();
+      tab = S.tab;
       if (tab === 'ask') paintAsk(S.sideBody);
       else if (tab === 'talk') paintTalk(S.sideBody);
       else if (tab === 'answers') paintAnswers(S.sideBody);
@@ -9322,33 +9647,69 @@
       else if (tab === 'zoom') paintZoom(S.sideBody);
       else paintReports(S.sideBody);
       if (soft) S.sideBody.scrollTop = keepScroll;
+      if (focusedTab) focusTab();
+      else if (focusedId) {
+        var replacement = document.getElementById(focusedId);
+        if (replacement && S.sideBody.contains(replacement)) replacement.focus({ preventScroll: true });
+      }
       paintPreview(true);
+    }
+    function focusTab() {
+      var current = S.sideTabs && S.sideTabs.querySelector('[aria-selected="true"]');
+      if (current) current.focus({ preventScroll: true });
     }
     function paintTabs() {
       if (!S.sideTabs) return;
+      var restore = S.sideTabs.contains(document.activeElement);
       clear(S.sideTabs);
       var s = S.session;
       var waitingNow = 0, unmarked = 0;
       var cur = currentQuestion();
       if (cur && cur.open) waitingNow = questionStats(s, cur, presentStudents()).waiting.length;
-      s.questions.forEach(function (q) { unmarked += questionStats(s, q, []).unmarked; });
+      s.questions.forEach(function (q) { if (!q.predict) unmarked += questionStats(s, q, []).unmarked; });
       var here = presentStudents().length;
       var hands = Object.keys(S.hands).length;
       TABS.forEach(function (t) {
         if (S.reviewId && t.id !== 'reports') return;
         if (S.mode === 'ended' && (t.id === 'ask' || t.id === 'people' || t.id === 'zoom' || t.id === 'chat')) return;
         var badge = '';
-        if (t.id === 'answers' && (waitingNow || unmarked)) badge = waitingNow ? '⏳' + waitingNow : '•' + unmarked;
-        if (t.id === 'people') badge = (hands ? '✋' + hands + ' ' : '') + here;
+        var description = '';
+        if (t.id === 'answers' && (waitingNow || unmarked)) {
+          badge = String(waitingNow || unmarked);
+          description = waitingNow ? waitingNow + ' still answering' : unmarked + ' unmarked';
+        }
+        if (t.id === 'people') {
+          badge = String(here);
+          description = here + ' in class' + (hands ? ', ' + hands + ' raised hands' : '');
+        }
         if (t.id === 'zoom' && S.zoom) badge = '●';
         if (t.id === 'chat') { var cu = unreadAll(); if (cu) badge = String(cu); }
         if (t.id === 'talk' && S.talk && S.talk.on) badge = S.talk.status === 'paused' ? '⏸' : '●';
-        var b = btn('vcTab' + (S.tab === t.id ? ' on' : ''), t.icon + ' ' + t.label, null, function () { S.tab = t.id; paintSide(); });
+        var b = btn('vcTab' + (S.tab === t.id ? ' on' : ''), t.label, null, function () {
+          S.tab = t.id;
+          paintSide();
+          focusTab();
+          if (S.mode === 'live') paintControls();
+        });
+        b.insertBefore(controlArt(t.icon), b.firstChild);
+        b.id = S.win.id + '-tab-' + t.id;
+        b.tabIndex = S.tab === t.id ? 0 : -1;
         b.setAttribute('role', 'tab');
+        b.setAttribute('aria-controls', S.sideBody.id);
         b.setAttribute('aria-selected', S.tab === t.id ? 'true' : 'false');
-        if (badge) b.appendChild(el('span', 'vcBadge', badge));
+        if (description) { b.title = description; b.setAttribute('aria-label', t.label + ', ' + description); }
+        if (badge) {
+          var mark = el('span', 'vcBadge', badge);
+          if (waitingNow && t.id === 'answers') withIcon(mark, 'time');
+          if (hands && t.id === 'people') {
+            mark.textContent = hands + ' · ' + here;
+            withIcon(mark, 'hand');
+          }
+          b.appendChild(mark);
+        }
         S.sideTabs.appendChild(b);
       });
+      if (restore) focusTab();
     }
 
     /* ================================================================
@@ -9794,7 +10155,7 @@
     function paintTalk(box) {
       var t = talkState();
       var live = S.mode === 'live';
-      box.appendChild(el('h4', 'vcTalkH', '🎙 What I said'));
+      box.appendChild(caption('h4', 'vcTalkH', '🎙 What I said'));
       if (live) box.appendChild(el('p', 'vcMuted', 'Your words are written out as you teach (only you see them). Make a question from them — or from a sentence you type — and it goes straight to the class.'));
 
       if (live) {
@@ -9802,8 +10163,8 @@
         var top = el('div', 'vcTalkTop');
         S.talkStatus = el('span', 'vcTalkStatus', '');
         top.appendChild(S.talkStatus);
-        if (t.on) top.appendChild(btn('vcDanger vcTalkStop', '⏹ Stop', 'Stop writing out what you say', function () { talkStop(false); }));
-        else top.appendChild(btn('vcPrimary vcTalkStart', '🎙 Start the transcript', 'Write out what you say as you teach', talkStart));
+        if (t.on) top.appendChild(action('vcDanger vcTalkStop', '⏹ Stop', 'Stop writing out what you say', function () { talkStop(false); }));
+        else top.appendChild(action('vcPrimary vcTalkStart', '🎙 Start the transcript', 'Write out what you say as you teach', talkStart));
         card.appendChild(top);
         if (t.on && t.engine === 'ai') {
           var meter = el('div', 'vcZoomMeter vcTalkMeter');
@@ -9863,14 +10224,14 @@
       S.talkPickNote = el('div', 'vcTalkPick');
       listFoot.appendChild(S.talkPickNote);
       listFoot.appendChild(el('span', 'vcBarGap'));
-      listFoot.appendChild(btn('vcChip', '⧉ Copy', 'Copy the whole transcript', talkCopy));
+      listFoot.appendChild(action('vcChip', '⧉ Copy', 'Copy the whole transcript', talkCopy));
       listCard.appendChild(listFoot);
       box.appendChild(listCard);
 
       // ✨ Make a question.
       if (live) {
         var mk = el('div', 'vcCard vcTalkMake');
-        mk.appendChild(el('h4', 'vcTalkH', '✨ Make a question'));
+        mk.appendChild(caption('h4', 'vcTalkH', '✨ Make a question'));
         var useSeg = el('div', 'vcSeg vcTalkUse');
         TALK.spans.forEach(function (m) {
           var on = S.prefs.talkUse !== 'typed' && (S.prefs.talkSpan || TALK.span) === m;
@@ -9920,10 +10281,10 @@
         mk.appendChild(go);
         if (t.made) {
           var made = el('div', 'vcTalkMade');
-          if (t.made.review) made.appendChild(el('span', null, '✨ Ready in ❓ Ask: ' + (t.made.text || 'the question')));
+          if (t.made.review) made.appendChild(caption('span', null, '✨ Ready in Ask · ' + (t.made.text || 'the question')));
           else {
-            made.appendChild(el('span', null, '📤 Sent Q' + t.made.n + (t.made.predict ? ' 🔮' : '') + ': ' + (t.made.text || '(picture)')));
-            made.appendChild(btn('vcChip', '📝 See answers', null, function () { S.focusQ = t.made.id; S.tab = 'answers'; paintSide(); }));
+            made.appendChild(caption('span', null, '📤 Sent Q' + t.made.n + (t.made.predict ? ' (prediction)' : '') + ': ' + (t.made.text || '(picture)')));
+            made.appendChild(action('vcChip', '📝 See answers', null, function () { S.focusQ = t.made.id; S.tab = 'answers'; paintSide(); }));
           }
           mk.appendChild(made);
         }
@@ -10038,12 +10399,12 @@
       var busyType = S.aiSendType || type;
       var shot = S.prefs.aiSendShot !== false;
       var note = aiSendNoteClean(S.prefs.aiSendNote);
-      row.appendChild(el('h4', 'vcAiHead', '✨ Make a question from the worksheet'));
+      row.appendChild(withIcon(el('h4', 'vcAiHead', 'Make a question from the worksheet'), 'document'));
 
       // 🎯 The instruction: the first thing in the panel, never a small "optional" box.
       var noteBox = el('div', 'vcAiNote' + (note ? ' has' : ''));
       var noteLab = el('label', 'vcAiNoteLabel');
-      noteLab.appendChild(el('span', 'vcAiNoteTitle', '🎯 Tell ' + aiName() + ' what to make'));
+      noteLab.appendChild(el('span', 'vcAiNoteTitle', 'Tell ' + aiName() + ' what to make'));
       noteLab.appendChild(el('span', 'vcAiNoteSub', 'It follows this for every question until you clear it.'));
       var ta = el('textarea', 'vcAiNoteInput');
       ta.rows = 3;
@@ -10066,7 +10427,7 @@
         });
       }
       AI_SEND_PRESETS.forEach(function (pr) {
-        var b = btn('vcChip vcAiPreset', pr.label, '“' + pr.text + '” — tap to add it to the instruction, tap again to take it out', function () {
+        var b = action('vcChip vcAiPreset', pr.label, '“' + pr.text + '” — tap to add it to the instruction, tap again to take it out', function () {
           if (S.aiSend) return;
           var cur = aiSendNoteClean(ta.value);
           var next = aiSendNoteHas(cur, pr.text) ? aiSendNoteDrop(cur, pr.text) : aiSendNoteAdd(cur, pr.text);
@@ -10082,7 +10443,7 @@
         presets.appendChild(b);
       });
       noteBox.appendChild(presets);
-      var clr = btn('vcChip vcAiNoteClear', '✕ Clear', 'Clear the instruction', function () {
+      var clr = action('vcChip vcAiNoteClear', '✕ Clear', 'Clear the instruction', function () {
         S.prefs.aiSendNote = ''; savePrefs(); paintSide(true);
       });
       clr.hidden = !note;
@@ -10103,7 +10464,7 @@
       types.setAttribute('role', 'radiogroup');
       types.setAttribute('aria-label', 'What the screenshot becomes');
       AI_SEND_TYPES.forEach(function (t) {
-        var b = btn('vcAiType' + (t === type ? ' on' : ''), AI_SEND_LABEL[t], AI_SEND_TIP[t].replace('Chung GPT', aiName()), function () {
+        var b = action('vcAiType' + (t === type ? ' on' : ''), AI_SEND_LABEL[t], AI_SEND_TIP[t].replace('Chung GPT', aiName()), function () {
           if (S.aiSend) return;
           S.prefs.aiSendType = t; savePrefs(); paintSide(true);
         });
@@ -10165,7 +10526,7 @@
       var opts = el('details', 'vcAiOpts');
       opts.open = !!S.aiOptsOpen;
       var sum = el('summary', 'vcAiOptsSum');
-      sum.appendChild(el('span', 'vcAiOptsTitle', '⚙ Settings'));
+      sum.appendChild(caption('span', 'vcAiOptsTitle', '⚙ Settings'));
       sum.appendChild(el('span', 'vcAiOptsNow', aiSendSummary(S.prefs, aiName())));
       sum.addEventListener('click', function () { S.aiOptsOpen = !opts.open; });
       opts.appendChild(sum);
@@ -10189,7 +10550,7 @@
       opts.appendChild(ac);
       // 🔒 v1.228.0: how long a sent answer may be changed.
       var lockRow = el('label', 'vcCheck vcLockPref');
-      lockRow.appendChild(el('span', null, '🔒 After sending, students may change their answer for'));
+      lockRow.appendChild(caption('span', null, '🔒 After sending, students may change their answer for'));
       var lockSel = el('select', 'vcLockSel');
       lockSel.setAttribute('aria-label', 'How long students may change a sent answer');
       LOCK_CHOICES.forEach(function (n) {
@@ -10212,7 +10573,7 @@
     }
     function saveQuestionButton(q) {
       var saved = (S.session.savedQuestions || []).includes(q.id);
-      var button = btn('vcChip vcBookmark', saved ? '★ Saved' : '☆ Save question', 'Keep this question for a future class', async function () {
+      var button = action('vcChip vcBookmark', saved ? '★ Saved' : '☆ Save question', 'Keep this question for a future class', async function () {
         if (!isTeacher() || S.demo || !questionById(q.id)) return;
         button.disabled = true;
         var epoch = S.session.epoch;
@@ -10245,73 +10606,252 @@
       } catch (err) { say(err.message); }
       finally { button.disabled = false; }
     }
+    // The library is a view of the teacher's saved originals. Search only
+    // what the question shows, never its key, previous recipients or answers.
+    function savedMatches(entry, terms, kind, lesson) {
+      var q = entry.q;
+      if (lesson && lesson !== String(entry.lesson.epoch)) return false;
+      if (kind === 'picture' && !studentImageRef(q)) return false;
+      if (kind === 'prediction' && !q.predict) return false;
+      if (KINDS.includes(kind) && q.kind !== kind) return false;
+      return terms.every(function (term) {
+        return /^q\d+$/.test(term) ? Number(term.slice(1)) === Number(q.n) : entry.words.includes(term);
+      });
+    }
+
     function paintSavedQuestions(card) {
-      if (S.demo || !env.pastLessons) return;
+      if (S.demo || !isTeacher() || !S.session || typeof env.pastLessons !== 'function') return;
+      // paintSide runs on live updates. Reuse the controls, loaded pictures
+      // and the pending send button for this lesson only.
+      var epoch = S.session.epoch, recipients = S.savedRecipients;
+      var browser = S.savedBrowser;
+      if (browser && browser.epoch === epoch && browser.recipients === recipients) {
+        card.appendChild(browser.wrap);
+        browser.update();
+        return;
+      }
+
       var wrap = el('details', 'vcArchive vcSavedQuestions');
       wrap.open = !!S.savedOpen;
-      wrap.appendChild(el('summary', null, '★ Saved questions'));
+      var heading = el('summary');
+      heading.appendChild(icon('save'));
+      heading.appendChild(el('span', null, 'Saved questions'));
+      var total = el('span', 'vcLibraryTotal');
+      heading.appendChild(total);
+      heading.appendChild(icon('down'));
+      wrap.appendChild(heading);
+      var tools = el('div', 'vcLibraryTools');
+      tools.setAttribute('role', 'search');
+      tools.setAttribute('aria-label', 'Saved questions');
+      var search = el('input', 'vcLibrarySearch');
+      search.type = 'search';
+      search.placeholder = 'Search questions';
+      search.title = 'Try a word, lesson name or question number such as Q3';
+      search.autocomplete = 'off';
+      search.setAttribute('aria-label', 'Search saved questions by words, lesson or Q number');
+      var field = el('label', 'vcLibraryField');
+      field.appendChild(icon('search')); field.appendChild(search);
+      tools.appendChild(field);
+      var filters = el('div', 'vcLibraryFilters');
+      var lesson = el('select'), kind = el('select');
+      lesson.setAttribute('aria-label', 'Filter by lesson');
+      kind.setAttribute('aria-label', 'Filter by question type');
+      kind.appendChild(new Option('All types', ''));
+      KINDS.forEach(function (k) { kind.appendChild(new Option(KIND_LABEL[k], k)); });
+      kind.appendChild(new Option('With a picture', 'picture'));
+      kind.appendChild(new Option('Predictions', 'prediction'));
+      filters.appendChild(lesson); filters.appendChild(kind);
+      tools.appendChild(filters);
+      wrap.appendChild(tools);
+      var info = el('div', 'vcLibraryInfo');
+      var status = el('span', 'vcMuted');
+      status.setAttribute('role', 'status');
+      var reset = btn('vcLibraryReset', 'Clear filters', null, function () {
+        search.value = lesson.value = kind.value = '';
+        filter(); search.focus();
+      });
+      info.appendChild(status); info.appendChild(reset);
+      wrap.appendChild(info);
       var list = el('div', 'vcArchiveList');
-      var epoch = S.session.epoch;
-      function draw() {
-        clear(list);
-        if (!S.savedList) { list.appendChild(el('p', 'vcMuted', 'Loading…')); return; }
-        S.savedList.forEach(function (lesson) {
-          lesson.saved.forEach(function (q) {
-            var item = el('div', 'vcQuestionRecord');
-            item.appendChild(el('span', 'vcMuted', lessonName(lesson) + ' · Q' + q.n));
-            item.appendChild(el('p', 'vcRecordText', feedbackPrompt(q)));
-            var ref = studentImageRef(q);
-            if (ref) {
-              var pic = el('img', 'vcRecordPic');
-              pic.alt = 'Question picture';
-              env.loadPhoto(lesson.epoch, ref).then(function (d) { if (validImage(d)) pic.src = d; }, function () { pic.alt = 'Picture unavailable'; });
-              item.appendChild(pic);
-            }
-            var controls = el('div', 'vcRow');
-            var recipient = el('select', 'vcRecipient');
-            recipient.setAttribute('aria-label', 'Who should answer Q' + q.n);
+      wrap.appendChild(list);
+      var pageSize = 10, source = null, entries = [], matches = [], shown = 0, failed = false;
+      var foot = el('div', 'vcLibraryFoot');
+      var more = btn('vcLibraryMore', '', null, function () {
+        var first = shown;
+        appendPage();
+        if (shown > first) matches[first].item.focus();
+      });
+      foot.appendChild(more);
+      foot.appendChild(btn('', 'Back to search', null, function () { search.focus(); }));
+      wrap.appendChild(foot);
+      search.addEventListener('input', filter);
+      lesson.addEventListener('change', filter);
+      kind.addEventListener('change', filter);
+      function current() {
+        return S.savedBrowser === browser && S.savedRecipients === recipients && S.session && S.session.epoch === epoch &&
+          S.mode === 'live' && isTeacher() && !S.demo;
+      }
+      function rosterSnapshot() {
+        var ids = presentStudents();
+        return { ids: ids, stamp: JSON.stringify(ids.map(function (id) { return [id, nameOf(id)]; })) };
+      }
+
+      function makeItem(entry) {
+        var q = entry.q, key = entry.lesson.epoch + '-' + q.id;
+        var item = entry.item = el('div', 'vcQuestionRecord');
+        item.tabIndex = -1;
+        item.appendChild(el('b', 'vcLibraryMeta', 'Q' + q.n + ' · ' + KIND_LABEL[q.kind] + (q.predict ? ' · Prediction' : '')));
+        item.appendChild(el('p', 'vcRecordText', entry.prompt));
+        var ref = studentImageRef(q);
+        if (ref) {
+          var pic = el('img', 'vcRecordPic');
+          pic.alt = 'Question picture';
+          var zoom = btn('vcLibraryZoom', '', 'Enlarge picture for Q' + q.n, function () {
+            openBigPhoto(pic.src);
+            var close = S.bigPhoto && S.bigPhoto.querySelector('.vcPhotoX');
+            if (close) close.focus();
+          });
+          zoom.disabled = true;
+          zoom.appendChild(pic); item.appendChild(zoom);
+          env.loadPhoto(entry.lesson.epoch, ref).then(function (d) {
+            if (!current()) return;
+            if (validImage(d)) { pic.src = d; zoom.disabled = false; }
+            else pic.alt = 'Picture unavailable';
+          }, function () { pic.alt = 'Picture unavailable'; });
+        }
+        var controls = el('div', 'vcRow');
+        var recipient = el('select', 'vcRecipient');
+        recipient.setAttribute('aria-label', 'Who should answer Q' + q.n + ' from ' + entry.title);
+        recipient.addEventListener('change', function () { recipients[key] = recipient.value; sync(); });
+        // Refresh the class list after typing, even if a soft repaint was
+        // deferred. A departed child must never become an Everyone send.
+        recipient.addEventListener('focus', function () { sync(); });
+        var pending = false, roster = '';
+        var sendBtn = btn('vcPrimary', 'Ask again', 'Send as a new question', async function () {
+          if (!current() || !wrap.open || !sendBtn.isConnected || pending || source !== S.savedList) return;
+          var who = recipients[key] || '';
+          if (recipient.value !== who || (who && !presentStudents().includes(who))) {
+            sync(); say('Choose a student who is here or select Everyone.'); return;
+          }
+          pending = true;
+          try { await repeatQuestion(entry.lesson.epoch, q, who ? [who] : null, sendBtn); }
+          finally { pending = false; if (current()) sync(); }
+        });
+        controls.appendChild(recipient); controls.appendChild(sendBtn);
+        item.appendChild(controls);
+
+        function sync(people) {
+          if (!current()) return;
+          people = people || rosterSnapshot();
+          var present = people.ids, selected = recipients[key] || '';
+          var offline = selected && !present.includes(selected);
+          var stamp = (offline ? selected : '') + people.stamp;
+          if (stamp !== roster) {
+            roster = stamp;
+            clear(recipient);
             recipient.appendChild(new Option('Everyone', ''));
-            // Keep an individual selection through side-panel refreshes. A
-            // student disconnecting must never turn this into a class send.
-            var key = lesson.epoch + '-' + q.id;
-            var selected = S.savedRecipients[key] || '';
-            var present = presentStudents();
             present.forEach(function (id) { recipient.appendChild(new Option(nameOf(id), id)); });
-            if (selected && !present.includes(selected)) {
-              var offline = new Option(nameOf(selected) + ' (left)', selected);
-              offline.disabled = true;
-              recipient.appendChild(offline);
+            if (offline) {
+              var absent = new Option(nameOf(selected) + ' (left)', selected);
+              absent.disabled = true;
+              recipient.appendChild(absent);
             }
             recipient.value = selected;
-            recipient.addEventListener('change', function () { S.savedRecipients[key] = recipient.value; });
-            controls.appendChild(recipient);
-            var sendBtn = btn('vcPrimary', 'Ask again', 'Send as a new question', function () {
-              repeatQuestion(lesson.epoch, q, recipient.value ? [recipient.value] : null, sendBtn);
-            });
-            controls.appendChild(sendBtn);
-            item.appendChild(controls); list.appendChild(item);
+          }
+          sendBtn.disabled = !!(pending || offline);
+          sendBtn.setAttribute('aria-label', 'Ask again, Q' + q.n + ' from ' + entry.title + ' for ' + (selected ? nameOf(selected) : 'everyone'));
+        }
+        entry.sync = sync;
+      }
+
+      function filter() {
+        if (!current()) return;
+        var terms = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+        matches = entries.filter(function (entry) { return savedMatches(entry, terms, kind.value, lesson.value); });
+        shown = 0;
+        clear(list);
+        reset.hidden = !(terms.length || kind.value || lesson.value);
+        appendPage();
+      }
+      function appendPage() {
+        if (!current()) return;
+        var previous = shown ? matches[shown - 1].lesson : null;
+        var end = Math.min(shown + pageSize, matches.length), people = rosterSnapshot();
+        while (shown < end) {
+          var entry = matches[shown++];
+          if (entry.lesson !== previous) list.appendChild(el('h4', 'vcLibraryLesson', entry.title));
+          previous = entry.lesson;
+          if (!entry.item) makeItem(entry);
+          entry.sync(people);
+          list.appendChild(entry.item);
+        }
+        var remaining = matches.length - shown;
+        foot.hidden = matches.length < pageSize;
+        more.hidden = !remaining;
+        more.textContent = 'Show ' + Math.min(remaining, pageSize) + ' more';
+        status.textContent = !entries.length ? 'Choose Save question in Answers or Reports to keep a question here.'
+          : !matches.length ? 'No matching questions.'
+          : (remaining ? shown + ' of ' : '') + matches.length + (matches.length === 1 ? ' question' : ' questions');
+      }
+
+      function update() {
+        if (!wrap.open || !current() || S.loadingSaved || failed) return;
+        if (source && source === S.savedList) {
+          var people = rosterSnapshot();
+          for (var i = 0; i < shown; i++) matches[i].sync(people);
+          return;
+        }
+        if (!S.savedList) {
+          S.loadingSaved = true;
+          tools.hidden = foot.hidden = reset.hidden = true;
+          clear(list);
+          total.textContent = '';
+          status.textContent = 'Loading saved questions…';
+          var bookmarks = JSON.stringify(S.session.savedQuestions);
+          env.pastLessons(0, true).then(function (result) {
+            if (!current()) return;
+            S.loadingSaved = false;
+            // Saving or removing a question while this read was in flight
+            // invalidates it, even if the user switched tabs in between.
+            if (bookmarks === JSON.stringify(S.session.savedQuestions)) S.savedList = result.lessons;
+            update();
+          }, function () {
+            if (!current()) return;
+            S.loadingSaved = false;
+            failed = true;
+            status.textContent = 'Couldn’t load saved questions.';
+            list.appendChild(btn('', 'Try again', null, function () { failed = false; update(); }));
+          });
+          return;
+        }
+        source = S.savedList;
+        entries = [];
+        var previous = lesson.value;
+        clear(lesson);
+        lesson.appendChild(new Option('All lessons', ''));
+        source.forEach(function (group) {
+          if (!group.saved.length) return;
+          var title = lessonName(group);
+          lesson.appendChild(new Option(title, String(group.epoch)));
+          if (previous === String(group.epoch)) lesson.value = previous;
+          group.saved.forEach(function (q) {
+            var prompt = feedbackPrompt(q);
+            entries.push({ lesson: group, title: title, q: q, prompt: prompt, words: (title + ' ' + prompt).toLowerCase() });
           });
         });
-        if (!list.childNodes.length) list.appendChild(el('p', 'vcMuted', 'Use ☆ Save question in Answers or Reports to keep a question here.'));
+        total.textContent = String(entries.length);
+        tools.hidden = !entries.length;
+        filter();
       }
-      function load() {
-        draw();
-        if (S.savedList || S.loadingSaved) return;
-        S.loadingSaved = true;
-        env.pastLessons(0, true).then(function (result) {
-          if (!S.session || epoch !== S.session.epoch || !isTeacher()) return;
-          S.savedList = result.lessons;
-          if (S.tab === 'ask' && S.savedOpen) paintSide(true);
-          if (list.isConnected) draw();
-        }, function (err) { list.textContent = err.message; }).finally(function () { S.loadingSaved = false; });
-      }
+      S.savedBrowser = browser = { epoch: epoch, recipients: recipients, wrap: wrap, update: update };
       wrap.addEventListener('toggle', function () {
-        if (!wrap.isConnected) return;
+        if (!wrap.isConnected || !current()) return;
         S.savedOpen = wrap.open;
-        if (wrap.open) load();
+        if (wrap.open) failed = false;
+        update();
       });
-      wrap.appendChild(list); card.appendChild(wrap);
-      if (wrap.open) load();
+      card.appendChild(wrap);
+      update();
     }
     function paintAsk(box) {
       var c = S.compose || (S.compose = blankCompose(S.prefs.lastKind));
@@ -10322,7 +10862,7 @@
       if (typeof env.makeQuestion === 'function') {
         var fromTalk = el('div', 'vcTalkLink');
         var tk = S.talk && S.talk.on;
-        fromTalk.appendChild(btn('vcTalkLinkBtn', tk ? '🎙 Make a question from what I just said' : '🎙 Transcript & questions from my speech',
+        fromTalk.appendChild(action('vcTalkLinkBtn', tk ? '🎙 Make a question from what I just said' : '🎙 Transcript & questions from my speech',
           'Your words written out as you teach, and a question made from them (or from a sentence you type)', function () { S.tab = 'talk'; paintSide(); }));
         card.appendChild(fromTalk);
       }
@@ -10330,14 +10870,14 @@
 
       // Quick questions: one tap, for "everyone look at the board".
       var quick = el('div', 'vcQuick');
-      quick.appendChild(el('span', 'vcMuted', '⚡ One tap:'));
-      quick.appendChild(btn('vcChip', '⚡ A B C D', 'Push a multiple-choice question with options A to D', function () {
+      quick.appendChild(el('span', 'vcMuted', 'One tap'));
+      quick.appendChild(btn('vcChip', 'A B C D', 'Push a multiple-choice question with options A to D', function () {
         sendQuestion({ kind: 'mcq', text: c.text || 'Which one? Look at the question on the screen.', options: ['A', 'B', 'C', 'D'], answer: -1, img: c.img, imgHidden: c.imgHidden, to: c.to, pick: c.pick });
       }));
-      quick.appendChild(btn('vcChip', '⚡ True / False', 'Push a true-or-false question', function () {
+      quick.appendChild(btn('vcChip', 'True / False', 'Push a true-or-false question', function () {
         sendQuestion({ kind: 'mcq', text: c.text || 'True or false?', options: ['True', 'False'], answer: -1, img: c.img, imgHidden: c.imgHidden, to: c.to, pick: c.pick });
       }));
-      quick.appendChild(btn('vcChip', '⚡ Show working', 'Ask everyone for a photo of their working', function () {
+      quick.appendChild(btn('vcChip', 'Show working', 'Ask everyone for a photo of their working', function () {
         sendQuestion({ kind: 'open', text: c.text || 'Show me your working. Add a photo of your page.', photo: true, img: c.img, imgHidden: c.imgHidden, to: c.to, pick: c.pick });
       }));
       card.appendChild(quick);
@@ -10349,7 +10889,7 @@
       var own = el('details', 'vcOwn');
       own.open = !!S.ownOpen || composeHasContent(c);
       var ownSum = el('summary', 'vcOwnSum');
-      ownSum.appendChild(el('span', 'vcOwnTitle', '✍ Write my own question'));
+      ownSum.appendChild(el('span', 'vcOwnTitle', 'Write my own question'));
       ownSum.appendChild(el('span', 'vcOwnSub', composeHasContent(c) ? 'a question is waiting here' : 'type it, add a picture, choose who it goes to'));
       ownSum.addEventListener('click', function () { S.ownOpen = !own.open; });
       own.appendChild(ownSum);
@@ -10384,7 +10924,7 @@
         var th = el('img', 'vcThumb' + (c.imgHidden ? ' vcThumbPrivate' : '')); th.src = c.img; th.alt = c.imgHidden ? 'The picture (only you see it)' : 'The picture that goes with the question';
         th.addEventListener('click', function () { openBigPhoto(c.img); });
         pic.appendChild(th);
-        pic.appendChild(btn('vcIcon', '✕', 'Take the picture off', function () { c.img = ''; c.imgHidden = false; paintSide(); }));
+        pic.appendChild(action('vcIcon', '✕', 'Take the picture off', function () { c.img = ''; c.imgHidden = false; paintSide(); }));
         // 📸 v1.241.0: keep the picture but not show it to the class (it shows the answer).
         var shotSw = btn('vcSwitch vcShotSwitch' + (c.imgHidden ? '' : ' on'), '', c.imgHidden
           ? 'Only you see it. Turn on to send it to the class with the question'
@@ -10400,7 +10940,7 @@
         pic.appendChild(shotLab);
       }
       if (typeof env.snapWorksheet === 'function') {
-        pic.appendChild(btn('', '📸 Add what’s on my page', 'Put the part of the worksheet you can see into the question', function () {
+        pic.appendChild(action('', '📸 Add what’s on my page', 'Put the part of the worksheet you can see into the question', function () {
           Promise.resolve(env.snapWorksheet()).then(function (d) {
             if (d && validImage(d)) { c.img = d; paintSide(); } else say('Open a worksheet first, then try again.');
           }, function (e) { say('The page could not be captured: ' + ((e && e.message) || e)); });
@@ -10422,13 +10962,13 @@
       if (c.kind !== 'cloze') {
         if (c.again) {
           var first = questionById(c.again);
-          form.appendChild(el('p', 'vcPredictNote', '🔁 The second round of ' + (first ? 'Q' + first.n : 'a prediction') + ': each student sees what they predicted, and you see who changed their mind.'));
+          form.appendChild(caption('p', 'vcPredictNote', '🔁 The second round of ' + (first ? 'Q' + first.n : 'a prediction') + ': each student sees what they predicted, and you see who changed their mind.'));
         } else {
           var pr = el('label', 'vcCheck vcPredictCheck');
           var prBox = el('input'); prBox.type = 'checkbox'; prBox.checked = !!c.predict;
           prBox.addEventListener('change', function () { c.predict = prBox.checked; });
           pr.appendChild(prBox);
-          pr.appendChild(el('span', null, '🔮 A prediction — they guess and say how sure they are; nothing is marked until you ask again'));
+          pr.appendChild(caption('span', null, '🔮 A prediction — they guess and say how sure they are; nothing is marked until you ask again'));
           form.appendChild(pr);
         }
       }
@@ -10473,8 +11013,8 @@
         // shown when the teacher presses 💡, and it stays covered here so a
         // screen the class can see never shows it by accident.
         var hid = el('div', 'vcHiddenModel');
-        hid.appendChild(el('span', null, '🔒 The AI answer is kept hidden — it is used to mark, and shown only when you press 💡 Show the answer.'));
-        hid.appendChild(btn('vcChip', '👁 Show it to me', 'Show the hidden answer here (only on this screen)', function () { c.hideModel = false; paintSide(); }));
+        hid.appendChild(caption('span', null, '🔒 The AI answer is kept hidden — it is used to mark, and shown only when you press Show the answer.'));
+        hid.appendChild(action('vcChip', '👁 Show it to me', 'Show the hidden answer here (only on this screen)', function () { c.hideModel = false; paintSide(); }));
         form.appendChild(hid);
         var ph0 = el('label', 'vcCheck');
         var ph0Box = el('input'); ph0Box.type = 'checkbox'; ph0Box.checked = c.photo !== false;
@@ -10519,11 +11059,11 @@
       }
 
       var foot = el('div', 'vcRow vcAskFoot');
-      var sendBtn = btn('vcPrimary', '📤 Push the question', null, function () { sendQuestion(c, true); });
+      var sendBtn = action('vcPrimary', '📤 Push the question', null, function () { sendQuestion(c, true); });
       foot.appendChild(sendBtn);
-      foot.appendChild(btn('vcPvBtn', '👁 See it as a student', 'Show this question on a student’s screen before you push it — nothing is sent', function () { previewDraft(); }));
+      foot.appendChild(action('vcPvBtn', '👁 See it as a student', 'Show this question on a student’s screen before you push it — nothing is sent', function () { previewDraft(); }));
       foot.appendChild(btn('', 'Clear', null, function () { S.compose = blankCompose(c.kind); paintSide(); }));
-      if (c.ai) foot.appendChild(el('span', 'vcMuted', '✨ read by ' + aiName() + ' — check the answer'));
+      if (c.ai) foot.appendChild(caption('span', 'vcMuted', '✨ read by ' + aiName() + ' — check the answer'));
       form.appendChild(foot);
       function syncSend() {
         var ok = !!(oneLine(c.text, 10) || (c.img && !c.imgHidden));
@@ -10546,6 +11086,12 @@
           row.appendChild(el('span', 'vcMuted', st.answered + '/' + Math.max(st.asked, st.answered) + (q.open ? ' · open' : '')));
           past.appendChild(row);
         });
+        if (S.session.questions.length > 8) {
+          past.appendChild(withIcon(btn('vcChip vcSeeAll', 'See all ' + S.session.questions.length + ' in Answers', null, function () {
+            S.tab = 'answers'; S.questionFilter = { query: '', scope: 'all', expanded: true };
+            paintSide(); S.sideBody.querySelector('.vcQuestionSearch').focus();
+          }), 'search'));
+        }
         box.appendChild(past);
       }
       paintRevisit(box);
@@ -10660,8 +11206,8 @@
             paintSide(true);
           }));
           if (it.kind !== 'mcq') {
-            acts.appendChild(btn('vcChip', '✍️ Blank', 'Send it fully blank: the student writes the whole answer', function () { useKeyItem(it, 'open'); }));
-            acts.appendChild(btn('vcChip', '🔤 Keywords', 'Send the answer with a few keywords blanked out for the student to fill in', function () { useKeyItem(it, 'cloze'); }));
+            acts.appendChild(action('vcChip', '✍️ Blank', 'Send it fully blank: the student writes the whole answer', function () { useKeyItem(it, 'open'); }));
+            acts.appendChild(action('vcChip', '🔤 Keywords', 'Send the answer with a few keywords blanked out for the student to fill in', function () { useKeyItem(it, 'cloze'); }));
           }
           if (it.kind === 'mcq' || it.kind === 'blank') acts.appendChild(btn('vcChip', it.kind === 'mcq' ? '🅰 As MCQ' : '▭ Short blank', 'Send it the way it is printed, marked by the key', function () { useKeyItem(it, 'asis'); }));
           row.appendChild(acts);
@@ -10714,6 +11260,7 @@
       if (S.pv) { S.pv.pin = ''; S.pv.draftQ = null; S.pv.draftImg = ''; S.pv.min = false; }
       if (fromComposer) S.compose = blankCompose(c.kind);
       S.focusQ = q.id;
+      S.questionFilter = null;
       S.tab = 'answers';
       paintSide();
       layout();
@@ -10975,13 +11522,13 @@
       var s = S.session;
       var m = mindChanges(s, first, second);
       var card = el('div', 'vcMind');
-      card.appendChild(el('h4', 'vcMindH', '🔄 Did they change their mind? (Q' + first.n + ' → Q' + second.n + ')'));
+      card.appendChild(caption('h4', 'vcMindH', '🔄 Did they change their mind? (Q' + first.n + ' → Q' + second.n + ')'));
       card.appendChild(el('p', 'vcMindLine', mindLine(m)));
       if (second.kind !== 'mcq' && m.counts.changed + m.counts.same && !m.counts.toRight && !m.counts.stayRight) {
         card.appendChild(el('p', 'vcHint', 'Mark the second answers (✓ ◐ ✗ or ✓ Confirm all) and this shows who moved to the right answer.'));
       }
       if (m.stuck.length) {
-        card.appendChild(el('p', 'vcMindStuck', '😬 Sure, and still not right: ' + m.stuck.map(function (id) { return (s.people[id] || { name: 'Student' }).name; }).join(', ')));
+        card.appendChild(caption('p', 'vcMindStuck', '😬 Sure, and still not right: ' + m.stuck.map(function (id) { return (s.people[id] || { name: 'Student' }).name; }).join(', ')));
       }
       if (m.rows.length) {
         var list = el('div', 'vcMindList');
@@ -11000,36 +11547,121 @@
       }
       box.appendChild(card);
     }
+    function paintQuestionStrip(box, selected) {
+      var filter = S.questionFilter || (S.questionFilter = { query: '', scope: 'all', expanded: false });
+      var nav = el('div', 'vcQuestionNav');
+      nav.setAttribute('role', 'group');
+      nav.setAttribute('aria-label', 'Questions asked this lesson');
+      var row = el('div', 'vcQuestionRow');
+      var strip = el('div', 'vcQStrip');
+      var opener = withIcon(btn('vcFindQ', 'Find', 'Find a question', function () {
+        filter.expanded = !filter.expanded;
+        if (!filter.expanded) reset();
+        sync();
+        if (filter.expanded) search.focus();
+      }), 'search');
+      opener.id = S.win.id + '-find';
+      row.appendChild(opener);
+      row.appendChild(strip);
+      nav.appendChild(row);
+      var form = el('div', 'vcFindForm');
+      form.id = S.win.id + '-filters';
+      opener.setAttribute('aria-controls', form.id);
+      var search = el('input', 'vcQuestionSearch');
+      search.type = 'search';
+      search.placeholder = 'Question number, words or type';
+      search.setAttribute('aria-label', 'Find a question by number, words or type');
+      search.value = filter.query;
+      search.addEventListener('input', function () { filter.query = search.value; sync(); });
+      search.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+          e.preventDefault(); e.stopPropagation();
+          if (search.value || filter.scope !== 'all') { reset(); sync(); }
+          else { opener.click(); opener.focus(); }
+        }
+      });
+      form.appendChild(search);
+      var scopes = el('div', 'vcQuestionScopes');
+      [['all', 'All'], ['open', 'Open'], ['mark', 'Needs marking']].forEach(function (pair) {
+        var choice = btn('vcChip', pair[1], null, function () { filter.scope = pair[0]; sync(); });
+        choice.dataset.scope = pair[0];
+        choice.id = S.win.id + '-filter-' + pair[0];
+        scopes.appendChild(choice);
+      });
+      form.appendChild(scopes);
+      var count = el('span', 'vcQuestionCount');
+      count.setAttribute('role', 'status');
+      var info = el('div', 'vcFindInfo');
+      info.appendChild(count);
+      var remove = btn('vcClearQ', 'Clear filters', null, function () { reset(); sync(); search.focus(); });
+      info.appendChild(remove);
+      form.appendChild(info);
+      nav.appendChild(form);
+      var current = currentQuestion();
+      var jump = withIcon(btn('vcJumpQ', 'Jump to current · Q' + current.n, null, function () {
+        reset(); filter.expanded = false; select(current);
+      }), 'arrow');
+      nav.appendChild(jump);
+      box.appendChild(nav);
+      function reset() { search.value = filter.query = ''; filter.scope = 'all'; }
+      function select(q) {
+        S.focusQ = q.id;
+        paintSide();
+        var chosen = S.sideBody.querySelector('.vcQChip.on');
+        if (chosen) chosen.focus({ preventScroll: true });
+      }
+      function sync() {
+        var questions = S.session.questions;
+        form.hidden = !filter.expanded;
+        opener.setAttribute('aria-expanded', String(filter.expanded));
+        remove.hidden = !filter.query && filter.scope === 'all';
+        Array.prototype.forEach.call(scopes.children, function (b) {
+          b.setAttribute('aria-pressed', String(b.dataset.scope === filter.scope));
+        });
+        var oldScroll = strip.scrollLeft;
+        clear(strip);
+        var chosen;
+        questions.forEach(function (q) {
+          var st = questionStats(S.session, q, []);
+          if (!questionMatches(q, st, filter.query, filter.scope)) return;
+          var label = 'Q' + q.n + '. ' + (q.text || 'Picture question') + ' — ' + st.answered + ' answer' + (st.answered === 1 ? '' : 's');
+          var b = btn('vcQChip' + (q.id === selected.id ? ' on' : '') + (q.open ? ' open' : ''), 'Q' + q.n, label, function () { select(q); });
+          b.id = S.win.id + '-question-' + q.n;
+          if (q.id === selected.id) { b.setAttribute('aria-current', 'true'); chosen = b; }
+          if (!q.predict && (st.unmarked || st.toConfirm)) b.appendChild(el('span', 'vcDot'));
+          strip.appendChild(b);
+        });
+        var n = strip.childElementCount;
+        count.textContent = (n ? n + ' of ' + questions.length + ' questions' : 'No matching questions') + (chosen ? '' : ' · Viewing Q' + selected.n);
+        jump.hidden = selected.id === current.id && !!chosen;
+        if (chosen) strip.scrollLeft = chosen.offsetLeft - strip.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2;
+        else strip.scrollLeft = oldScroll;
+      }
+      box.refreshQuestions = sync;
+      sync();
+    }
     function paintAnswers(box) {
       var s = S.session;
       if (!s.questions.length) {
         var empty = el('div', 'vcCenter vcEmptySide');
-        empty.appendChild(el('p', 'vcMuted', 'No questions yet. Push one from ❓ Ask and every answer lands here.'));
-        if (S.mode === 'live') empty.appendChild(btn('vcPrimary', '❓ Ask a question', null, function () { S.tab = 'ask'; paintSide(); }));
+        empty.appendChild(el('p', 'vcMuted', 'No questions yet. Send a question from Ask to see the answers here.'));
+        if (S.mode === 'live') empty.appendChild(action('vcPrimary', '❓ Ask a question', null, function () { S.tab = 'ask'; paintSide(); }));
         box.appendChild(empty);
         return;
       }
       var q = (S.focusQ && questionById(S.focusQ)) || currentQuestion();
-      // The question strip.
-      var strip = el('div', 'vcQStrip');
-      s.questions.forEach(function (x) {
-        var st = questionStats(s, x, []);
-        var b = btn('vcQChip' + (x.id === q.id ? ' on' : '') + (x.open ? ' open' : ''), 'Q' + x.n, (x.text || 'Picture question') + ' — ' + st.answered + ' answer' + (st.answered === 1 ? '' : 's'), function () { S.focusQ = x.id; paintSide(); });
-        if (st.unmarked) b.appendChild(el('span', 'vcDot'));
-        strip.appendChild(b);
-      });
-      box.appendChild(strip);
+      paintQuestionStrip(box, q);
 
       var present = presentStudents();
       var st = questionStats(s, q, present);
       var head = el('div', 'vcAnsHead');
       var t = el('div', 'vcAnsTitle');
       t.appendChild(el('span', 'vcKind', KIND_LABEL[q.kind]));
-      if (q.predict) t.appendChild(el('span', 'vcKind predict', '🔮 Prediction'));
+      if (q.predict) t.appendChild(caption('span', 'vcKind predict', '🔮 Prediction'));
       var firstOf = q.again ? questionById(q.again) : null;
-      if (q.again) t.appendChild(el('span', 'vcKind again', '🔁 Second try' + (firstOf ? ' of Q' + firstOf.n : '')));
-      if (q.from === 'talk') t.appendChild(el('span', 'vcKind talk', '🎙 From your speech'));
-      else if (q.from === 'typed') t.appendChild(el('span', 'vcKind talk', '⌨ From your instruction'));
+      if (q.again) t.appendChild(caption('span', 'vcKind again', '🔁 Second try' + (firstOf ? ' of Q' + firstOf.n : '')));
+      if (q.from === 'talk') t.appendChild(caption('span', 'vcKind talk', '🎙 From your speech'));
+      else if (q.from === 'typed') t.appendChild(caption('span', 'vcKind talk', '⌨ From your instruction'));
       t.appendChild(el('span', 'vcState ' + (q.open ? 'open' : 'closed'), q.open ? 'Open' : q.revealed ? 'Answer shown' : 'Closed'));
       head.appendChild(t);
       if (q.text) head.appendChild(qTextEl('p', 'vcAnsQ', q.text, 'Q' + q.n + '. '));
@@ -11038,15 +11670,15 @@
         photoFor(q.img.ref, qi);
         qi.addEventListener('click', function () { if (S.images[q.img.ref]) openBigPhoto(S.images[q.img.ref]); });
         head.appendChild(qi);
-        if (q.imgHidden) head.appendChild(el('span', 'vcShotPrivate', '🙈 Only you see this picture — the class got the words only'));
+        if (q.imgHidden) head.appendChild(caption('span', 'vcShotPrivate', '🙈 Only you see this picture — the class got the words only'));
       }
       var right = revealOf(q);
       S.boardPeek = S.boardPeek || {};
       if (right && right.text && q.hidden && !q.revealed && !S.boardPeek[q.id]) {
         // 🔒 Sent from the hidden answers: covered here too until it is shown.
         var cover = el('div', 'vcHiddenModel');
-        cover.appendChild(el('span', null, '🔒 Answer hidden — it marks the answers, and the class sees it only when you press 💡.'));
-        cover.appendChild(btn('vcChip', '👁 Show it to me', 'Show the answer on this screen only', function () { S.boardPeek[q.id] = true; paintSide(true); }));
+        cover.appendChild(caption('span', null, '🔒 Answer hidden — it marks the answers, and the class sees it only when you press 💡.'));
+        cover.appendChild(action('vcChip', '👁 Show it to me', 'Show the answer on this screen only', function () { S.boardPeek[q.id] = true; paintSide(true); }));
         head.appendChild(cover);
       } else if (right && right.text) head.appendChild(el('p', 'vcHint', 'Answer: ' + right.text));
       var stats = el('p', 'vcStats');
@@ -11055,7 +11687,7 @@
         (st.unmarked ? ' · ' + st.unmarked + ' to mark' : '') + (st.toConfirm ? ' · ' + st.toConfirm + ' to confirm' : '');
       head.appendChild(stats);
       if (q.ai && !q.from) head.appendChild(el('p', 'vcHint', q.design ? '✨ Designed by ' + aiName() + ' from the worksheet' + (q.design === 'tf' ? ' (true or false)' : '') + '.' : '✨ Read off the worksheet by Chung GPT.'));
-      else if (q.ai) head.appendChild(el('p', 'vcHint', '✨ Written by ' + aiName() + ' — check the answer before you show it.'));
+      else if (q.ai) head.appendChild(caption('p', 'vcHint', '✨ Written by ' + aiName() + ' — check the answer before you show it.'));
       // 🔮 How sure the class was.
       if (q.predict || q.again) {
         var sureT = sureTally(s, q);
@@ -11078,9 +11710,9 @@
           acts.appendChild(btn('', '⏹ Close', 'Stop taking answers', function () { closeQuestion(q); }));
           acts.appendChild(btn('', '↻ Send again', 'Send it again to anyone who missed it', function () { pushQuestion(q); }));
         } else {
-          acts.appendChild(btn('', '▶ Reopen', 'Take answers again', function () { reopenQuestion(q); }));
+          acts.appendChild(action('', '▶ Reopen', 'Take answers again', function () { reopenQuestion(q); }));
         }
-        if (!q.revealed) acts.appendChild(btn('vcPrimary', '💡 Show the answer', 'Close the question and show everyone the answer', function () { revealQuestion(q); }));
+        if (!q.revealed) acts.appendChild(action('vcPrimary', '💡 Show the answer', 'Close the question and show everyone the answer', function () { revealQuestion(q); }));
         head.appendChild(acts);
       }
       if (!S.demo && env.pastLessons) head.appendChild(saveQuestionButton(q));
@@ -11116,7 +11748,7 @@
         var label = mOpt ? 'Chose ' + letter(Number(mOpt[1])) + ': ' : { right: 'Right: ', partial: 'Partly right: ', wrong: 'Not right: ', unmarked: 'Not marked yet: ', waiting: 'Still to answer: ' }[S.tally] || '';
         who.appendChild(el('b', null, label));
         who.appendChild(el('span', null, tallyIds.length ? tallyIds.map(function (id) { return (s.people[id] || { name: 'Student' }).name; }).join(', ') : 'nobody'));
-        who.appendChild(btn('vcIcon', '✕', 'Show everyone again', function () { S.tally = ''; paintSide(true); }));
+        who.appendChild(action('vcIcon', '✕', 'Show everyone again', function () { S.tally = ''; paintSide(true); }));
         box.appendChild(who);
       }
       // Provisional marks: only confirmed ones count (points, reports, what the
@@ -11192,7 +11824,7 @@
         if (p.kind === 'trial') top.appendChild(el('span', 'vcTag', 'Trial'));
         if (p.kind === 'makeup') top.appendChild(el('span', 'vcTag', 'Make-up'));
         if (p.kind === 'demo') top.appendChild(el('span', 'vcTag demo', DEMO_LABEL));
-        if (p.via === 'zoom') top.appendChild(el('span', 'vcTag zoom', '📱 Zoom'));
+        if (p.via === 'zoom') top.appendChild(caption('span', 'vcTag zoom', '📱 Zoom'));
         if (e.sure) top.appendChild(el('span', 'vcSureTag', sureWord(e.sure)));
         if (e.edits) top.appendChild(el('span', 'vcMuted', 'changed ' + e.edits + '×'));
         // 🔒 Can they still change it?
@@ -11203,7 +11835,7 @@
         var said = answerText(q, e.v);
         if (said) row.appendChild(el('p', 'vcAnsText', said));
         // 👀 v1.217.0: they left the lesson while this question was open.
-        if (cleanOut(e.out)) row.appendChild(el('p', 'vcOutFlag', '⚠ ' + outWords(e.out)));
+        if (cleanOut(e.out)) row.appendChild(caption('p', 'vcOutFlag', '⚠ ' + outWords(e.out)));
         if (e.ph) {
           var img = el('img', 'vcThumb vcAnsPhoto');
           photoFor(e.ph, img);
@@ -11212,11 +11844,11 @@
         }
         if (e.ai && (src === 'ai' || (mine != null && !e.held && e.by === 'ai'))) {
           var why = el('p', 'vcAiWhy');
-          why.appendChild(el('b', null, '✨ ' + markWord(mk) + ' ' + ({ correct: 'Correct', partial: 'Partly right', wrong: 'Not right' }[e.ai.v] || '') + ' · '));
+          why.appendChild(caption('b', null, '✨ ' + markWord(mk) + ' ' + ({ correct: 'Correct', partial: 'Partly right', wrong: 'Not right' }[e.ai.v] || '') + ' · '));
           why.appendChild(el('span', null, e.ai.why || 'no reason given'));
           row.appendChild(why);
         } else if (mine != null && e.ai && e.ai.v && VERDICT_MARK[e.ai.v] !== mine) {
-          row.appendChild(el('p', 'vcAiWhy was', '✨ ' + aiName() + ' had said ' + ({ correct: 'correct', partial: 'partly right', wrong: 'not right' }[e.ai.v]) + (e.ai.why ? ': ' + e.ai.why : '')));
+          row.appendChild(caption('p', 'vcAiWhy was', '✨ ' + aiName() + ' had said ' + ({ correct: 'correct', partial: 'partly right', wrong: 'not right' }[e.ai.v]) + (e.ai.why ? ': ' + e.ai.why : '')));
         }
         var tools = el('div', 'vcAnsTools');
         // The one-tap override: the button lit is the TEACHER's mark.
@@ -11240,11 +11872,11 @@
         }
         tools.appendChild(el('span', 'vcBarGap'));
         // 💬 v1.233.0: a word to this child about this answer, right here.
-        tools.appendChild(btn('vcAnsMsg' + (unreadOf(id) ? ' hot' : ''), '💬', 'Message ' + p.name + ' about this answer — only they see it', function (ev) { openQuickMsg(id, ev.currentTarget); }));
+        tools.appendChild(action('vcAnsMsg' + (unreadOf(id) ? ' hot' : ''), '💬', 'Message ' + p.name + ' about this answer — only they see it', function (ev) { openQuickMsg(id, ev.currentTarget); }));
         [1, 2, 5].forEach(function (n) {
           tools.appendChild(btn('vcPts', '+' + n, 'Give ' + p.name + ' ' + n + ' point' + (n === 1 ? '' : 's'), function () { givePoints(q, id, n); }));
         });
-        if (e.pts) tools.appendChild(el('span', 'vcStar', '⭐ ' + e.pts));
+        if (e.pts) tools.appendChild(caption('span', 'vcStar', '⭐ ' + e.pts));
         row.appendChild(tools);
         var comment = el('input', 'vcFeedbackComment');
         comment.type = 'text';
@@ -11372,12 +12004,12 @@
       box.hidden = !show;
       if (!show) return;
       var mins = Math.max(0, Math.round((attNow() - d.start) / 60000));
-      box.appendChild(el('b', 'vcAttTitle', '⏰ ' + mins + ' min in · not joined yet'));
+      box.appendChild(caption('b', 'vcAttTitle', '⏰ ' + mins + ' min in · not joined yet'));
       var list = el('div', 'vcAttNames');
       pend.forEach(function (r) {
         var chip = el('span', 'vcAttChip');
         chip.appendChild(el('span', null, r.name));
-        chip.appendChild(btn('vcAttMini', '✋ Here', 'They are in the lesson another way (e.g. on Zoom): mark them here, no email', function () { markHere(r.id, r.name); }));
+        chip.appendChild(action('vcAttMini', '✋ Here', 'They are in the lesson another way (e.g. on Zoom): mark them here, no email', function () { markHere(r.id, r.name); }));
         chip.appendChild(btn('vcAttMini', 'Skip', 'Do not email this parent', function () { a.skip[r.id] = true; attendancePlan(); paintAttBanner(); }));
         list.appendChild(chip);
       });
@@ -11386,11 +12018,11 @@
       if (a.until) {
         var secs = Math.max(0, Math.ceil((a.until - now()) / 1000));
         box.appendChild(el('p', 'vcAttWhen', 'Their parents are emailed in ' + secs + ' s, from admin@polymathlc.com.sg.'));
-        row.appendChild(btn('vcPrimary', '✉ Send now', 'Email these parents now', function () { attendanceSend(); }));
+        row.appendChild(action('vcPrimary', '✉ Send now', 'Email these parents now', function () { attendanceSend(); }));
         row.appendChild(btn('', 'Wait', 'Stop the countdown — you can still send with the button', function () { a.held = true; a.until = 0; stopAttTimer(); paintAttBanner(); }));
       } else {
         box.appendChild(el('p', 'vcAttWhen', 'Email their parents that their child has not joined (with a one-tap join link)?'));
-        row.appendChild(btn('vcPrimary', '✉ Email ' + (pend.length === 1 ? 'the parent' : 'their parents'), 'Email these parents now, from admin@', function () { attendanceSend(); }));
+        row.appendChild(action('vcPrimary', '✉ Email ' + (pend.length === 1 ? 'the parent' : 'their parents'), 'Email these parents now, from admin@', function () { attendanceSend(); }));
         row.appendChild(btn('', 'Not now', 'Hide this until someone else is missing', function () { a.hidden = sig; paintAttBanner(); }));
       }
       box.appendChild(row);
@@ -11405,13 +12037,12 @@
         sec.appendChild(el('p', 'vcMuted', a.err || (S.session && (S.session.slot || S.slot) ? 'Checking the class list…' : 'Pick a lesson slot when you start the class to take attendance.')));
         box.appendChild(sec);
         if (!a.busy && !a.err) attendanceTick(true);
-        return;
+        return sec;
       }
       if (!d.taken) {
         sec.appendChild(el('h4', null, '🙋 Attendance'));
         sec.appendChild(el('p', 'vcMuted', 'No lesson slot was picked for this class, so attendance is not taken.'));
-        box.appendChild(sec);
-        return;
+        return box.appendChild(sec);
       }
       var jn = attJoinedMap(S.session);
       var here = d.students.filter(function (r) { return r.here || jn[r.id]; }).length;
@@ -11425,11 +12056,11 @@
         var row = el('div', 'vcAttRow ' + st.cls);
         row.appendChild(el('b', null, r.name));
         row.appendChild(el('span', 'vcAttWord', st.word));
-        if (!r.here && !jn[r.id]) row.appendChild(btn('vcAttMini', '✋ Mark here', 'They are in the lesson another way (e.g. on Zoom)', function () { markHere(r.id, r.name); }));
+        if (!r.here && !jn[r.id]) row.appendChild(peopleButton('att-' + r.id, 'vcAttMini', '', '✋ Mark here', 'Mark ' + r.name + ' here if they joined another way (e.g. on Zoom)', function () { markHere(r.id, r.name); }));
         sec.appendChild(row);
       });
       sec.appendChild(el('p', 'vcMuted vcAttNote', 'Only the live class is seen: a child on Zoom alone shows as not joined — mark them here. The office can correct any day in 💬 Lesson updates.'));
-      box.appendChild(sec);
+      return box.appendChild(sec);
     }
     // 🧾 Reports: who was absent, so no one is forgotten (they get the catch-up, not a report).
     function paintAbsentNote(box) {
@@ -11439,7 +12070,7 @@
       var absent = d.students.filter(function (r) { return !r.here && !jn[r.id]; });
       if (!absent.length) return;
       var n = el('div', 'vcAttAbsent');
-      n.appendChild(el('b', null, '🙋 Absent today: ' + namesWords(absent)));
+      n.appendChild(caption('b', null, '🙋 Absent today: ' + namesWords(absent)));
       var caught = absent.filter(function (r) { return r.catchup; });
       n.appendChild(el('p', 'vcMuted', caught.length === absent.length ? 'Their parents were emailed a catch-up link (worksheet, answer key and lesson video on Polymath Online). They have no report for this lesson.'
         : d.catchUp && d.mode !== 'off' ? 'When you end the class their parents are emailed a catch-up link instead of a report.' : 'They have no report for this lesson; the office’s lesson updates and weekly reports say they were absent.'));
@@ -11449,7 +12080,7 @@
     function paintAttSettings(card, st) {
       var set = (st && st.settings) || {};
       var wrap = el('div', 'vcOpt vcAttOpt');
-      wrap.appendChild(el('span', null, '🙋 Not joined'));
+      wrap.appendChild(caption('span', null, '🙋 Not joined'));
       var after = el('input');
       after.type = 'number'; after.min = '3'; after.max = '45'; after.step = '1'; after.className = 'vcEarly';
       after.value = String(set.absentAfter || 10);
@@ -11465,7 +12096,7 @@
       var cuLab = el('label', 'vcOpt');
       var cu = el('input'); cu.type = 'checkbox'; cu.checked = set.catchUp !== false;
       cuLab.appendChild(cu);
-      cuLab.appendChild(el('span', null, '📚 When I end the class, email a catch-up link to the parents of every child who was absent'));
+      cuLab.appendChild(caption('span', null, '📚 When I end the class, email a catch-up link to the parents of every child who was absent'));
       function save(change, words) {
         call('settings', change).then(function (r) {
           S.status = Object.assign({}, S.status || {}, { settings: r.settings });
@@ -11508,21 +12139,23 @@
       var wrap = el('div', 'vcClassCtl');
       wrap.appendChild(el('b', null, 'Whole class'));
       var row = el('div', 'vcRow vcSmall');
-      row.appendChild(btn('', '🔇 Mute all', 'Mute every student’s microphone now (they may unmute again)', function () {
+      row.appendChild(peopleButton('class-mute', '', '', 'Mute all', 'Mute every student’s microphone now (they may unmute again)', function () {
         call('mute', { all: true }).then(function (r) { say(r.muted ? 'Muted ' + r.muted + ' microphone' + (r.muted === 1 ? '' : 's') + '.' : 'Every student is already muted.'); setTimeout(layout, 400); }, function (e) { say((e && e.message) || 'Could not mute.'); });
       }));
-      var micB = btn(cp.mic ? 'vcOnLock' : '', cp.mic ? '🔓 Let students unmute' : '🔒 Stop students unmuting',
+      var micB = peopleButton('class-mic', cp.mic ? 'vcOnLock' : '', '', cp.mic ? 'Let students unmute' : 'Stop students unmuting',
         cp.mic ? 'Students may switch their microphones on again' : 'Mute everyone and keep them muted — let one speak from their tile or a raised hand', function () { setPerm(null, 'mic', cp.mic); });
-      micB.disabled = !!(S.permBusy && S.permBusy['*:mic']);
+      // setPerm ignores duplicate requests. Keep the pending control focusable
+      // so keyboard users don't lose their place during the two live redraws.
+      if (S.permBusy && S.permBusy['*:mic']) micB.setAttribute('aria-disabled', 'true');
       row.appendChild(micB);
-      var camB = btn(cp.cam ? 'vcOnLock' : '', cp.cam ? '📷 Let students use cameras' : '🔒 Cameras off for all',
+      var camB = peopleButton('class-cam', cp.cam ? 'vcOnLock' : '', '', cp.cam ? 'Let students use cameras' : 'Cameras off for all',
         cp.cam ? 'Students may turn their cameras on again' : 'Turn every student’s camera off and keep it off', function () { setPerm(null, 'cam', cp.cam); });
-      camB.disabled = !!(S.permBusy && S.permBusy['*:cam']);
+      if (S.permBusy && S.permBusy['*:cam']) camB.setAttribute('aria-disabled', 'true');
       row.appendChild(camB);
-      row.appendChild(btn('', '💬 Message everyone', 'Write one message to every student here', function () { openChat(CHAT_ALL); }));
+      row.appendChild(peopleButton('class-message', '', '', 'Message everyone', 'Write one message to every student here', function () { openChat(CHAT_ALL); }));
       wrap.appendChild(row);
-      wrap.appendChild(el('p', 'vcMuted', 'Each student’s own buttons are on their video tile (💬 🎤 🔒 📷 ⋯) and on their row below.' +
-        (cp.mic ? ' Unmuting is off for the class: 🔓 on a student lets just them.' : '')));
+      wrap.appendChild(el('p', 'vcMuted', 'These controls apply to everyone, even when the list is filtered.' +
+        (cp.mic ? ' To let one student unmute, choose More on their row.' : '')));
       return wrap;
     }
     /* ---------- 💬 the Messages tab ---------- */
@@ -11550,7 +12183,7 @@
       box.appendChild(head);
       var lines = el('div', 'vcChatLines');
       if (!thread.length) lines.appendChild(el('p', 'vcMuted', who === CHAT_ALL ? 'A message here pops up on every student’s screen.' : 'Only ' + nameOf(who) + ' sees what you write here, and they can reply.'));
-      box.appendChild(el('p', 'vcQmsgPrivate', '🔒 Students can only ever message you — never each other.'));
+      box.appendChild(caption('p', 'vcQmsgPrivate', '🔒 Students can only ever message you — never each other.'));
       thread.forEach(function (m) {
         var row = el('div', 'vcChatLine ' + (m.f === 't' ? 'me' : 'them'));
         row.appendChild(chatTextNode(m.x));
@@ -11586,10 +12219,211 @@
       layout();
     }
 
+    // The roster is a teacher-only view. Filtering it never changes a recipient,
+    // the raised-hand queue, attendance, class permissions or the lesson record.
+    function peoplePanel() {
+      if (!S.peoplePanel || S.peoplePanel.epoch !== S.session.epoch) {
+        S.peoplePanel = { epoch: S.session.epoch, query: '', scope: 'all', section: '', expanded: new Set(), target: '' };
+      }
+      return S.peoplePanel;
+    }
+    function peopleName(text) {
+      return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
+    }
+    function peopleButton(key, cls, glyph, text, title, action) {
+      var b = btn(cls, text, title, action);
+      if (glyph) withIcon(b, glyph);
+      if (title && text && !title.toLowerCase().includes(text.toLowerCase())) {
+        b.setAttribute('aria-label', text + ' · ' + title);
+      }
+      // Keep focus tied to the action and the person, never the row number.
+      b.peopleKey = key;
+      return b;
+    }
+    function handWait(since) {
+      var seconds = Math.max(0, Math.round((now() - since) / 1000));
+      return seconds < 60 ? seconds + ' s' : secondsWords(seconds);
+    }
+    function updatePeopleWaitTimes() {
+      if (S.mode !== 'live' || S.tab !== 'people' || !S.sideBody) return;
+      S.sideBody.querySelectorAll('.vcHandWait').forEach(function (clock) {
+        clock.textContent = handWait(clock.raisedAt);
+      });
+    }
+    function rememberPeopleFocus(box) {
+      var active = document.activeElement;
+      peoplePanel().focus = box.contains(active) ? active.peopleKey : '';
+    }
+    function refreshPeopleSearch() {
+      var field = document.activeElement;
+      if (!S.sideBody || !S.sideBody.contains(field) || !field.refreshPeople) return false;
+      // Keep the actual input, selection and IME composition alive while a hand
+      // goes up or a student joins. Keep the field in place if the queue grows.
+      var before = field.getBoundingClientRect().top;
+      field.refreshPeople();
+      S.sideBody.scrollTop += field.getBoundingClientRect().top - before;
+      return true;
+    }
     function paintPeople(box) {
+      var view = peoplePanel();
+      var jump = S.focusPerson;
+      if (jump) {
+        // A tile's More button must always lead to that specific student's row.
+        S.focusPerson = '';
+        view.target = jump;
+        view.query = ''; view.scope = 'all';
+        view.expanded.add(jump);
+      }
+      box.classList.add('vcPeoplePanel');
+      var live = el('div', 'vcPeopleLive');
+      var tools = el('div', 'vcPeopleTools');
+      var find = el('div', 'vcPeopleFind');
+      var input = el('input', 'vcPeopleSearch');
+      input.type = 'search'; input.placeholder = 'Find a student';
+      input.setAttribute('aria-label', 'Find a student by name');
+      input.value = view.query; input.autocomplete = 'off'; input.spellcheck = false;
+      input.peopleKey = 'search';
+      var clearName = peopleButton('clear', 'vcPeopleClear', 'close', '', 'Clear name search', function () {
+        input.value = ''; filter(); input.focus();
+      });
+      find.append(icon('search'), input, clearName);
+      var scopes = el('div', 'vcPeopleScopes');
+      scopes.setAttribute('role', 'group');
+      scopes.setAttribute('aria-label', 'Filter students by attendance in this room');
+      var choices = [['all', 'All'], ['here', 'Here'], ['left', 'Left']];
+      choices.forEach(function (choice) {
+        var b = peopleButton('scope-' + choice[0], 'vcPeopleScope', '', choice[1], '', function () {
+          view.scope = choice[0]; filter();
+        });
+        b.appendChild(el('span'));
+        scopes.appendChild(b);
+      });
+      var status = el('p', 'vcPeopleCount');
+      status.setAttribute('role', 'status');
+      tools.append(find, scopes, status);
+      var list = el('div', 'vcPeople');
+      list.setAttribute('role', 'list');
+      list.setAttribute('aria-label', 'Students who joined this lesson');
+      var empty = el('div', 'vcPeopleEmpty');
+      empty.append(el('span', '', 'No students match these filters.'), peopleButton('reset', '', '', 'Show all students', '', function () {
+        input.value = ''; view.scope = 'all'; filter(); input.focus();
+      }));
+      box.append(live, tools, list, empty);
+      var people;
+      function filter() {
+        view.query = input.value;
+        var terms = peopleName(view.query).split(' ');
+        clearName.hidden = !view.query;
+        var matched = 0, here = 0;
+        people.forEach(function (p, i) {
+          var name = peopleName(p.name);
+          var show = (view.scope === 'all' || p.here === (view.scope === 'here')) &&
+            terms.every(function (term) { return name.includes(term); });
+          list.children[i].hidden = !show;
+          if (show) matched++;
+          if (p.here) here++;
+        });
+        var counts = [people.length, here, people.length - here];
+        choices.forEach(function (choice, i) {
+          var b = scopes.children[i];
+          b.setAttribute('aria-pressed', String(view.scope === choice[0]));
+          b.lastChild.textContent = counts[i];
+        });
+        var words = (view.query || view.scope !== 'all' ? matched + ' of ' + people.length + (people.length === 1 ? ' student shown' : ' students shown') :
+          here + ' here now · ' + people.length + ' joined this lesson');
+        if (status.textContent !== words) status.textContent = words;
+        empty.hidden = !people.length || !!matched;
+        list.hidden = !matched;
+      }
+      function draw() {
+        people = roster(S.session);
+        clear(live); clear(list);
+        paintPeopleLive(live, people, view, input);
+        paintPeopleRows(list, people, view);
+        tools.hidden = !people.length;
+        filter();
+      }
+      input.refreshPeople = draw;
+      input.addEventListener('input', filter);
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && input.value && !e.isComposing) {
+          e.preventDefault(); e.stopPropagation();
+          input.value = ''; filter();
+        }
+      });
+      draw();
+      var key = jump ? 'more-' + jump : view.focus;
+      view.focus = '';
+      if (key) {
+        var focus = Array.from(box.querySelectorAll('button,input')).find(function (b) {
+          return b.peopleKey === key && !b.disabled && !b.closest('[hidden]');
+        });
+        if (!focus) focus = box.querySelector('.vcHandsBox h4, .vcPeopleSections button') || input;
+        focus.focus({ preventScroll: true });
+        if (jump) (focus.closest('.vcPerson') || focus).scrollIntoView({ block: 'nearest' });
+      }
+    }
+    function paintPeopleLive(box, people, view, search) {
       var s = S.session;
-      var people = roster(s);
-      paintAttendance(box);
+      var handIds = Object.keys(S.hands).sort(function (a, b) { return S.hands[a] - S.hands[b]; });
+      if (handIds.length) {
+        var hb = el('section', 'vcHandsBox');
+        var heading = el('h4', '', 'Hands up · ' + handIds.length);
+        heading.tabIndex = -1;
+        withIcon(heading, 'hand');
+        var head = el('div', 'vcRow');
+        head.appendChild(heading);
+        if (handIds.length > 2 && people.length) {
+          head.appendChild(peopleButton('jump-search', 'vcHandFind', 'search', 'Find', 'Find a student below the queue', function () {
+            search.focus(); search.scrollIntoView({ block: 'center' });
+          }));
+        }
+        hb.appendChild(head);
+        handIds.forEach(function (id, i) {
+          var name = (s.people[id] || {}).name || 'Student';
+          var row = el('div', 'vcHandRow');
+          var title = el('div', 'vcHandTitle');
+          var wait = el('span', 'vcMuted vcHandWait', handWait(S.hands[id]));
+          wait.raisedAt = S.hands[id];
+          title.append(el('span', 'vcHandNumber', i + 1), el('b', '', name), wait);
+          row.appendChild(title);
+          row.appendChild(peopleButton('speak-' + id, 'vcPrimary', '', 'Let them speak', 'Let ' + name + ' speak by asking them to unmute', function () { letSpeak(id); }));
+          row.appendChild(peopleButton('quick-' + id, 'vcAnsMsg', '', 'Message', 'Message ' + name + ' privately', function (ev) { openQuickMsg(id, ev.currentTarget); }));
+          row.appendChild(peopleButton('down-' + id, '', '', 'Hand down', 'Lower the hand of ' + name, function () { lowerHand(id); }));
+          hb.appendChild(row);
+        });
+        box.appendChild(hb);
+      }
+      var sections = el('div', 'vcPeopleSections');
+      if (people.length) box.appendChild(sections);
+      var attendance = paintAttendance(box);
+      var controls = S.mode === 'live' && people.length ? classControls() : null;
+      var attBtn = peopleButton('attendance', '', 'check', 'Attendance', '', function () { toggle('attendance'); });
+      var classBtn = peopleButton('class', '', 'people', 'Whole class', '', function () { toggle('class'); });
+      function toggle(section) {
+        if (section) view.section = view.section === section ? '' : section;
+        attendance.hidden = !!people.length && view.section !== 'attendance';
+        attBtn.setAttribute('aria-expanded', String(!attendance.hidden));
+        if (controls) {
+          controls.hidden = view.section !== 'class';
+          classBtn.setAttribute('aria-expanded', String(!controls.hidden));
+        }
+      }
+      if (people.length) {
+        attBtn.appendChild(icon('down')); sections.appendChild(attBtn);
+        if (controls) { classBtn.appendChild(icon('down')); sections.appendChild(classBtn); }
+      }
+      if (controls) box.appendChild(controls);
+      function onSectionKey(e) {
+        if (e.key !== 'Escape' || !view.section) return;
+        e.stopPropagation();
+        var b = view.section === 'attendance' ? attBtn : classBtn;
+        toggle(view.section); b.focus();
+      }
+      sections.addEventListener('keydown', onSectionKey);
+      attendance.addEventListener('keydown', onSectionKey);
+      if (controls) controls.addEventListener('keydown', onSectionKey);
+      toggle();
       // ✅ ❌ 🐢 🐇 ☕ v1.229.0: what the children are saying, and who.
       var tally = statusTally(S.statuses);
       if (tally.length) {
@@ -11597,7 +12431,7 @@
         var sh = el('div', 'vcRow');
         sh.appendChild(el('h4', null, 'What the class is saying'));
         sh.appendChild(el('span', 'vcBarGap'));
-        sh.appendChild(btn('', 'Clear all', 'Clear every child’s ✅ ❌ 🐢 🐇 ☕ (ask a new yes/no question)', clearStatuses));
+        sh.appendChild(peopleButton('clear-status', '', '', 'Clear all', 'Clear every child’s ✅ ❌ 🐢 🐇 ☕ (ask a new yes/no question)', clearStatuses));
         sb.appendChild(sh);
         tally.forEach(function (x) {
           var who = Object.keys(S.statuses).filter(function (id) { return S.statuses[id].s === x.s; }).map(function (id) { return (s.people[id] || {}).name || 'Student'; });
@@ -11608,86 +12442,88 @@
         });
         box.appendChild(sb);
       }
-      var handIds = Object.keys(S.hands).sort(function (a, b) { return S.hands[a] - S.hands[b]; });
-      if (handIds.length) {
-        var hb = el('div', 'vcHandsBox');
-        hb.appendChild(el('h4', null, '✋ Hands up'));
-        handIds.forEach(function (id) {
-          var row = el('div', 'vcHandRow');
-          row.appendChild(el('b', null, (s.people[id] || {}).name || 'Student'));
-          row.appendChild(el('span', 'vcMuted', Math.max(0, Math.round((now() - S.hands[id]) / 1000)) + ' s'));
-          row.appendChild(el('span', 'vcBarGap'));
-          row.appendChild(btn('', '🎤 Let them speak', 'Allow them to unmute (if they could not), and ask them to', function () { letSpeak(id); }));
-          row.appendChild(btn('vcAnsMsg', '💬 Message', 'Message them — only they see it', function (ev) { openQuickMsg(id, ev.currentTarget); }));
-          row.appendChild(btn('', 'Hand down', null, function () { lowerHand(id); }));
-          hb.appendChild(row);
-        });
-        box.appendChild(hb);
-      }
       if (!people.length) {
         box.appendChild(el('p', 'vcMuted vcEmptySide', 'Nobody has joined yet. Share the class link, or ask the students to press 🎥 Live class in Ans Key.'));
-        return;
       }
-      var here = people.filter(function (p) { return p.here; }).length;
-      box.appendChild(el('p', 'vcMuted', here + ' here now · ' + people.length + ' joined this lesson'));
-      if (S.mode === 'live') box.appendChild(classControls());
-      var list = el('div', 'vcPeople');
+    }
+    function paintPeopleRows(list, people, view) {
+      var s = S.session;
       people.forEach(function (p) {
         var r = participation(s, p.identity, now());
-        var row = el('div', 'vcPerson' + (p.here ? '' : ' away') + (S.focusPerson === p.identity ? ' focus' : ''));
+        var row = el('div', 'vcPerson' + (p.here ? '' : ' away') + (view.target === p.identity ? ' focus' : ''));
+        row.setAttribute('role', 'listitem');
         var top = el('div', 'vcAnsTop');
-        top.appendChild(el('span', 'vcPresence ' + (p.here ? 'here' : 'gone'), p.here ? '●' : '○'));
+        var avatar = el('span', 'vcPersonInitials', initials(p.name));
+        avatar.setAttribute('aria-hidden', 'true');
+        top.appendChild(avatar);
         top.appendChild(el('b', null, p.name));
+        top.appendChild(el('span', 'vcPresence ' + (p.here ? 'here' : 'gone'), p.here ? 'Here' : 'Left'));
         if (p.kind === 'trial') top.appendChild(el('span', 'vcTag', 'Trial'));
         if (p.kind === 'makeup') top.appendChild(el('span', 'vcTag', 'Make-up' + (p.home ? ' · ' + p.home : '')));
         if (p.kind === 'demo') top.appendChild(el('span', 'vcTag demo', DEMO_LABEL));
-        if (p.via === 'zoom') top.appendChild(el('span', 'vcTag zoom', '📱 Zoom'));
+        if (p.via === 'zoom') top.appendChild(el('span', 'vcTag zoom', 'Zoom'));
         if (S.removed[p.identity]) top.appendChild(el('span', 'vcTag warn', 'Removed'));
         row.appendChild(top);
         var q = S.quality[p.identity];
         var pf = performance(s, p.identity, now());
-        row.appendChild(el('p', 'vcMuted', r.minutes + ' min · ' + r.answered + '/' + r.asked + ' answered' + (r.marked ? ' · ✓ ' + r.right + '/' + r.marked : '') + (p.hands ? ' · ✋ ' + p.hands : '') +
-          (pf && pf.focusPct != null ? ' · 👀 ' + pf.focusPct + '%' : '') + (q && p.here ? ' · ' + q : '')));
+        row.appendChild(el('p', 'vcMuted', r.minutes + ' min · ' + (r.asked ? r.answered + '/' + r.asked + ' answered' : 'No questions yet') + (r.marked ? ' · ' + r.right + '/' + r.marked + ' correct' : '') +
+          (p.hands ? ' · ' + p.hands + ' hand raise' + (p.hands === 1 ? '' : 's') : '') +
+          (pf && pf.focusPct != null ? ' · ' + pf.focusPct + '% focus' : '') + (q && p.here ? ' · ' + q : '')));
         var lv = leaveSummary(s, p.identity, now());
         if (lv && (lv.count || lv.awayNow)) {
-          row.appendChild(el('p', 'vcOutFlag', (lv.awayNow ? '👀 Away from the lesson now · ' : '') + 'Left ' + lv.count + '× (' + secondsWords(Math.round(lv.totalMs / 1000)) + ')' +
-            (lv.flagged ? ' · ⚠ ' + lv.flagged + ' answer' + (lv.flagged === 1 ? '' : 's') + ' after leaving' : '')));
+          row.appendChild(el('p', 'vcOutFlag', (lv.awayNow ? 'Away from the lesson now · ' : '') + 'Left the screen ' + lv.count + '× (' + secondsWords(Math.round(lv.totalMs / 1000)) + ')' +
+            (lv.flagged ? ' · ' + lv.flagged + ' answer' + (lv.flagged === 1 ? '' : 's') + ' after leaving' : '')));
         }
         if (S.mode === 'live') {
           // 🎛 v1.228.0: every control for this one student, in words.
           var acts = el('div', 'vcRow vcSmall vcPersonCtl');
+          var extra = el('div', 'vcPersonExtra');
+          extra.hidden = !view.expanded.has(p.identity);
           if (p.here) {
             var pm = permOf(p.identity), micLive = micLiveOf(p.identity), camLive = camLiveOf(p.identity);
             var un = unreadOf(p.identity);
-            acts.appendChild(btn('vcPrimary', '💬 Message' + (un ? ' (' + un + ')' : ''), 'Write to ' + p.name + ' only', function () { openChat(p.identity); }));
-            if (micLive) acts.appendChild(btn('', '🔇 Mute now', 'Mute their microphone', function () { muteNow(p.identity, 'microphone'); }));
-            else acts.appendChild(btn('', '🎤 Let them speak', pm.mic ? 'Ask them to unmute' : 'Allow them to unmute, and ask them to', function () { letSpeak(p.identity); }));
-            acts.appendChild(btn(pm.mic ? '' : 'vcOnLock', pm.mic ? '🔒 Stop unmuting' : '🔓 Allow unmuting',
-              pm.mic ? 'They will not be able to switch their microphone on' : 'Let them switch their microphone on themselves', function () { setPerm(p.identity, 'mic', !pm.mic); }));
-            if (camLive) acts.appendChild(btn('', '🚫 Camera off', 'Turn their camera off (they may turn it on again)', function () { muteNow(p.identity, 'camera'); }));
-            acts.appendChild(btn(pm.cam ? '' : 'vcOnLock', pm.cam ? '🔒 Stop camera' : '📷 Allow camera',
-              pm.cam ? 'Turn their camera off and keep it off' : 'Let them turn their camera on', function () { setPerm(p.identity, 'cam', !pm.cam); }));
-            acts.appendChild(btn('', '❓ Ask just them', 'Write a question for this student only', function () {
+            acts.appendChild(peopleButton('message-' + p.identity, 'vcPrimary', 'chat', 'Message' + (un ? ' (' + un + ')' : ''), 'Message ' + p.name + ' privately' + (un ? ' · ' + un + ' unread' : ''), function () { openChat(p.identity); }));
+            if (micLive) acts.appendChild(peopleButton('voice-' + p.identity, '', 'mute', 'Mute now', 'Mute ' + p.name + ' now', function () { muteNow(p.identity, 'microphone'); }));
+            else acts.appendChild(peopleButton('voice-' + p.identity, '', 'mic', 'Let them speak', (pm.mic ? 'Ask ' : 'Allow and ask ') + p.name + ' to unmute', function () { letSpeak(p.identity); }));
+            var more = peopleButton('more-' + p.identity, 'vcPersonMore', 'more', '', 'More controls for ' + p.name, function () {
+              extra.hidden = !extra.hidden;
+              if (extra.hidden) view.expanded.delete(p.identity);
+              else view.expanded.add(p.identity);
+              more.setAttribute('aria-expanded', String(!extra.hidden));
+            });
+            more.setAttribute('aria-expanded', String(!extra.hidden));
+            more.appendChild(el('span', 'vcPersonMoreWord', 'More'));
+            acts.appendChild(more);
+            acts.addEventListener('keydown', function (e) {
+              if (e.key !== 'Escape' || extra.hidden) return;
+              e.stopPropagation(); more.click(); more.focus();
+            });
+            extra.appendChild(peopleButton('mic-' + p.identity, pm.mic ? '' : 'vcOnLock', '', pm.mic ? 'Stop unmuting' : 'Allow unmuting',
+              pm.mic ? 'Stop ' + p.name + ' from unmuting' : 'Allow ' + p.name + ' to unmute', function () { setPerm(p.identity, 'mic', !pm.mic); }));
+            if (camLive) extra.appendChild(peopleButton('camoff-' + p.identity, '', '', 'Camera off', 'Turn off the camera for ' + p.name + ' (they may turn it on again)', function () { muteNow(p.identity, 'camera'); }));
+            extra.appendChild(peopleButton('camera-' + p.identity, pm.cam ? '' : 'vcOnLock', '', pm.cam ? 'Stop camera' : 'Allow camera',
+              pm.cam ? 'Turn the camera off for ' + p.name + ' and keep it off' : 'Let ' + p.name + ' turn their camera on', function () { setPerm(p.identity, 'cam', !pm.cam); }));
+            extra.appendChild(peopleButton('ask-' + p.identity, '', '', 'Ask just them', 'Write a question for ' + p.name + ' only', function () {
               var c = S.compose || (S.compose = blankCompose(S.prefs.lastKind));
               c.to = 'some'; c.pick = {}; c.pick[p.identity] = true;
               S.tab = 'ask'; paintSide();
             }));
           }
           if (!S.removed[p.identity]) {
-            if (p.here) acts.appendChild(btn('vcDanger', 'Remove', 'Take them out of the class', function () {
+            if (p.here) extra.appendChild(peopleButton('remove-' + p.identity, 'vcDanger', '', 'Remove', 'Remove ' + p.name + ' from this class', function () {
               if (!root.confirm('Take ' + p.name + ' out of the class? They cannot join again unless you let them back in.')) return;
               call('remove', { identity: p.identity }).then(function () { S.removed[p.identity] = true; say(p.name + ' was taken out of the class.'); paintSide(); }, function (e) { say((e && e.message) || 'Could not remove them.'); });
             }));
           } else {
-            acts.appendChild(btn('', 'Let back in', 'Allow them to join again', function () {
+            acts.appendChild(peopleButton('readmit-' + p.identity, '', '', 'Let back in', 'Allow ' + p.name + ' to join again', function () {
               call('readmit', { identity: p.identity }).then(function () { delete S.removed[p.identity]; say(p.name + ' may join again.'); paintSide(); }, function (e) { say((e && e.message) || 'Could not let them in.'); });
             }));
           }
-          row.appendChild(acts);
+          if (extra.childNodes.length) acts.appendChild(extra);
+          if (acts.childNodes.length) row.appendChild(acts);
         }
         list.appendChild(row);
       });
-      box.appendChild(list);
     }
 
     /* ---------- 🧾 Reports: one summary per student, for the parent ---------- */
@@ -11815,10 +12651,10 @@
       var lv = leaveSummary(S.session, p.identity, S.session.endedAt || now());
       if (lv && lv.count) {
         var lb = el('div', 'vcPerfHist vcLeaves');
-        lb.appendChild(el('span', 'vcPerfLabel', '👀 Left the lesson screen ' + lv.count + '× · ' + secondsWords(Math.round(lv.totalMs / 1000)) + ' in all · longest ' + secondsWords(Math.round(lv.longestMs / 1000))));
+        lb.appendChild(caption('span', 'vcPerfLabel', '👀 Left the lesson screen ' + lv.count + '× · ' + secondsWords(Math.round(lv.totalMs / 1000)) + ' in all · longest ' + secondsWords(Math.round(lv.longestMs / 1000))));
         lb.appendChild(el('p', 'vcMuted', lv.list.map(function (x) { return x.clock + (x.now ? ' (still away)' : ' for ' + secondsWords(Math.round(x.ms / 1000))); }).join(' · ')));
-        if (lv.flagged) lb.appendChild(el('p', 'vcOutFlag', '⚠ ' + lv.flagged + ' answer' + (lv.flagged === 1 ? ' was' : 's were') + ' sent after leaving the lesson during that question — see 📋 Answers.'));
-        if (lv.photos) lb.appendChild(el('p', 'vcMuted', '📷 Opened the camera for a photo of their working ' + lv.photos + '× (not counted).'));
+        if (lv.flagged) lb.appendChild(caption('p', 'vcOutFlag', '⚠ ' + lv.flagged + ' answer' + (lv.flagged === 1 ? ' was' : 's were') + ' sent after leaving the lesson during that question — see 📋 Answers.'));
+        if (lv.photos) lb.appendChild(caption('p', 'vcMuted', '📷 Opened the camera for a photo of their working ' + lv.photos + '× (not counted).'));
         box.appendChild(lb);
       }
       var hist = historyOf(p.identity);
@@ -11865,10 +12701,10 @@
       var intro = el('div', 'vcRepIntro');
       intro.appendChild(el('p', 'vcMuted', 'Each family receives only their child’s questions, answers, final marks and feedback. Large picture reports may arrive in numbered parts.'));
       var allRow = el('div', 'vcRow vcSmall');
-      allRow.appendChild(btn('', '⧉ Copy all', 'Copy every report', function () {
+      allRow.appendChild(action('', '⧉ Copy all', 'Copy every report', function () {
         copyText(people.map(function (p) { return reportFor(p.identity); }).join('\n\n— — —\n\n')).then(function () { say('Every report copied.'); });
       }));
-      if (typeof env.sendEmail === 'function' && !S.demo) allRow.appendChild(btn('vcPrimary', '✉ Send to every parent', null, function () { sendAll(people); }));
+      if (typeof env.sendEmail === 'function' && !S.demo) allRow.appendChild(action('vcPrimary', '✉ Send to every parent', null, function () { sendAll(people); }));
       if (!S.reviewId) intro.appendChild(allRow);
       if (S.demo) intro.appendChild(el('p', 'vcNote vcDemoNote', DEMO_WORDS.email));
       box.appendChild(intro);
@@ -11937,7 +12773,7 @@
         to.placeholder = list.length ? '' : (p.kind === 'trial' ? 'A trial student has no family on file — type the parent’s email' : 'No email on file — type the parent’s email');
       });
       var row = el('div', 'vcRow');
-      row.appendChild(btn('', '⧉ Copy', null, function () { copyText(ta.value).then(function () { say('Report copied.'); }); }));
+      row.appendChild(action('', '⧉ Copy', null, function () { copyText(ta.value).then(function () { say('Report copied.'); }); }));
       if (S.reports[id] && S.reports[id].edited) row.appendChild(btn('', '↺ Rebuild', 'Throw away your edits and build the report again', function () { delete S.reports[id]; saveSoon(); ta.value = reportFor(id); paintSide(); }));
       if (S.sending[id]) row.appendChild(el('span', 'vcMuted', 'Preparing email…'));
       else if (typeof env.sendEmail === 'function') {
@@ -11945,7 +12781,7 @@
         row.appendChild(btn('', '✉ Test to me', 'Email this report to yourself only, to check it before a parent sees it', function () {
           sendOne(p, [], ta.value, true);
         }));
-        if (!S.demo) row.appendChild(btn('vcPrimary', '✉ Send to parent', 'Email this report to the parent', function () {
+        if (!S.demo) row.appendChild(action('vcPrimary', '✉ Send to parent', 'Email this report to the parent', function () {
           var addrs = to.value.split(/[,;\s]+/).map(function (x) { return x.trim(); }).filter(function (x) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x); }).slice(0, 4);
           if (!addrs.length) { say('Type the parent’s email first.'); to.focus(); return; }
           if (!root.confirm('Send ' + p.name + '’s report to ' + addrs.join(', ') + '?')) return;
@@ -12093,6 +12929,8 @@
       talkStop(true, true);
       S.talk = null;
       S.session = null; S.reports = {}; S.compose = null; S.images = {}; S.removed = {}; S.outbox = {}; S.pv = null;
+      S.savedBrowser = null; S.savedList = null; S.savedRecipients = {}; S.loadingSaved = false; S.savedOpen = false;
+      S.peoplePanel = null; S.focusPerson = ''; S.questionFilter = null; S.focusQ = '';
       // 💬 🎛 v1.228.0: messages and permissions belong to this person and class only.
       S.chat = []; S.chatOpen = false; S.chatSeen = 0; S.chatWho = ''; S.perm = null; S.perms = {}; S.classPerms = { mic: false, cam: false };
       if (S.chatBox) { try { S.chatBox.remove(); } catch (e) {} S.chatBox = null; }

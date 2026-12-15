@@ -1,0 +1,109 @@
+/* The saved-question library lives in the resizable teacher panel. */
+.vcWin .vcSavedQuestions {
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid #dbe3ef;
+  border-radius: 12px;
+  background: #fff;
+  color: #192434;
+  font: 14px/1.45 system-ui, sans-serif;
+  color-scheme: light;
+}
+.vcSavedQuestions [hidden] { display: none !important; }
+.vcSavedQuestions > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  list-style: none;
+  font-weight: 650;
+}
+.vcSavedQuestions > summary::-webkit-details-marker { display: none; }
+.vcSavedQuestions > summary > svg:first-child { flex-shrink: 0; color: #225cc5; }
+.vcSavedQuestions > summary > svg:last-child { flex-shrink: 0; margin-left: auto; color: #536378; }
+.vcSavedQuestions[open] > summary > svg:last-child { transform: rotate(180deg); }
+.vcLibraryTotal:not(:empty) {
+  color: #225cc5;
+  background: #edf4ff;
+  border-radius: 20px;
+  padding: 1px 7px;
+  font: 650 12px/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.vcLibraryTools, .vcLibraryFilters { display: grid; gap: 8px; min-width: 0; }
+.vcLibraryTools { grid-template-columns: minmax(0, 1fr); }
+.vcLibraryFilters { grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); }
+.vcWin .vcSavedQuestions :is(input, select) {
+  min-height: 38px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid #bbc8d9;
+  border-radius: 8px;
+  background-color: #fff;
+  color: #192434;
+  font: 13px/1.4 system-ui, sans-serif;
+  text-overflow: ellipsis;
+}
+.vcLibraryField { position: relative; display: flex; align-items: center; }
+.vcLibraryField > svg { position: absolute; left: 9px; color: #536378; pointer-events: none; }
+.vcWin .vcSavedQuestions .vcLibrarySearch { padding-left: 32px; background-color: #f7f9fc; }
+.vcLibrarySearch::placeholder { color: #536378; opacity: 1; }
+.vcLibraryInfo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  gap: 2px 6px;
+}
+.vcLibraryInfo .vcMuted { color: #536378; font-size: 12.5px; }
+.vcLibraryTools[hidden] + .vcLibraryInfo { padding-bottom: 10px; }
+.vcSavedQuestions .vcArchiveList:not(:empty) { margin: 0 0 12px; gap: 9px; }
+.vcLibraryLesson {
+  color: #536378;
+  font: 600 12.5px/1.45 system-ui, sans-serif;
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.vcSavedQuestions .vcQuestionRecord {
+  background: #f6f8fc;
+  padding: 10px;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.vcLibraryMeta { font-size: 12px; font-weight: 650; color: #225cc5; }
+.vcSavedQuestions .vcRecordText { color: #192434; line-height: 1.45; -webkit-user-select: text; }
+.vcSavedQuestions .vcRow { gap: 7px; }
+.vcWin .vcSavedQuestions .vcBtn {
+  border-radius: 8px;
+  min-height: 38px;
+  font: 600 13px/1.4 system-ui, sans-serif;
+  padding: 6px 10px;
+  color: #225cc5;
+  background: #fff;
+  border: 1px solid #c4d3ee;
+  white-space: normal;
+}
+.vcWin .vcSavedQuestions .vcPrimary { background: #225cc5; border-color: #225cc5; color: #fff; }
+.vcWin .vcSavedQuestions .vcPrimary:hover:not(:disabled) { background: #154aa7; }
+.vcWin .vcSavedQuestions .vcLibraryReset {
+  background: transparent;
+  border: 0;
+  min-height: 34px;
+  padding: 4px 2px;
+}
+.vcWin .vcSavedQuestions .vcLibraryReset:hover { text-decoration: underline; box-shadow: none; }
+.vcLibraryFoot { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+.vcLibraryFoot .vcBtn { flex: 1 1 auto; }
+.vcWin .vcSavedQuestions .vcLibraryZoom { padding: 0; overflow: hidden; cursor: zoom-in; }
+.vcWin .vcSavedQuestions .vcLibraryZoom:disabled { cursor: default; }
+.vcWin .vcSavedQuestions :is(button, select, input, summary, .vcQuestionRecord):focus-visible {
+  outline: 2px solid #225cc5;
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .vcWin .vcSavedQuestions :is(input, select) { min-height: 44px; font-size: 16px; }
+  .vcWin .vcSavedQuestions .vcBtn { min-height: 44px; }
+}
