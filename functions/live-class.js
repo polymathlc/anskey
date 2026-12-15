@@ -41,7 +41,7 @@
 // The ansKeyLiveClass* collections are server-only like ansKeyLiveSessions;
 // never add client rules for them.
 
-const { createHash, createHmac, createCipheriv, createDecipheriv, hkdfSync, randomBytes, timingSafeEqual } = require('node:crypto');
+const { createHash, createHmac, createCipheriv, createDecipheriv, hkdfSync, randomBytes } = require('node:crypto');
 const { APP_ID, TEACHER_EMAIL, allowedOrigin } = require('./live-service');
 
 const CONFIG_COLLECTION = 'ansKeyLiveClassConfig';
@@ -277,8 +277,8 @@ function alertMailId(kind, day, slotId, rosterId) {
   return (kind === 'catchup' ? CATCHUP_MAIL_PREFIX : ABSENT_MAIL_PREFIX) + day + '-' + String(slotId).replace(/[^A-Za-z0-9-]/g, '') + '-' + String(rosterId).replace(/[^A-Za-z0-9_-]/g, '');
 }
 
-const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'report', 'attendance', 'trial', 'lobby', 'demo', 'allow', 'learn']);
-const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'allow', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo', 'learn']);
+const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'guestreq', 'report', 'attendance', 'trial', 'lobby', 'demo', 'allow', 'learn']);
+const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'allow', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo', 'learn', 'guestreq']);
 
 /* ---------- 🧪 Demo mode (v1.223.0) ----------
    A practice room only the teacher can see or enter. The teacher opens it,
@@ -1303,69 +1303,136 @@ function guestProfileDoc(temp, day, t, existing) {
 }
 function guestUid(day, hex) { return GUEST_UID_PREFIX + String(day).replace(/-/g, '') + '-' + hex; }
 
-/* ---------- 🔑 The teacher's guest password (v1.227.0) ----------
-   Zhi Kai, 7 Dec 2026: "using sign in as guest should bypass the need for
-   registration. Using password 3131 to ensure it's approved by me when
-   signing in as a guest."
+/* ---------- 🙋 A guest waits for the teacher's yes (v1.255.0) ----------
+   Zhi Kai, 16 Dec 2026: "Have a pop up to request signing in rather than
+   have a password. When students use live lesson I will have a pop up that
+   shows that someone is requesting to join if they never use log in. They
+   enter their name then click request entry then click approve." Then:
+   "Just scrap the password system."
 
-   - Every guest sign-in (`enter` and `add`, never `list`) needs the teacher's
-     password, typed by the teacher on the child's device. That typing IS the
-     approval, so nothing after it asks for one again (My Hero included).
-   - The password is NEVER stored in plain text by the server: the teacher's
-     own one is kept as an HMAC (`guestCodeMac`) keyed by HKDF from the same
-     server secret as the LiveKit seal, under its own label, in the server-only
-     `ansKeyLiveClassConfig/guestCode`. Until the teacher sets one, the
-     password is GUEST_CODE_DEFAULT ('3131', Zhi Kai's own) — that default is
-     in this public file, which is why the live class options let the teacher
-     change it to one that lives nowhere but the hash.
-   - "Remember on this device for today" is a TICKET, not the password: an
-     HMAC over the Singapore day and the password's own MAC, so it dies at
-     midnight and the moment the password is changed, and the device never
-     keeps the password itself.
-   - Wrong passwords are counted (`GUEST_CODE_LIMITS`, the PIN counters' shape)
-     per device and in all over ten minutes. The anonymous account a device
-     asks from is thrown away on every sign-in, so it is the `total` that
-     stops four digits being walked: 30 misses per ten minutes is ~2 days of
-     lesson time for a script to cover them. */
-const GUEST_CODE_DEFAULT = '3131';
-const GUEST_CODE_INFO = 'guest-code-v1';
-const GUEST_CODE_RE = /^\d{4,8}$/;
-const GUEST_CODE_MAC_RE = /^[A-Za-z0-9_-]{32}$/;
-const GUEST_CODE_LIMITS = Object.freeze({ windowMs: 10 * 60 * 1000, perUid: 5, total: 30 });
-function cleanGuestCode(v) {
-  const s = String(v == null ? '' : v).replace(/\s+/g, '');
-  return GUEST_CODE_RE.test(s) ? s : '';
+   - The 🔑 guest password of v1.227.0 is GONE: its hash, its day tickets and
+     its miss counter. Nothing a child types lets them in any more. The
+     teacher's press does.
+   - A child's device (signed in anonymously only to ask) sends `request`
+     with the name it tapped (`id`) or typed (`name`, `level`). The server
+     checks it as a sign-in would, then files ONE request under THAT device's
+     uid in `ansKeyLiveClassState/guestRequests` (reset each Singapore day):
+     `{uid, op, id, name, level, note, slot, slotLabel, at, status}`. A device
+     asking again replaces its own waiting request.
+   - The teacher's page (`guestreq`, teacher only) lists the waiting ones in a
+     pop-up and approves or declines them, one or all.
+   - The device asks `wait` every few seconds. Only the uid that asked can
+     collect, and only once: the first `wait` after the approval marks the
+     request `done` and signs the child in exactly as `enter` / `add` did
+     (the roster account, the attendance mark, the walk-in), for the lesson
+     the request was made in.
+   - A request nobody answers in GUEST_REQ_WAIT_MS, or an approval nobody
+     collects in GUEST_REQ_CLAIM_MS, is `expired`.
+   - Pages from before this still send `enter` / `add` with a password: they
+     get `ask_teacher` (reload). */
+const GUEST_REQ_PREFIX = 'req-';
+const GUEST_REQ_RE = /^req-[a-f0-9]{12}$/;
+const GUEST_REQ_WAIT_MS = 10 * 60 * 1000;
+const GUEST_REQ_CLAIM_MS = 10 * 60 * 1000;
+const GUEST_REQ_MAX = 120;                 // requests kept per day, every lesson together
+const GUEST_REQ_PER_UID = 8;               // requests per asking device per day
+const GUEST_REQ_STATUS = Object.freeze(['waiting', 'approved', 'declined', 'cancelled', 'done']);
+// What the teacher is told about a name: on this lesson's list, a make-up from
+// another lesson, a name added earlier today, or a name on no list at all.
+const GUEST_REQ_NOTES = Object.freeze(['list', 'makeup', 'added', 'new']);
+// How soon the teacher's page asks again (ms): children waiting, a lesson on,
+// nothing on, guest sign-in switched off.
+const GUEST_REQ_POLL = Object.freeze({ busy: 4000, lesson: 6000, quiet: 60000, off: 300000 });
+
+// The one door into a stored request. Anything malformed is dropped.
+function cleanGuestRequest(r) {
+  if (!r || typeof r !== 'object') return null;
+  const uid = typeof r.uid === 'string' ? r.uid.slice(0, 128) : '';
+  const op = r.op === 'add' || r.op === 'enter' ? r.op : '';
+  const name = cleanGuestName(r.name);
+  const status = GUEST_REQ_STATUS.includes(r.status) ? r.status : '';
+  if (!uid || !op || !name || !status) return null;
+  const id = op === 'enter' ? String(r.id || '') : '';
+  if (op === 'enter' && !(GUEST_TEMP_RE.test(id) || splitRosterKey(id))) return null;
+  return {
+    uid, op, id, name, status,
+    level: guestLevel(r.level),
+    note: GUEST_REQ_NOTES.includes(r.note) ? r.note : 'new',
+    slot: cleanSlot(r.slot),
+    slotLabel: cleanName(r.slotLabel, '').slice(0, 80),
+    at: Number(r.at) || 0,
+    decidedAt: Number(r.decidedAt) || 0
+  };
 }
-function guestCodeKey(master) {
-  if (!master || String(master).length < 16) throw new LiveClassError(503, 'server_not_ready', 'The live class server is not ready yet. Try again in a minute.');
-  return Buffer.from(hkdfSync('sha256', Buffer.from(String(master)), Buffer.from(HKDF_SALT), Buffer.from(GUEST_CODE_INFO), 32));
+// Today's requests (a new Singapore day starts empty) and how often each
+// device has asked today.
+function cleanGuestRequests(doc, day) {
+  const out = { day, list: {}, asks: {} };
+  if (!doc || typeof doc !== 'object' || doc.day !== day) return out;
+  const list = doc.list && typeof doc.list === 'object' ? doc.list : {};
+  for (const k of Object.keys(list)) {
+    if (!GUEST_REQ_RE.test(k)) continue;
+    const r = cleanGuestRequest(list[k]);
+    if (r) out.list[k] = r;
+  }
+  const asks = doc.asks && typeof doc.asks === 'object' ? doc.asks : {};
+  for (const uid of Object.keys(asks).slice(0, 2000)) {
+    const n = Math.floor(Number(asks[uid]) || 0);
+    if (n > 0) out.asks[uid.slice(0, 128)] = Math.min(n, 1000);
+  }
+  return out;
 }
-function guestCodeMac(code, master) {
-  return b64url(createHmac('sha256', guestCodeKey(master)).update('code|' + String(code)).digest()).slice(0, 32);
+// What a request is NOW, on the server's clock.
+function guestRequestState(r, t) {
+  if (!r) return 'gone';
+  if (r.status === 'waiting' && t - r.at > GUEST_REQ_WAIT_MS) return 'expired';
+  if (r.status === 'approved' && t - (r.decidedAt || r.at) > GUEST_REQ_CLAIM_MS) return 'expired';
+  return r.status;
 }
-// The MAC in force: the teacher's own, else the default's.
-function guestCodeMacOf(doc, master) {
-  return doc && GUEST_CODE_MAC_RE.test(String(doc.mac || '')) ? doc.mac : guestCodeMac(GUEST_CODE_DEFAULT, master);
+// The teacher's pop-up: every request still waiting, oldest first. Never the uid.
+function guestRequestRows(reqs, t) {
+  const list = (reqs && reqs.list) || {};
+  return Object.keys(list).filter(k => guestRequestState(list[k], t) === 'waiting')
+    .map(k => ({ id: k, name: list[k].name, level: list[k].level, note: list[k].note, slot: list[k].slot, slotLabel: list[k].slotLabel, at: list[k].at }))
+    .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
 }
-function guestTicket(day, mac, master) {
-  return b64url(createHmac('sha256', guestCodeKey(master)).update('ticket|' + String(day) + '|' + String(mac)).digest()).slice(0, 32);
+function guestRequestPoll(rows, lessonNow, on) {
+  if (!on) return GUEST_REQ_POLL.off;
+  if (rows && rows.length) return GUEST_REQ_POLL.busy;
+  return lessonNow ? GUEST_REQ_POLL.lesson : GUEST_REQ_POLL.quiet;
 }
-function sameSecret(a, b) {
-  const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''));
-  return x.length === y.length && x.length > 0 && timingSafeEqual(x, y);
-}
-// The one decision: a ticket for today, else the password. Never throws.
-function guestCodeCheck(body, mac, day, master) {
-  const ticket = typeof body.ticket === 'string' ? body.ticket : '';
-  if (ticket && sameSecret(ticket, guestTicket(day, mac, master))) return { ok: true, via: 'ticket' };
-  const code = cleanGuestCode(body.code);
-  if (!code) return { ok: false, reason: body.code == null || body.code === '' ? 'code_required' : 'code_wrong' };
-  return sameSecret(guestCodeMac(code, master), mac) ? { ok: true, via: 'code' } : { ok: false, reason: 'code_wrong' };
-}
-// What the teacher is told: whether their own password is set, never the hash.
-function guestCodePublic(doc) {
-  const own = !!(doc && GUEST_CODE_MAC_RE.test(String(doc.mac || '')) && doc.custom !== false);
-  return { custom: own, at: own ? Number(doc.at) || 0 : 0 };
+// What a request asks for, checked exactly as a sign-in would check it, so a
+// wrong pick is refused NOW (the child sees why) and never reaches the teacher.
+// A tapped name is `enter` with its id; a typed name stays `add` with the
+// words typed, and is resolved again when it is collected (roster child,
+// make-up, a name added earlier, or a new name for today).
+function guestRequestTarget(body, ctx, uid) {
+  const { students, guests, slot, lesson } = ctx;
+  if (body.id != null && body.id !== '') {
+    const id = String(body.id);
+    if (GUEST_TEMP_RE.test(id)) {
+      const temp = guests.list[id];
+      if (!temp || temp.slot !== slot) fail(404, 'guest_gone', 'That name is not on today\'s list any more. Type it again.');
+      return { op: 'enter', id, name: temp.name, level: temp.level, note: 'added' };
+    }
+    if (!splitRosterKey(id)) fail(400, 'pick_required', 'Tap your name on the list, then press the button.');
+    const student = students.find(s => s.id === id);
+    if (!student) fail(404, 'not_on_roster', 'That name is no longer on the class list. Choose again, or ask your teacher.');
+    if (!student.slots.includes(slot)) fail(400, 'wrong_list', 'That name is in another class. Type your full name instead.');
+    return { op: 'enter', id, name: cleanGuestName(student.name) || 'Student', level: guestLevel(student.level) || guestLevel(lesson && lesson.level), note: 'list' };
+  }
+  const name = cleanGuestName(body.name);
+  if (!name) fail(400, 'name_required', 'Type your full name (first name and surname).');
+  const match = matchRosterName(students, name);
+  if (match.student) {
+    return { op: 'add', id: '', name, level: guestLevel(match.student.level) || guestLevel(lesson && lesson.level), note: match.student.slots.includes(slot) ? 'list' : 'makeup' };
+  }
+  if (match.many) fail(409, 'name_ambiguous', 'More than one child is called ' + name + '. Tap your name on the list, or ask your teacher.');
+  const again = Object.keys(guests.list).find(k => guests.list[k].slot === slot && nameKey(guests.list[k].name) === nameKey(name));
+  if (again) return { op: 'add', id: '', name, level: guests.list[again].level, note: 'added' };
+  if (Object.keys(guests.list).length >= GUEST_TEMPS_MAX) fail(429, 'guest_full', 'Too many names have been added today. Ask your teacher.');
+  if ((guests.adds[uid] || 0) >= GUEST_ADDS_PER_UID) fail(429, 'guest_wait', 'This device has added enough names today. Tap a name on the list, or ask your teacher.');
+  return { op: 'add', id: '', name, level: guestLevel(body.level) || guestLevel(lesson && lesson.level) || 'P5', note: 'new' };
 }
 
 /* ---------- requests ---------- */
@@ -1916,26 +1983,27 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
 
   /* ---- 👋 guest sign-in (v1.226.0) ---- */
   const guestsRef = db.collection(STATE_COLLECTION).doc('guests');
-  const guestCodeRef = db.collection(CONFIG_COLLECTION).doc('guestCode');
-  const guestTriesRef = db.collection(STATE_COLLECTION).doc('guestCodeTries');
-  async function readGuestCodeDoc() {
-    const snap = await guestCodeRef.get();
-    return snap.exists ? snap.data() || null : null;
+  /* 🙋 v1.255.0: the requests waiting for the teacher's yes. One read-change-
+     write at a time (Firestore serialises a transaction; several children ask
+     at once in a class). `change` may refuse with fail() — nothing is written
+     — or return {write: false, value} to read without writing. A store with
+     no transactions (the tests' fake) reads and writes. */
+  const guestRequestsRef = db.collection(STATE_COLLECTION).doc('guestRequests');
+  async function readGuestRequests(day) {
+    const snap = await guestRequestsRef.get();
+    return cleanGuestRequests(snap.exists ? snap.data() : null, day);
   }
-  // 🔑 The teacher's approval: a ticket for today or the password. A miss is
-  // counted BEFORE it is answered, and a device or the whole school that has
-  // guessed too often waits even with the right password.
-  async function guestApproval(actor, body, day, t) {
-    const mac = guestCodeMacOf(await readGuestCodeDoc(), master());
-    let tries = null;
-    try { const snap = await guestTriesRef.get(); tries = snap.exists ? snap.data() : null; } catch (error) { report('live_class_guest_tries', error); }
-    const allowed = pinTriesAllowed(tries, actor.uid, t, GUEST_CODE_LIMITS);
-    const check = guestCodeCheck(body, mac, day, master());
-    if (check.ok && allowed.ok) return { ticket: guestTicket(day, mac, master()) };
-    if (!allowed.ok) fail(429, 'code_wait', 'Too many wrong passwords. Wait ten minutes, or sign in with Google.');
-    if (check.reason === 'code_required') fail(403, 'code_required', 'Ask your teacher to type the guest password.');
-    try { await guestTriesRef.set(pinTriesAfterMiss(allowed.window, actor.uid)); } catch (error) { report('live_class_guest_tries', error); }
-    fail(403, 'code_wrong', 'That password is not right. Ask your teacher to type it again.');
+  async function changeGuestRequests(day, change) {
+    async function run(tx) {
+      const snap = await tx.get(guestRequestsRef);
+      const reqs = cleanGuestRequests(snap.exists ? snap.data() : null, day);
+      const out = change(reqs) || {};
+      if (out.write === false) return out.value;
+      await tx.set(guestRequestsRef, { day, v: 1, at: now(), list: reqs.list, asks: reqs.asks });
+      return out.value;
+    }
+    return db.runTransaction ? db.runTransaction(run) :
+      run({ get: ref => ref.get(), set: (ref, data) => ref.set(data) });
   }
   async function readGuests(day) {
     try { const snap = await guestsRef.get(); return cleanGuestDoc(snap.exists ? snap.data() : null, day); }
@@ -2062,14 +2130,19 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
   }
 
   async function guestAction(actor, body, t) {
-    const op = ['list', 'enter', 'add'].includes(body.op) ? body.op : 'list';
+    const op = ['list', 'request', 'wait', 'cancel', 'enter', 'add'].includes(body.op) ? body.op : 'list';
     if (op !== 'list' && actor.isTeacher) fail(400, 'teacher_pass', 'Guest sign-in is for a student\'s device. Sign out first, or use "Practise as".');
-    if (op !== 'list' && typeof auth.createCustomToken !== 'function') fail(503, 'guest_unavailable', 'Guest sign-in is unavailable right now. Sign in with Google, or try again shortly.');
+    // 🙋 v1.255.0: a page from before the teacher's yes (it sends a password).
+    if (op === 'enter' || op === 'add') fail(410, 'ask_teacher', 'Guest sign-in now asks your teacher to let you in. Reload this page, tap your name and press Request entry.');
+    if ((op === 'request' || op === 'wait') && typeof auth.createCustomToken !== 'function') fail(503, 'guest_unavailable', 'Guest sign-in is unavailable right now. Sign in with Google, or try again shortly.');
     const settings = await readSettings();
     if (!settings.guestOn) fail(403, 'guest_off', 'Guest sign-in is switched off. Sign in with Google, or ask your teacher.');
     const clock = doorNow();
-    const [state, { students, schedule }] = await Promise.all([readState(), enrolment(t)]);
     const day = sgDayKey(clock);
+    // Waiting and cancelling belong to the request, not to the lesson on now.
+    if (op === 'wait') return guestWait(actor, body, t, day);
+    if (op === 'cancel') return guestCancel(actor, body, t, day);
+    const [state, { students, schedule }] = await Promise.all([readState(), enrolment(t)]);
     const guests = await readGuests(day);
     const slot = guestLesson(state, clock, settings.earlyMin, taughtSlots(students, guests.list));
     if (!slot) {
@@ -2083,10 +2156,110 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       return { open: true, now: clock, slot, slotLabel: slotLabel(slot, schedule), level: lesson.level, subject: lesson.subject,
         ...guestListRows(students, slot, schedule, guests.list) };
     }
-    // 🔑 The teacher's password (or today's ticket) before any sign-in.
-    const approval = await guestApproval(actor, body, day, t);
-    const res = await guestSignIn(op, body, actor, t, { students, schedule, guests, slot, lesson, day });
-    return { ...res, ticket: approval.ticket };
+    return guestRequest(actor, body, t, { students, schedule, guests, slot, lesson, day });
+  }
+  // 🙋 Ask the teacher: one waiting request per device, checked now.
+  async function guestRequest(actor, body, t, ctx) {
+    const target = guestRequestTarget(body, ctx, actor.uid);
+    const rid = GUEST_REQ_PREFIX + randomBytes(6).toString('hex');
+    const label = slotLabel(ctx.slot, ctx.schedule);
+    await changeGuestRequests(ctx.day, reqs => {
+      const asked = reqs.asks[actor.uid] || 0;
+      if (asked >= GUEST_REQ_PER_UID) fail(429, 'request_wait', 'This device has asked enough times today. Ask your teacher, or sign in with Google.');
+      // This device's earlier request, if any, is replaced by this one.
+      for (const k of Object.keys(reqs.list)) {
+        if (reqs.list[k].uid === actor.uid && reqs.list[k].status === 'waiting') { reqs.list[k].status = 'cancelled'; reqs.list[k].decidedAt = t; }
+      }
+      // A full day makes room from its finished requests, oldest first.
+      if (Object.keys(reqs.list).length >= GUEST_REQ_MAX) {
+        const spent = Object.keys(reqs.list).filter(k => !['waiting', 'approved'].includes(guestRequestState(reqs.list[k], t)))
+          .sort((x, y) => reqs.list[x].at - reqs.list[y].at);
+        while (Object.keys(reqs.list).length >= GUEST_REQ_MAX && spent.length) delete reqs.list[spent.shift()];
+        if (Object.keys(reqs.list).length >= GUEST_REQ_MAX) fail(429, 'request_full', 'Too many children are asking at once. Ask your teacher.');
+      }
+      reqs.list[rid] = { uid: actor.uid, op: target.op, id: target.id, name: target.name, level: target.level, note: target.note,
+        slot: ctx.slot, slotLabel: label, at: t, status: 'waiting', decidedAt: 0 };
+      reqs.asks[actor.uid] = asked + 1;
+    });
+    return { request: { id: rid, status: 'waiting', name: target.name, level: target.level, note: target.note, at: t },
+      now: t, slot: ctx.slot, slotLabel: label, waitMs: GUEST_REQ_WAIT_MS };
+  }
+  function guestRequestId(body) {
+    const rid = String(body.request || '');
+    if (!GUEST_REQ_RE.test(rid)) fail(400, 'request_gone', 'That request is no longer there. Tap your name and ask again.');
+    return rid;
+  }
+  // The device asks again: still waiting, said no, run out — or let in, ONCE.
+  async function guestWait(actor, body, t, day) {
+    const rid = guestRequestId(body);
+    const reqs = await readGuestRequests(day);
+    const r = reqs.list[rid];
+    if (!r || r.uid !== actor.uid) fail(404, 'request_gone', 'That request is no longer there. Tap your name and ask again.');
+    const now0 = guestRequestState(r, t);
+    if (now0 === 'waiting') return { status: 'waiting', now: t, at: r.at, waitMs: GUEST_REQ_WAIT_MS };
+    if (now0 !== 'approved') {
+      if (now0 === 'done') fail(409, 'request_used', 'You have already been let in. Tap your name and ask again if you were signed out.');
+      return { status: now0, now: t };
+    }
+    // Collected once: marked done BEFORE the sign-in, so a second tab (or a
+    // retried call) can never sign in twice on the same yes.
+    const claimed = await changeGuestRequests(day, rq => {
+      const x = rq.list[rid];
+      if (!x || x.uid !== actor.uid || guestRequestState(x, t) !== 'approved') return { write: false, value: null };
+      x.status = 'done';
+      return { value: { ...x } };
+    });
+    if (!claimed) fail(409, 'request_used', 'You have already been let in. Tap your name and ask again if you were signed out.');
+    const { students, schedule } = await enrolment(t);
+    const guests = await readGuests(day);
+    const lesson = slotLevelSubject(claimed.slot, schedule);
+    const res = await guestSignIn(claimed.op, { id: claimed.id, name: claimed.name, level: claimed.level }, actor, t,
+      { students, schedule, guests, slot: claimed.slot, lesson, day });
+    return { ...res, status: 'approved' };
+  }
+  async function guestCancel(actor, body, t, day) {
+    const rid = guestRequestId(body);
+    await changeGuestRequests(day, reqs => {
+      const r = reqs.list[rid];
+      if (!r || r.uid !== actor.uid || r.status !== 'waiting') return { write: false };
+      r.status = 'cancelled';
+      r.decidedAt = t;
+      return {};
+    });
+    return { status: 'cancelled' };
+  }
+  // 🙋 The teacher's side: who is asking, and yes or no (one, or all).
+  async function guestRequestsAction(actor, body, t) {
+    const op = ['list', 'approve', 'decline'].includes(body.op) ? body.op : 'list';
+    const settings = await readSettings();
+    const clock = doorNow();
+    const day = sgDayKey(clock);
+    if (op === 'list') {
+      const rows = settings.guestOn ? guestRequestRows(await readGuestRequests(day), t) : [];
+      let lessonNow = false;
+      if (settings.guestOn && !rows.length) {
+        lessonNow = !!guestSlotNow(clock, settings.earlyMin);
+        if (!lessonNow) { try { const st = await readState(); lessonNow = st.open && doorOpen(st); } catch (error) { report('live_class_guestreq_state', error); } }
+      }
+      return { requests: rows, now: t, guestOn: settings.guestOn, pollMs: guestRequestPoll(rows, lessonNow, settings.guestOn) };
+    }
+    const one = body.all === true ? '' : String(body.id || '');
+    if (body.all !== true && !GUEST_REQ_RE.test(one)) fail(400, 'invalid_request', 'Choose a child to let in or not.');
+    const status = op === 'approve' ? 'approved' : 'declined';
+    let changed = 0;
+    const rows = await changeGuestRequests(day, reqs => {
+      changed = 0;                         // a retried transaction counts again
+      for (const k of one ? [one] : Object.keys(reqs.list)) {
+        const r = reqs.list[k];
+        if (!r || guestRequestState(r, t) !== 'waiting') continue;
+        r.status = status;
+        r.decidedAt = t;
+        changed += 1;
+      }
+      const left = guestRequestRows(reqs, t);
+      return changed ? { value: left } : { write: false, value: left };
+    });
+    return { changed, requests: rows, now: t, pollMs: guestRequestPoll(rows, true, settings.guestOn) };
   }
   async function guestSignIn(op, body, actor, t, ctx) {
     const { students, schedule, guests, slot, lesson, day } = ctx;
@@ -2135,7 +2308,6 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       if (state.open) out.gate = joinGate(state.slot, doorNow(), settings.earlyMin, doorOpen(state));
       if (actor.isTeacher) {
         out.settings = settings;
-        try { out.guestCode = guestCodePublic(await readGuestCodeDoc()); } catch (error) { report('live_class_guest_code_read', error); }
         const cfg = await readConfig(false);
         out.configured = !!cfg;
         if (cfg) { out.url = cfg.url; out.apiKey = maskKey(cfg.apiKey); }
@@ -2214,19 +2386,10 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       if (body.absentAfter !== undefined) change.absentAfter = body.absentAfter;
       if (body.catchUp !== undefined) change.catchUp = body.catchUp === true;
       if (body.guestOn !== undefined) change.guestOn = body.guestOn === true;
-      // 🔑 A new guest password is kept only as its keyed hash.
-      let codeDoc = null;
-      if (body.guestCode !== undefined) {
-        const code = cleanGuestCode(body.guestCode);
-        if (!code) fail(400, 'bad_code', 'A guest password is 4 to 8 numbers.');
-        codeDoc = { v: 1, mac: guestCodeMac(code, master()), at: t, by: actor.uid, custom: code !== GUEST_CODE_DEFAULT };
-        await guestCodeRef.set(codeDoc);
-      }
       const next = cleanSettings({ ...prev, ...change });
       if (Object.keys(change).length) await settingsRef.set({ ...next, at: t, by: actor.uid });
       const state = await readLiveState(t);
-      if (!codeDoc) { try { codeDoc = await readGuestCodeDoc(); } catch (error) { report('live_class_guest_code_read', error); } }
-      return { settings: next, guestCode: guestCodePublic(codeDoc), gate: state.open ? joinGate(state.slot, doorNow(), next.earlyMin, doorOpen(state)) : null };
+      return { settings: next, gate: state.open ? joinGate(state.slot, doorNow(), next.earlyMin, doorOpen(state)) : null };
     }
 
     if (body.action === 'letin') {
@@ -2440,6 +2603,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
 
     // 👋 Guest sign-in for the lesson on now (see the section above guestSlotNow).
     if (body.action === 'guest') return guestAction(actor, body, t);
+    if (body.action === 'guestreq') return guestRequestsAction(actor, body, t);
 
     // 📖 The same link or PIN signs the child into Study Buddy as THEMSELVES:
     // their roster row is brought up to date from /office (name, level, the
@@ -2726,7 +2890,7 @@ module.exports = {
   liveClassOrigin, studyUid, subjectWords, slotSubjects, studySubject, studyLevel, studyProfileDoc, passCode, parsePass, checkPass, cleanPin, pinFor, cleanPasses, ensurePasses, pinOwner, pinTriesAllowed, pinTriesAfterMiss, passRows,
   LEARN_LIMITS, cleanLearnQuestion, cleanLearnRow, learnIsMistake, liveMistakeRow, mergeLiveBook, learnLesson,
   GUEST_UID_PREFIX, GUEST_TEMP_PREFIX, GUEST_AFTER_MIN, GUEST_TEMPS_MAX, GUEST_ADDS_PER_UID, guestSlotNow, taughtSlots, guestNextToday, guestLesson, slotLevelSubject, cleanGuestName, nameKey, matchRosterName, cleanGuestDoc, guestListRows, guestProfileDoc, guestUid,
-  GUEST_CODE_DEFAULT, GUEST_CODE_LIMITS, cleanGuestCode, guestCodeMac, guestCodeMacOf, guestTicket, guestCodeCheck, guestCodePublic,
+  GUEST_REQ_PREFIX, GUEST_REQ_RE, GUEST_REQ_WAIT_MS, GUEST_REQ_CLAIM_MS, GUEST_REQ_MAX, GUEST_REQ_PER_UID, GUEST_REQ_POLL, cleanGuestRequest, cleanGuestRequests, guestRequestState, guestRequestRows, guestRequestPoll, guestRequestTarget,
   DEMO_ROOM_PREFIX, DEMO_OPS, DEMO_STUDENTS_MAX, DEMO_TTL_SECONDS, demoRoomFor, demoSeat, demoIdentity, isDemoIdentity,
   cleanName, cleanIdentity, cleanSlot, rosterLists, enrolledStudents, slotChoices, slotLabel, familyState, rosterKey, splitRosterKey, sgMonth, roomFor, nextEpoch, grantsFor, PERM_KINDS, PERM_SOURCES, cleanPerms, cleanClassPerms, permAllowed, sourcesFor, permOut, applyPermChange, sealSecret, openSecret, roomService
 };

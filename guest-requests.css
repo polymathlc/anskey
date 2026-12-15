@@ -1,0 +1,74 @@
+/* 🙋 Children asking to join (v1.255.0) — see guest-requests.js
+   The teacher's pop-up sits above everything on the page (the live lesson
+   window is 4200, its share menu 4360, the QR layer 4400), top right, where it
+   covers the least of the worksheet. */
+.grBox {
+  position: fixed; top: 76px; right: 16px; z-index: 4500;
+  width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 100px);
+  display: flex; flex-direction: column;
+  background: #fff; color: var(--ink, #1f2328);
+  border: 2px solid #f0b45c; border-radius: 16px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.22), 0 0 0 4px rgba(243, 156, 52, 0.16);
+  font-size: 0.95rem;
+  animation: grIn 0.22s ease-out;
+}
+.grBox[hidden], .grPill[hidden], .grAll[hidden] { display: none !important; }
+@keyframes grIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+
+.grHead {
+  display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px;
+  background: #fff4df; border-bottom: 1px solid #f0d9ae; border-radius: 14px 14px 0 0;
+}
+.grTitle { font-weight: 700; font-size: 1.02rem; color: #5c3a00; }
+.grCount {
+  min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #e08a1e; color: #fff; font-weight: 700; font-size: 0.85rem;
+}
+.grTools { margin-left: auto; display: inline-flex; gap: 4px; }
+.grSound, .grFold {
+  width: 34px; height: 34px; border-radius: 10px; border: 1px solid #ecd3a6; background: #fff;
+  font-size: 0.95rem; line-height: 1; cursor: pointer; color: #5c3a00;
+}
+.grSound:hover, .grFold:hover, .grSound:focus-visible, .grFold:focus-visible { border-color: #e08a1e; outline: none; }
+.grLead { margin: 8px 14px 2px; color: #6b6458; font-size: 0.84rem; line-height: 1.4; }
+
+.grList { list-style: none; margin: 0; padding: 6px 10px 4px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.grRow {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+  border: 1px solid #ece6dc; border-radius: 12px; background: #fffdf9;
+  animation: grIn 0.22s ease-out;
+}
+.grWho { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.grName { font-size: 1.08rem; overflow-wrap: anywhere; }
+.grInfo { color: #5f5a52; font-size: 0.86rem; }
+.grSlot { color: #8a8378; font-size: 0.8rem; }
+.grBtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.grYes, .grNo, .grAll, .grPill {
+  min-height: 42px; border-radius: 10px; font-weight: 600; font-size: 0.95rem; cursor: pointer;
+  border: 1px solid transparent;
+}
+.grYes { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+.grYes:hover, .grYes:focus-visible { background: #256b29; outline: 3px solid rgba(46, 125, 50, 0.25); }
+.grNo { background: #fff; border-color: #d9cfc0; color: #6b3b00; }
+.grNo:hover, .grNo:focus-visible { border-color: #c0392b; color: #b03a2e; outline: none; }
+.grYes:disabled, .grNo:disabled, .grAll:disabled { opacity: 0.55; cursor: progress; }
+.grFoot { padding: 6px 10px 12px; }
+.grAll { width: 100%; background: #e8f5e9; border-color: #a5d6a7; color: #1b5e20; }
+.grAll:hover, .grAll:focus-visible { background: #d7eed9; outline: none; }
+
+/* Folded: one pill, same corner. */
+.grPill {
+  position: fixed; top: 76px; right: 16px; z-index: 4500;
+  padding: 8px 16px; background: #e08a1e; border-color: #c97710; color: #fff;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2);
+  animation: grPulse 2s ease-in-out infinite;
+}
+@keyframes grPulse { 0%, 100% { box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2), 0 0 0 0 rgba(224, 138, 30, 0.45); } 50% { box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2), 0 0 0 8px rgba(224, 138, 30, 0); } }
+
+@media (max-width: 560px) {
+  .grBox { top: auto; bottom: 12px; right: 12px; left: 12px; width: auto; max-height: 70vh; }
+  .grPill { top: auto; bottom: 12px; right: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .grBox, .grRow { animation: none; } .grPill { animation: none; } }
+@media print { .grBox, .grPill { display: none !important; } }

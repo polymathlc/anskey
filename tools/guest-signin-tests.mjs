@@ -71,7 +71,7 @@ test('the glue: session-only sign-in, the throwaway account removed, the door an
   assert.match(glue, /liveClassCall\('guest'/);
   assert.match(glue, /guestPass === true/);
   assert.match(html, /id="emptyGuest"/);
-  assert.match(html, /<script src="guest-signin\.js\?v=1\.250\.0"><\/script>\s*<script>guestSignInInit\(\);<\/script>/);
+  assert.match(html, /<script src="guest-signin\.js\?v=1\.255\.0"><\/script>\s*<script>guestSignInInit\(\);<\/script>/);
   assert.match(html, /guestSignInRoleChanged\(user\)/);
   assert.match(html, /Sign out \(next student\)/);
   assert.match(html, /var APP_VERSION = 'v1\.2(2[6-9]|[3-9]\d)\.\d+'/);
@@ -80,20 +80,14 @@ test('the glue: session-only sign-in, the throwaway account removed, the door an
   assert.match(glue, /return !currentUser \|\| !!currentUser\.isAnonymous;/);
 });
 
-test('🔑 the password step: refusals go to it, digits only, and the glue keeps a ticket — never the password', () => {
-  assert.equal(P.errorPlan({ code: 'code_required' }), 'code');
-  assert.equal(P.errorPlan({ code: 'code_wrong' }), 'code');
-  assert.equal(P.errorPlan({ code: 'code_wait' }), 'say');
-  assert.equal(P.cleanCode(' 31-31 '), '3131');
-  assert.equal(P.cleanCode('123456789'), '12345678');
-  assert.equal(P.cleanCode(null), '');
-  assert.ok(!/3131/.test(src), 'the window never knows the password');
+test('🔑 the password is gone: nothing in the window, the glue or the page asks for or keeps one', () => {
+  assert.ok(!/3131/.test(src), 'no password in the window');
+  assert.ok(!/paintCode|cleanCode|env\.ticket|env\.remember/.test(src), 'no password step and no day ticket');
   assert.ok(!/localStorage/.test(src), 'the window stores nothing itself');
   const glue = html.slice(html.indexOf('👋 Guest sign-in — glue'), html.indexOf('End guest sign-in glue'));
-  assert.match(glue, /ticket: guestTicketRead/);
-  assert.match(glue, /remember: guestTicketWrite/);
-  assert.ok(!/3131/.test(glue), 'no password in the page');
-  assert.match(glue, /JSON\.stringify\(\{ day: guestTicketDay\(\), ticket: ticket \}\)/);
+  assert.ok(!/3131|guestTicket|GUEST_TICKET_KEY|polymath\.guestTicket/.test(glue), 'no password and no ticket in the glue');
+  assert.ok(!/types the password|teacher\'s password/i.test(html.slice(html.indexOf('id="emptyGuest"'), html.indexOf('id="dropHint"'))), 'the start screen never mentions a password');
+  assert.equal(P.cleanCode, undefined);
 });
 
 /* 🎟 v1.234.0 — "After guest sign in they are still asked to register." */
@@ -206,40 +200,48 @@ test('🏫 the words: every screen says centre only, and online students are sen
   assert.match(C.strip, /in class at the Polymath centre/);
   assert.match(C.stripOnline, /online/i);
   assert.match(C.stripOnline, /Sign in with Google/);
-  assert.equal(C.places.length, 2, 'two answers: the centre, or online');
-  assert.deepEqual(Array.from(C.places, p => p.key), ['centre', 'online']);
-  assert.match(C.places[0].head, /centre/i);
-  assert.match(C.places[1].head, /online/i);
-  assert.match(C.onlineHead, /Google/);
-  assert.match(C.onlineLead, /only for students sitting in class at the centre/);
-  assert.ok(Object.isFrozen(C) && Object.isFrozen(C.places), 'nobody changes them at run time');
+  assert.ok(Object.isFrozen(C));
   // The line that read as an invitation to online students is gone.
   assert.ok(!/parent does not need to sign in/i.test(src), 'no "your parent does not need to sign in"');
   assert.ok(!/No parent login needed/i.test(html.slice(html.indexOf('id="emptyGuest"'), html.indexOf('id="dropHint"'))), 'the start screen does not offer "no parent login" either');
+  // 🙋 v1.255.0: no "Where are you?" question any more — the teacher's yes is the gate.
+  assert.ok(!/paintPlace|paintOnline|placeAsked|cleanPlace/.test(src));
 });
 
-test('🏫 the first question is asked unless the teacher approved this device today', () => {
-  assert.equal(P.placeAsked(''), true);
-  assert.equal(P.placeAsked(null), true);
-  assert.equal(P.placeAsked(undefined), true);
-  assert.equal(P.placeAsked('short'), true, 'not a ticket');
-  assert.equal(P.placeAsked('T'.repeat(32)), false, 'a remembered ticket: the centre already approved it');
-  assert.equal(P.placeAsked('T'.repeat(31) + '!'), true);
-  assert.equal(P.cleanPlace('centre'), 'centre');
-  assert.equal(P.cleanPlace('online'), 'online');
-  assert.equal(P.cleanPlace('home'), '');
-  assert.equal(P.cleanPlace(null), '');
-  // The window: the question comes before any call to the server.
-  const open = src.slice(src.indexOf('function open() {'), src.indexOf('function close() {'));
-  assert.ok(open.indexOf('placeAsked(') > 0 && open.indexOf('paintPlace()') > open.indexOf('placeAsked('), 'open() asks first');
-  const place = src.slice(src.indexOf('function paintPlace() {'), src.indexOf('function choosePlace('));
-  assert.ok(!/env\.call/.test(place), 'asking where you are sends nothing');
-  const choose = src.slice(src.indexOf('function choosePlace('), src.indexOf('function paintOnline() {'));
-  assert.match(choose, /=== 'online'\) return paintOnline\(\)/);
-  assert.match(choose, /=== 'centre'\) return load\(\)/);
-  const online = src.slice(src.indexOf('function paintOnline() {'), src.indexOf('function paintBusy('));
-  assert.ok(!/env\.call|load\(\)/.test(online), 'the online answer never lists names');
-  assert.match(online, /toGoogle/);
+/* 🙋 v1.255.0 — "They enter their name then click request entry then click
+   approve." The window asks the server, waits, and never signs in by itself. */
+test('🙋 asking: a tapped id or a typed name and level, and the words a child reads', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(P.requestBody('pick', { id: 'famA_sA1', label: 'Amy Tan' }))), { id: 'famA_sA1' });
+  assert.deepEqual(JSON.parse(JSON.stringify(P.requestBody('typed', null, '  bella   koh ', 'P4'))), { name: 'bella koh', level: 'P4' });
+  assert.deepEqual(JSON.parse(JSON.stringify(P.requestBody('typed', null, 'Bo Lee', 'Sec 1'))), { name: 'Bo Lee', level: 'P5' });
+  assert.equal(P.requestBody('typed', null, '1', 'P4'), null);
+  assert.equal(P.requestBody('pick', null), null);
+  assert.equal(P.errorPlan({ code: 'request_gone' }), 'again');
+  assert.equal(P.errorPlan({ code: 'request_used' }), 'again');
+  assert.equal(P.errorPlan({ code: 'ask_teacher' }), 'say');
+  assert.equal(P.waitDelay(0), P.WAIT_MS);
+  assert.ok(P.waitDelay(1) > P.waitDelay(0) && P.waitDelay(9) <= 15000, 'slower after failures, never more than 15 s');
+  assert.equal(P.agoText(5000), 'Asked just now.');
+  assert.equal(P.agoText(3 * 60000), 'Asked 3 min ago.');
+  const R = P.REQUEST;
+  assert.match(R.button, /Request entry/);
+  assert.match(R.lead, /Request entry/);
+  assert.match(R.lead, /teacher lets you in/);
+  assert.match(R.waitHead, /Waiting for your teacher/);
+  assert.match(R.noLead, /Google/);
+  assert.ok(Object.isFrozen(R));
+  // The window: request → wait → the server's token only after a yes; closing takes the request back.
+  const askFn = src.slice(src.indexOf('function ask(kind'), src.indexOf('function paintWaiting('));
+  assert.match(askFn, /env\.call\('request', body\)/);
+  assert.ok(!/env\.signIn/.test(askFn), 'asking never signs in');
+  const waitFn = src.slice(src.indexOf('function paintWaiting('), src.indexOf('function paintDeclined('));
+  assert.match(waitFn, /env\.call\('wait', \{ request: req\.id \}\)/);
+  assert.match(waitFn, /status === 'approved' && res\.token\) \{ S\.req = null; return finish\(/);
+  assert.match(waitFn, /status === 'declined'/);
+  assert.match(waitFn, /status === 'expired'/);
+  const closeFn = src.slice(src.indexOf('function close() {'), src.indexOf('function clear(step)'));
+  assert.match(closeFn, /dropRequest\(\)/);
+  assert.match(src, /env\.call\('cancel', \{ request: req\.id \}\)/);
 });
 
 test('🏫 the start screen: two doors, Google the main one; the top bar and the signed-in label say centre', () => {
@@ -249,14 +251,14 @@ test('🏫 the start screen: two doors, Google the main one; the top bar and the
   assert.ok(online > 0 && centre > online, 'the online door comes first');
   assert.match(box, /<button class="btn btnPrimary" id="emptyGoogleBtn" type="button">Sign in with Google<\/button>/);
   assert.match(box, /<button class="btn" id="emptyGuestBtn" type="button">Centre guest sign-in<\/button>/, 'guest is the plain button, not the bright one');
-  assert.match(box, /Only while you are sitting in the classroom/);
+  assert.match(box, /Only while you are sitting in the classroom\. You ask, and your teacher lets you in\./);
   const glue = html.slice(html.indexOf('👋 Guest sign-in — glue'), html.indexOf('End guest sign-in glue'));
   assert.match(glue, /\$\('emptyGoogleBtn'\)/);
   assert.match(glue, /addEventListener\('click', function \(\) \{ signIn\(\); \}\)/);
   assert.match(html, /gBtn\.textContent = '🏫 Centre guest';/);
   assert.match(html, /gBtn\.title = 'Only for students sitting in class at the centre\. Learning online\? Use Sign in with Google\.';/);
   assert.match(html, /role\.textContent = '🏫 Centre guest · ' \+ role\.textContent;/);
-  assert.match(html, /<link rel="stylesheet" href="guest-signin\.css\?v=1\.250\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="guest-signin\.css\?v=1\.255\.0">/);
   const m = /var APP_VERSION = 'v1\.(\d+)\.\d+'/.exec(html);
-  assert.ok(m && +m[1] >= 250, 'APP_VERSION is v1.250.0 or later');
+  assert.ok(m && +m[1] >= 255, 'APP_VERSION is v1.255.0 or later');
 });

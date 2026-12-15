@@ -1259,6 +1259,15 @@ test('🧪 a demo and a real class run side by side without touching each other'
 const anon2 = { uid: 'anon2', firebase: { sign_in_provider: 'anonymous' } };
 // Wednesday 13 January 2027, 5:20pm in Singapore: WED-2 is on.
 const WED_1720 = Date.UTC(2027, 0, 13, 9, 20);
+// 🙋 v1.255.0: a guest asks, the teacher says yes, the same device collects.
+// Returns the refusal when the ask itself is refused, else the collect answer.
+async function letIn(h, body, as) {
+  const ask = await h.call({ action: 'guest', op: 'request', ...body }, { as });
+  if (ask.statusCode !== 200) return ask;
+  const yes = await h.call({ action: 'guestreq', op: 'approve', id: ask.body.request.id }, { as: teacherUser });
+  assert.equal(yes.body.changed, 1, 'the teacher let them in');
+  return h.call({ action: 'guest', op: 'wait', request: ask.body.request.id }, { as });
+}
 
 test('👋 the lesson a guest signs in to: the clock\'s slot, the later lesson where two meet, children only', () => {
   // 4:55pm: WED-1's last half hour and WED-2's early door meet; WED-2 wins.
@@ -1315,12 +1324,12 @@ test('👋 the list: this lesson\'s children only, names only, nothing outside a
   assert.equal(early.body.open, false);
   assert.equal(early.body.next.slot, 'WED-2');
   assert.match(early.body.message, /starts at 5:00pm/);
-  assert.equal((await h.call({ action: 'guest', code: '3131', op: 'enter', id: 'famA_sA1' }, { as: anonUser })).body.error.code, 'no_lesson');
+  assert.equal((await letIn(h, { id: 'famA_sA1' }, anonUser)).body.error.code, 'no_lesson');
 });
 
 test('👋 picking a name signs in as that child, marks them here, and never overrides a hand mark', async () => {
   const h = harness({ clock: { t: WED_1720 } });
-  const res = await h.call({ action: 'guest', code: '3131', op: 'enter', id: 'famA_sA1' }, { as: anonUser });
+  const res = await letIn(h, { id: 'famA_sA1' }, anonUser);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.uid, 'office-famA-sA1');
   assert.deepEqual(h.minted, [{ uid: 'office-famA-sA1', claims: { officePass: true, officeId: 'famA_sA1', guest: true } }]);
@@ -1335,26 +1344,26 @@ test('👋 picking a name signs in as that child, marks them here, and never ove
   assert.equal(att.marks['WED-2__famA_sA1'].by, 'guest');
   // An absent mark the office made by hand stands.
   h.db.store.set('officeSettings/attend-2027-01-13', { ...att, marks: { 'WED-2__famB_sB1': { s: 'absent', by: 'office', at: 1 } } });
-  const ethan = await h.call({ action: 'guest', code: '3131', op: 'enter', id: 'famB_sB1' }, { as: anon2 });
+  const ethan = await letIn(h, { id: 'famB_sB1' }, anon2);
   assert.equal(ethan.body.marked, false);
   assert.equal(h.db.store.get('officeSettings/attend-2027-01-13').marks['WED-2__famB_sB1'].s, 'absent');
   // A child of another lesson, a child who left, nonsense, the teacher.
-  assert.equal((await h.call({ action: 'guest', code: '3131', op: 'enter', id: 'famC_sC2' }, { as: anonUser })).body.error.code, 'wrong_list');
-  assert.equal((await h.call({ action: 'guest', code: '3131', op: 'enter', id: 'famA_sA2' }, { as: anonUser })).body.error.code, 'not_on_roster');
-  assert.equal((await h.call({ action: 'guest', code: '3131', op: 'enter', id: '../x' }, { as: anonUser })).body.error.code, 'pick_required');
-  assert.equal((await h.call({ action: 'guest', code: '3131', op: 'enter', id: 'famA_sA1' }, { as: teacherUser })).body.error.code, 'teacher_pass');
+  assert.equal((await letIn(h, { id: 'famC_sC2' }, anonUser)).body.error.code, 'wrong_list');
+  assert.equal((await letIn(h, { id: 'famA_sA2' }, anonUser)).body.error.code, 'not_on_roster');
+  assert.equal((await letIn(h, { id: '../x' }, anonUser)).body.error.code, 'pick_required');
+  assert.equal((await letIn(h, { id: 'famA_sA1' }, teacherUser)).body.error.code, 'teacher_pass');
 });
 
 test('👋 a typed name: a make-up child is themselves, anyone else is added for today and listed again', async () => {
   const h = harness({ clock: { t: WED_1720 } });
   // Zoe is in FRI-2: typing her name exactly signs her in as herself (a make-up).
-  const zoe = await h.call({ action: 'guest', code: '3131', op: 'add', name: '  zoe   ng ' }, { as: anonUser });
+  const zoe = await letIn(h, { name: '  zoe   ng ' }, anonUser);
   assert.equal(zoe.body.uid, 'office-famC-sC2');
   assert.equal(zoe.body.me.kind, 'makeup');
   // Two Ethan Lims: never guessed.
-  assert.equal((await h.call({ action: 'guest', code: '3131', op: 'add', name: 'Ethan Lim' }, { as: anonUser })).body.error.code, 'name_ambiguous');
+  assert.equal((await letIn(h, { name: 'Ethan Lim' }, anonUser)).body.error.code, 'name_ambiguous');
   // A walk-in.
-  const bella = await h.call({ action: 'guest', code: '3131', op: 'add', name: 'Bella Koh' }, { as: anonUser });
+  const bella = await letIn(h, { name: 'Bella Koh' }, anonUser);
   assert.equal(bella.statusCode, 200);
   assert.match(bella.body.uid, /^guest-20270113-[a-f0-9]{12}$/);
   assert.equal(bella.body.me.kind, 'added');
@@ -1369,19 +1378,19 @@ test('👋 a typed name: a make-up child is themselves, anyone else is added for
   // Listed for this lesson now; picking it is the same account.
   const list = await h.call({ action: 'guest', op: 'list' }, { as: anon2 });
   assert.deepEqual(list.body.temps.map(t => t.label), ['Bella Koh']);
-  const again = await h.call({ action: 'guest', code: '3131', op: 'enter', id: list.body.temps[0].id }, { as: anon2 });
+  const again = await letIn(h, { id: list.body.temps[0].id }, anon2);
   assert.equal(again.body.uid, bella.body.uid);
   // Typing the same name again is the same child, not a second one.
-  const typed = await h.call({ action: 'guest', code: '3131', op: 'add', name: 'bella koh' }, { as: anon2 });
+  const typed = await letIn(h, { name: 'bella koh' }, anon2);
   assert.equal(typed.body.uid, bella.body.uid);
   // A chosen level is kept (P3 is Science only).
-  const kid = await h.call({ action: 'guest', code: '3131', op: 'add', name: 'Chen Wei', level: 'P3' }, { as: anon2 });
+  const kid = await letIn(h, { name: 'Chen Wei', level: 'P3' }, anon2);
   assert.equal(kid.body.me.level, 'P3');
   assert.equal(kid.body.me.subject, 'science');
   // A device may add only a few names a day.
-  for (let i = 0; i < lc.GUEST_ADDS_PER_UID - 1; i++) assert.equal((await h.call({ action: 'guest', code: '3131', op: 'add', name: 'Walk In ' + 'abcdef'[i] }, { as: anonUser })).statusCode, 200);
-  assert.equal((await h.call({ action: 'guest', code: '3131', op: 'add', name: 'One More' }, { as: anonUser })).body.error.code, 'guest_wait');
-  assert.equal((await h.call({ action: 'guest', code: '3131', op: 'add', name: '1' }, { as: anon2 })).body.error.code, 'name_required');
+  for (let i = 0; i < lc.GUEST_ADDS_PER_UID - 1; i++) assert.equal((await letIn(h, { name: 'Walk In ' + 'abcdef'[i] }, anonUser)).statusCode, 200);
+  assert.equal((await letIn(h, { name: 'One More' }, anonUser)).body.error.code, 'guest_wait');
+  assert.equal((await letIn(h, { name: '1' }, anon2)).body.error.code, 'name_required');
   // Tomorrow the added names are gone.
   h.clock.t += 86400000;
   const fri = await h.call({ action: 'guest', op: 'list' }, { as: anon2 });
@@ -1406,63 +1415,147 @@ test('👋 the teacher can switch guest sign-in off; the live class preselects a
   assert.equal(r.body.suggestTrial, 'Bella Koh');
 });
 
-/* ---------- 🔑 the teacher's guest password (v1.227.0) ---------- */
-
-test('🔑 the password check: default 3131, a teacher\'s own as a keyed hash, a day ticket', () => {
-  const M = 'm'.repeat(32);
-  assert.equal(lc.GUEST_CODE_DEFAULT, '3131');
-  assert.equal(lc.cleanGuestCode(' 31 31 '), '3131');
-  assert.equal(lc.cleanGuestCode('313'), '');
-  assert.equal(lc.cleanGuestCode('31a1'), '');
-  assert.equal(lc.cleanGuestCode('123456789'), '');
-  const def = lc.guestCodeMacOf(null, M);
-  assert.equal(def, lc.guestCodeMac('3131', M));
-  assert.notEqual(lc.guestCodeMac('3131', M), lc.guestCodeMac('3131', 'n'.repeat(32)), 'keyed by the server secret');
-  assert.equal(lc.guestCodeCheck({ code: '3131' }, def, '2027-01-13', M).ok, true);
-  assert.equal(lc.guestCodeCheck({ code: '3132' }, def, '2027-01-13', M).reason, 'code_wrong');
-  assert.equal(lc.guestCodeCheck({}, def, '2027-01-13', M).reason, 'code_required');
-  const own = lc.guestCodeMac('8642', M);
-  assert.equal(lc.guestCodeMacOf({ mac: own }, M), own);
-  assert.equal(lc.guestCodeCheck({ code: '3131' }, own, '2027-01-13', M).ok, false, 'the default stops working once changed');
-  const ticket = lc.guestTicket('2027-01-13', own, M);
-  assert.equal(lc.guestCodeCheck({ ticket }, own, '2027-01-13', M).via, 'ticket');
-  assert.equal(lc.guestCodeCheck({ ticket }, own, '2027-01-14', M).ok, false, 'a ticket dies at midnight');
-  assert.equal(lc.guestCodeCheck({ ticket }, def, '2027-01-13', M).ok, false, 'and when the password changes');
-  assert.deepEqual(lc.guestCodePublic(null), { custom: false, at: 0 });
-  assert.deepEqual(lc.guestCodePublic({ mac: own, at: 5, custom: true }), { custom: true, at: 5 });
+/* ---------- 🙋 a guest waits for the teacher's yes (v1.255.0) ----------
+   Zhi Kai, 16 Dec 2026: "Have a pop up to request signing in rather than have
+   a password … They enter their name then click request entry then click
+   approve." and "Just scrap the password system." */
+test('🙋 the request store: a day at a time, malformed rows dropped, expiry on the server\'s clock', () => {
+  const day = '2027-01-13';
+  const r = { uid: 'anon1', op: 'enter', id: 'famA_sA1', name: 'Amy Tan', level: 'p5', note: 'list', slot: 'WED-2', slotLabel: 'Wed 5pm', at: 1000, status: 'waiting' };
+  const doc = { day, list: { 'req-aaaaaaaaaaaa': r, 'req-bbbbbbbbbbbb': { ...r, op: 'enter', id: '../x' }, 'nonsense': r,
+    'req-cccccccccccc': { ...r, name: '1' }, 'req-dddddddddddd': { ...r, status: 'maybe' } }, asks: { anon1: 2, anon2: 'x' } };
+  const clean = lc.cleanGuestRequests(doc, day);
+  assert.deepEqual(Object.keys(clean.list), ['req-aaaaaaaaaaaa']);
+  assert.equal(clean.list['req-aaaaaaaaaaaa'].level, 'P5');
+  assert.deepEqual(clean.asks, { anon1: 2 });
+  assert.deepEqual(lc.cleanGuestRequests(doc, '2027-01-14'), { day: '2027-01-14', list: {}, asks: {} }, 'a new day starts empty');
+  const one = clean.list['req-aaaaaaaaaaaa'];
+  assert.equal(lc.guestRequestState(one, 1000 + lc.GUEST_REQ_WAIT_MS), 'waiting');
+  assert.equal(lc.guestRequestState(one, 1001 + lc.GUEST_REQ_WAIT_MS), 'expired');
+  assert.equal(lc.guestRequestState({ ...one, status: 'approved', decidedAt: 5000 }, 5000 + lc.GUEST_REQ_CLAIM_MS + 1), 'expired');
+  assert.equal(lc.guestRequestState(null, 0), 'gone');
+  const rows = lc.guestRequestRows({ list: { 'req-bbbbbbbbbbbb': { ...one, at: 900, name: 'Bella Koh' }, 'req-aaaaaaaaaaaa': one,
+    'req-cccccccccccc': { ...one, status: 'declined' } } }, 2000);
+  assert.deepEqual(rows.map(x => x.name), ['Bella Koh', 'Amy Tan'], 'oldest first, waiting only');
+  assert.equal(JSON.stringify(rows).includes('anon1'), false, 'the teacher is never sent a device\'s uid');
+  assert.equal(lc.guestRequestPoll(rows, false, true), lc.GUEST_REQ_POLL.busy);
+  assert.equal(lc.guestRequestPoll([], true, true), lc.GUEST_REQ_POLL.lesson);
+  assert.equal(lc.guestRequestPoll([], false, true), lc.GUEST_REQ_POLL.quiet);
+  assert.equal(lc.guestRequestPoll(rows, true, false), lc.GUEST_REQ_POLL.off);
+  assert.equal('GUEST_CODE_DEFAULT' in lc || 'guestCodeCheck' in lc || 'guestTicket' in lc, false, 'the password is gone');
 });
 
-test('🔑 a guest needs the teacher\'s password; misses are counted; the teacher can change it', async () => {
+test('🙋 a child asks, the teacher sees the name in the pop-up, says yes, and only that device is let in — once', async () => {
   const h = harness({ clock: { t: WED_1720 } });
-  const list = await h.call({ action: 'guest', op: 'list' }, { as: anonUser });
-  assert.equal(list.statusCode, 200, 'the list needs no password');
-  assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1' }, { as: anonUser })).body.error.code, 'code_required');
-  assert.equal((await h.call({ action: 'guest', op: 'add', name: 'Zoe Ng' }, { as: anonUser })).body.error.code, 'code_required');
-  assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1', code: '1234' }, { as: anonUser })).body.error.code, 'code_wrong');
-  assert.equal(h.minted.length, 0, 'no token without the password');
-  const ok = await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1', code: '3131' }, { as: anonUser });
-  assert.equal(ok.statusCode, 200);
-  assert.match(ok.body.ticket, /^[A-Za-z0-9_-]{32}$/);
-  // The ticket stands in for the password on this device today.
-  const again = await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1', ticket: ok.body.ticket }, { as: anon2 });
-  assert.equal(again.statusCode, 200);
-  // The teacher changes it: stored as a hash only, the old one and old tickets stop.
-  const set = await h.call({ action: 'settings', guestCode: '2468' }, { as: teacherUser });
-  assert.deepEqual(set.body.guestCode.custom, true);
-  const stored = h.db.store.get('ansKeyLiveClassConfig/guestCode');
-  assert.equal(JSON.stringify(stored).includes('2468'), false, 'never the password in plain text');
-  assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1', code: '3131' }, { as: anonUser })).body.error.code, 'code_wrong');
-  assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1', ticket: ok.body.ticket }, { as: anonUser })).body.error.code, 'code_required');
-  assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1', code: '2468' }, { as: anonUser })).statusCode, 200);
-  assert.equal((await h.call({ action: 'settings', guestCode: '12' }, { as: teacherUser })).body.error.code, 'bad_code');
-  assert.equal((await h.call({ action: 'settings', guestCode: '1111' }, { as: anonUser })).body.error.code, 'teacher_only');
-  const status = await h.call({ action: 'status' }, { as: teacherUser });
-  assert.equal(status.body.guestCode.custom, true);
-  // Misses are counted: past the limit even the right password waits.
-  for (let i = 0; i < lc.GUEST_CODE_LIMITS.perUid; i++) await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1', code: '0000' }, { as: anon2 });
-  assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1', code: '2468' }, { as: anon2 })).body.error.code, 'code_wait');
-  h.clock.t += lc.GUEST_CODE_LIMITS.windowMs + 1000;
-  assert.equal((await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1', code: '2468' }, { as: anon2 })).statusCode, 200);
+  const ask = await h.call({ action: 'guest', op: 'request', id: 'famA_sA1' }, { as: anonUser });
+  assert.equal(ask.statusCode, 200);
+  assert.match(ask.body.request.id, lc.GUEST_REQ_RE);
+  assert.equal(ask.body.request.status, 'waiting');
+  assert.equal(ask.body.request.name, 'Amy Tan');
+  assert.equal(h.minted.length, 0, 'asking signs nobody in');
+  // The teacher's pop-up.
+  const pop = await h.call({ action: 'guestreq' }, { as: teacherUser });
+  assert.equal(pop.statusCode, 200);
+  assert.deepEqual(pop.body.requests.map(r => [r.name, r.note, r.level]), [['Amy Tan', 'list', 'P5']]);
+  assert.match(pop.body.requests[0].slotLabel, /Wed/);
+  assert.equal(pop.body.pollMs, lc.GUEST_REQ_POLL.busy);
+  assert.equal(JSON.stringify(pop.body).includes('anon1'), false);
+  // Still waiting; another device cannot collect it; a student cannot answer it.
+  assert.equal((await h.call({ action: 'guest', op: 'wait', request: ask.body.request.id }, { as: anonUser })).body.status, 'waiting');
+  assert.equal((await h.call({ action: 'guest', op: 'wait', request: ask.body.request.id }, { as: anon2 })).body.error.code, 'request_gone');
+  assert.equal((await h.call({ action: 'guestreq', op: 'approve', id: ask.body.request.id }, { as: anon2 })).body.error.code, 'teacher_only');
+  assert.equal((await h.call({ action: 'guestreq', op: 'approve', id: 'nonsense' }, { as: teacherUser })).body.error.code, 'invalid_request');
+  // Yes.
+  const yes = await h.call({ action: 'guestreq', op: 'approve', id: ask.body.request.id }, { as: teacherUser });
+  assert.equal(yes.body.changed, 1);
+  assert.deepEqual(yes.body.requests, []);
+  assert.equal(h.minted.length, 0, 'the yes itself signs nobody in: the device collects it');
+  assert.equal((await h.call({ action: 'guest', op: 'wait', request: ask.body.request.id }, { as: anon2 })).body.error.code, 'request_gone');
+  const got = await h.call({ action: 'guest', op: 'wait', request: ask.body.request.id }, { as: anonUser });
+  assert.equal(got.statusCode, 200);
+  assert.equal(got.body.status, 'approved');
+  assert.equal(got.body.uid, 'office-famA-sA1');
+  assert.equal(got.body.me.name, 'Amy Tan');
+  assert.deepEqual(h.minted, [{ uid: 'office-famA-sA1', claims: { officePass: true, officeId: 'famA_sA1', guest: true } }]);
+  // Once.
+  assert.equal((await h.call({ action: 'guest', op: 'wait', request: ask.body.request.id }, { as: anonUser })).body.error.code, 'request_used');
+  assert.equal(h.minted.length, 1);
+  // A yes said twice changes nothing.
+  assert.equal((await h.call({ action: 'guestreq', op: 'approve', id: ask.body.request.id }, { as: teacherUser })).body.changed, 0);
+});
+
+test('🙋 no, cancel, asking again, running out of time, and let all in', async () => {
+  const h = harness({ clock: { t: WED_1720 } });
+  // Declined: the device is told, nobody is signed in.
+  const a = await h.call({ action: 'guest', op: 'request', name: 'Bella Koh' }, { as: anonUser });
+  assert.equal(a.body.request.note, 'new');
+  const no = await h.call({ action: 'guestreq', op: 'decline', id: a.body.request.id }, { as: teacherUser });
+  assert.equal(no.body.changed, 1);
+  assert.equal((await h.call({ action: 'guest', op: 'wait', request: a.body.request.id }, { as: anonUser })).body.status, 'declined');
+  assert.equal(h.minted.length, 0);
+  // Asking again replaces this device's own waiting request.
+  const b1 = await h.call({ action: 'guest', op: 'request', name: 'Bella Koh', level: 'P4' }, { as: anonUser });
+  const b2 = await h.call({ action: 'guest', op: 'request', name: 'Bella Koh', level: 'P4' }, { as: anonUser });
+  let pop = await h.call({ action: 'guestreq' }, { as: teacherUser });
+  assert.deepEqual(pop.body.requests.map(r => r.id), [b2.body.request.id]);
+  assert.equal(pop.body.requests[0].level, 'P4');
+  assert.equal((await h.call({ action: 'guest', op: 'wait', request: b1.body.request.id }, { as: anonUser })).body.status, 'cancelled');
+  // The child cancels.
+  assert.equal((await h.call({ action: 'guest', op: 'cancel', request: b2.body.request.id }, { as: anonUser })).body.status, 'cancelled');
+  pop = await h.call({ action: 'guestreq' }, { as: teacherUser });
+  assert.deepEqual(pop.body.requests, []);
+  // A make-up child typed in, and a name added earlier, say so.
+  const zoe = await h.call({ action: 'guest', op: 'request', name: 'zoe ng' }, { as: anonUser });
+  assert.equal(zoe.body.request.note, 'makeup');
+  // Nobody answers for ten minutes: it runs out, and a late yes changes nothing.
+  h.clock.t += lc.GUEST_REQ_WAIT_MS + 1000;
+  assert.equal((await h.call({ action: 'guest', op: 'wait', request: zoe.body.request.id }, { as: anonUser })).body.status, 'expired');
+  assert.deepEqual((await h.call({ action: 'guestreq' }, { as: teacherUser })).body.requests, []);
+  assert.equal((await h.call({ action: 'guestreq', op: 'approve', id: zoe.body.request.id }, { as: teacherUser })).body.changed, 0);
+  // ✓ Let all in.
+  h.clock.t = WED_1720 + 60000;
+  const x = await h.call({ action: 'guest', op: 'request', id: 'famA_sA1' }, { as: anonUser });
+  const y = await h.call({ action: 'guest', op: 'request', id: 'famB_sB1' }, { as: anon2 });
+  const all = await h.call({ action: 'guestreq', op: 'approve', all: true }, { as: teacherUser });
+  assert.equal(all.body.changed, 2);
+  assert.equal((await h.call({ action: 'guest', op: 'wait', request: x.body.request.id }, { as: anonUser })).body.uid, 'office-famA-sA1');
+  assert.equal((await h.call({ action: 'guest', op: 'wait', request: y.body.request.id }, { as: anon2 })).body.uid, 'office-famB-sB1');
+  // A typed make-up collected after the yes is that child, as before.
+  const z = await letIn(h, { name: 'Zoe Ng' }, anonUser);
+  assert.equal(z.body.uid, 'office-famC-sC2');
+  assert.equal(z.body.me.kind, 'makeup');
+});
+
+test('🙋 a device may ask only so often; the pop-up asks slowly outside a lesson; old pages are told to reload', async () => {
+  const h = harness({ clock: { t: WED_1720 } });
+  for (let i = 0; i < lc.GUEST_REQ_PER_UID; i++) assert.equal((await h.call({ action: 'guest', op: 'request', id: 'famA_sA1' }, { as: anonUser })).statusCode, 200);
+  assert.equal((await h.call({ action: 'guest', op: 'request', id: 'famA_sA1' }, { as: anonUser })).body.error.code, 'request_wait');
+  // A wrong pick is refused at once and is never counted or shown.
+  assert.equal((await h.call({ action: 'guest', op: 'request', id: 'famC_sC2' }, { as: anon2 })).body.error.code, 'wrong_list');
+  assert.equal((await h.call({ action: 'guest', op: 'request', name: 'Ethan Lim' }, { as: anon2 })).body.error.code, 'name_ambiguous');
+  assert.equal((await h.call({ action: 'guestreq' }, { as: teacherUser })).body.requests.length, 1);
+  // A page from before still sends a password: it is told to reload, and nobody is let in.
+  const old = await h.call({ action: 'guest', op: 'enter', id: 'famA_sA1', code: '3131' }, { as: anon2 });
+  assert.equal(old.statusCode, 410);
+  assert.equal(old.body.error.code, 'ask_teacher');
+  assert.equal((await h.call({ action: 'guest', op: 'add', name: 'Bella Koh', code: '3131' }, { as: anon2 })).body.error.code, 'ask_teacher');
+  assert.equal(h.minted.length, 0);
+  // A password sent to settings is ignored and stored nowhere.
+  assert.equal((await h.call({ action: 'settings', guestCode: '2468' }, { as: teacherUser })).statusCode, 200);
+  assert.equal(h.db.store.get('ansKeyLiveClassConfig/guestCode'), undefined);
+  assert.equal((await h.call({ action: 'status' }, { as: teacherUser })).body.guestCode, undefined);
+  // Outside a lesson the pop-up asks once a minute; switched off, every five.
+  const h2 = harness({ clock: { t: Date.UTC(2027, 0, 13, 1, 0) } });
+  const quiet = await h2.call({ action: 'guestreq' }, { as: teacherUser });
+  assert.deepEqual(quiet.body.requests, []);
+  assert.equal(quiet.body.pollMs, lc.GUEST_REQ_POLL.quiet);
+  const h3 = harness({ clock: { t: WED_1720 } });
+  assert.equal((await h3.call({ action: 'guestreq' }, { as: teacherUser })).body.pollMs, lc.GUEST_REQ_POLL.lesson);
+  await h3.call({ action: 'settings', guestOn: false }, { as: teacherUser });
+  const off = await h3.call({ action: 'guestreq' }, { as: teacherUser });
+  assert.equal(off.body.guestOn, false);
+  assert.equal(off.body.pollMs, lc.GUEST_REQ_POLL.off);
+  assert.equal((await h3.call({ action: 'guest', op: 'request', id: 'famA_sA1' }, { as: anonUser })).body.error.code, 'guest_off');
 });
 
 /* ---------- 📒 v1.229.0: every child's live questions and mistakes, on their own record ---------- */
@@ -1634,7 +1727,7 @@ test('🎟 a child /office has no level for is given the lesson\'s, so the profi
   const h = harness({ clock: { t: WED_1720 } });
   const fam = h.db.store.get('officeFamilies/famA');
   h.db.store.set('officeFamilies/famA', { ...fam, students: fam.students.map(s => s.id === 'sA1' ? { ...s, level: '' } : s) });
-  const res = await h.call({ action: 'guest', code: '3131', op: 'enter', id: 'famA_sA1' }, { as: anonUser });
+  const res = await letIn(h, { id: 'famA_sA1' }, anonUser);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.me.level, 'P5', 'the lesson (WED-2, P5 Science) decides');
   assert.equal(res.body.me.subject, 'science');

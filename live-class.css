@@ -1112,12 +1112,6 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 }
 @media print { .vcPv { display: none; } }
 
-/* 🔑 v1.227.0: the guest password, in the teacher's options */
-.vcGuestCode { flex-wrap: wrap; cursor: default; justify-content: space-between; }
-.vcGuestCodeNote { flex: 1 1 220px; }
-.vcGuestCodeLine { display: inline-flex; gap: 8px; align-items: center; }
-.vcGuestCodeIn { width: 9.5em; padding: 8px 10px; font-size: 16px; letter-spacing: 0.2em; border: 1.5px solid var(--line, #ececea); border-radius: 10px; background: var(--bg, #fff); color: inherit; }
-
 /* =====================================================================
    😀 v1.229.0: Zoom's basics in the live class
    Reactions, "how I'm doing", the gallery, who is talking, the ⚙

@@ -18,13 +18,15 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
-## 🏫 Guest sign-in is centre only, and says so (v1.250.0)
+## 🙋 Guests ask; the teacher lets them in. The guest password is GONE (v1.255.0)
 
-- Zhi Kai: online students were using 👋 Guest sign-in, which is for children sitting in class at the centre. Make it clearer.
-- **Words**: `GuestSignIn.pure.CENTRE_ONLY` (frozen) holds every centre-only line the window shows; tests read the same object. Never write a guest line that promises "no parent login" — it read as an invitation to online students.
-- **The window** (`guest-signin.js`): `open()` → `paintPlace()` ("Where are you right now?", `.gsPlaceBtn[data-place=centre|online]`) unless `placeAsked(env.ticket())` is false (a remembered day ticket = the teacher approved this device today). `choosePlace` → `load()` (centre) or `paintOnline()` (online: `toGoogle`, back to the question). Neither question screen calls `env.call`. `clear(step)` sets `.gsCard[data-step]`; the `.gsOnly` strip (with `.gsOnlyGoogle`) shows on every step but `place` / `online`.
-- **The page** (`index.html`): `#emptyGuest` is two doors (`.emptyDoorOnline` with `#emptyGoogleBtn` btnPrimary → `signIn()`; `.emptyDoorCentre` with `#emptyGuestBtn`, plain). Top bar `🏫 Centre guest`; signed-in label `🏫 Centre guest · …`. `#emptyState p` outranks `.emptyGuest p`, so door styles are scoped `#emptyState .emptyGuest …`.
-- Run `node --test tools/guest-signin-tests.mjs` and `node tools/guest-signin-check.mjs` (browser checks call `atCentre(page)` after opening the window on a device with no ticket).
+- Zhi Kai: "Have a pop up to request signing in rather than have a password … They enter their name then click request entry then click approve." and "Just scrap the password system." Never bring back a password, a day ticket or a "Where are you?" question: the teacher's yes is the gate.
+- **Server** (`functions/live-class.js`): action `guest` ops `list` / `request` / `wait` / `cancel`; `enter` / `add` answer 410 `ask_teacher` (old cached pages). `request` checks the pick with `guestRequestTarget` (tapped id → `enter`; typed name stays `add`, resolved again at collection) and files ONE request per device uid in `ansKeyLiveClassState/guestRequests` (`cleanGuestRequests`, reset each SG day, `GUEST_REQ_MAX`, `GUEST_REQ_PER_UID`, a device's earlier waiting request is cancelled) through `changeGuestRequests` (a transaction; get/set on the tests' fake). `wait`: only `r.uid === actor.uid`; `guestRequestState` (expiry `GUEST_REQ_WAIT_MS` / `GUEST_REQ_CLAIM_MS`); an approval is marked `done` BEFORE `guestSignIn(op, …, {slot: request's slot})`, so one yes = one token. Teacher action `guestreq` (TEACHER_ACTIONS) ops `list` (`guestRequestRows`: never a uid; `pollMs` = `guestRequestPoll`) / `approve` / `decline` (`id` or `all: true`). `settings` ignores `guestCode`; `status` has no `guestCode`.
+- **Child** (`guest-signin.js`): `REQUEST` words, `requestBody`, `ask()` → `paintWaiting` (polls `wait` with `waitDelay`; offline / 5xx keep waiting) → `finish` on `approved` + token, `paintDeclined`, `paintExpired` (Ask again); `dropRequest()` in `close()` and Cancel (`backToList`). `CENTRE_ONLY` (title + `.gsOnly` strip) stays.
+- **Teacher** (`guest-requests.js` / `.css`, `window.GuestRequests`): `pure` = `cleanRows` (the one door), `rowLine` / `NOTE_WORDS`, `nextDelay`, `newIds`, `titleFor`; `create(env)` polls only while `env.teacher()`, `.grBox` / `#guestReqPill` z 4500 (above the live lesson 4200, share menu 4360, QR 4400), chime on a new id (`polymath.guestRequests.sound.v1`), keys stop at the box. Glue `🙋 Children asking to join — glue` (`guestReqTeacher` = `wheelTeacher`, `guestReqCall` refuses BEFORE `liveClassCall`, which would sign a signed-out page in anonymously; `guestReqInit`, `guestReqRoleChanged` beside `guestSignInRoleChanged`).
+- Start screen (`#emptyGuest`) keeps v1.250.0's two doors (`#emptyGoogleBtn` main, `#emptyGuestBtn` plain); top bar `🏫 Centre guest`.
+- Run `npm --prefix functions test`, `node --test tools/guest-signin-tests.mjs tools/guest-requests-tests.mjs` and `node tools/guest-signin-check.mjs` (one page plays both sides: `wheelTeacher` stubbed, one fake server; ask → pop-up → ✓ Let in signs in; ✕ Decline; Cancel; expired → Ask again; Escape cancels; ✓ Let all in; ▁ pill; phone).
+
 ## 🖥 Share menu: pick the screen, window or tab, and switch while sharing (v1.253.0)
 
 - Zhi Kai: "when I share screen, they do not allow me to select the screen. There was a missing button to select that screen." The big Share buttons (`#classShareBtn`, the window's `.vcShare`) called `startShare` with `shareConstraints()` = `preferCurrentTab: true`, so Chrome showed only "Share this tab?" with nothing to pick; the full chooser was the smaller `.vcWinShare`, hidden in the Small window.
@@ -409,25 +411,15 @@ toolbar were cluttered (the toolbar's ⋯ More menu is its own change).
 - Server: `guestEnterRoster` gives a child /office has no level for the lesson's level (`slotLevelSubject`), else P5.
 - Run `node --test tools/guest-signin-tests.mjs`, `npm --prefix functions test`, `node tools/guest-signin-check.mjs`.
 
-## 🔑 Guest password and no registration for guests (v1.227.0)
+## 🔑 Guest password (REMOVED in v1.255.0) and no registration for guests (v1.227.0)
 
-- **Server** (`functions/live-class.js`): `enter` / `add` (never `list`) need `guestApproval` → `guestCodeCheck(body, mac,
-  day, master)`: a `ticket` for today (`guestTicket` = HMAC over the SG day + the password's MAC) or `code`
-  (`cleanGuestCode`, 4–8 digits) against `guestCodeMacOf(ansKeyLiveClassConfig/guestCode)` — the teacher's own MAC, else
-  `GUEST_CODE_DEFAULT` '3131' (public code: the teacher is told to change it). Keyed by HKDF(`GUEST_CODE_INFO`) from the
-  server secret; the plain password is never stored. Misses counted in `ansKeyLiveClassState/guestCodeTries`
-  (`GUEST_CODE_LIMITS`); `code_required` / `code_wrong` / `code_wait`. Success returns `ticket`. `settings` takes
-  `guestCode` (teacher); `settings` and teacher `status` return `guestCode: guestCodePublic` (`{custom, at}`, never the hash).
+- **The password is gone (v1.255.0)**: `guestApproval`, `guestCodeCheck`, `GUEST_CODE_*`, the tickets and `guestCodeTries` were removed; the teacher approves each request instead (see 🙋 v1.255.0). The rest of this section still holds.
 - **My Hero** (`hero-service.js` `isGuestToken`, `hero-repository.js` `guestOwns` / `guestView`): a custom token with
   `guest`+`officePass` (`office-…`) or `guestPass` (`guest-<yyyymmdd>-<hex>`) is an actor with `guest: true`. A guest
   `claim` is approved at once as `accounts/{uid} = {studentId, status:'approved', guest:true}` and NEVER writes
   `profile.claim` (the child's Google account can still claim it); `me` / `configure` accept `guestOwns`; `cancelClaim`
   drops the guest's account doc; `catalog` says `guest: true` and `student-heroes.js` lets every name be picked
   (`guestSlotGuess` preselects the lesson). Ordinary pupils still wait for approval.
-- **Client**: `guest-signin.js` `paintCode` (password box, digits only, "Remember until tonight") before any sign-in call
-  when no ticket is kept; a refused ticket is forgotten. The glue keeps only the ticket (`polymath.guestTicket.v1` =
-  `{day, ticket}`). `live-class.js` options: 🔑 Guest password (Change behind a confirm). Never put the password in the
-  page or the window.
 - Run `npm --prefix functions test`, `node --test tools/guest-signin-tests.mjs` and `node tools/guest-signin-check.mjs`.
 
 ## 👋 Guest sign-in for a lesson (v1.226.0)
