@@ -5,6 +5,13 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🎯 v1.260.0 — The class link opens only the live class, full screen
+
+- A child who comes by the class link (polymathlc.com.sg/live → Join, a personal link, a PIN or a trial link) now sees **only the class**, filling the screen, from "Opening your live class…" through the waiting room, "Who are you?", the lesson and the end. Ans Key behind it is hidden and cannot be pressed.
+- Every lesson control stays (mic, camera, hand, answers, messages, the bar's Leave). The four window sizes and the move handle are gone for these children, because there is nothing behind the class to go back to.
+- **The way out:** a red **Leave** button at the top right, always there. Leaving shows "You have left the class" with **Join the class again** and **Exit** (back to polymathlc.com.sg/live).
+- Unchanged: the teacher's window (even by the link), demo students, and a child who presses 🎥 Live class inside Ans Key.
+
 ## 🙋 v1.255.0 — Guests ask to join and the teacher lets them in (no more password)
 
 - Zhi Kai (16 Dec 2026): "Have a pop up to request signing in rather than have a password. When students use live lesson I will have a pop up that shows that someone is requesting to join if they never use log in. They enter their name then click request entry then click approve." Then: "Just scrap the password system."

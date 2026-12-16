@@ -18,6 +18,15 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🎯 /live opens ONLY the class, full screen (v1.260.0)
+
+- Zhi Kai: "When a student joins via polymathlc.com.sg/live, the live class opens in a window over the distracting AnsKey interface. Please change the student join experience so the live lesson and waiting room open full screen by default, without showing the surrounding AnsKey interface, which students don't need. Keep the necessary lesson controls and a clear way to exit."
+- **Focus** = a real student who came by the class link (`?live`, `?live=<code>`, `?live&pin`, `?live&trial=…`): `pure.focusFor(role, demo, linked)`; `env.focus()` (glue: `LIVE_OPEN`). The teacher (whatever the link), a demo student and a child who pressed 🎥 Live class inside Ans Key keep the window and its four sizes exactly as before.
+- **Client** (`live-class.js`): `S.focus` set in `show()`; `shownView()` and `setView` (`pure.focusView`) always give `full`; Escape folds nothing; `paintFocus()` toggles `html.vcFocusOn` while the window is up; `paintCloseBtn()` turns the ✕ into a red labelled button (`.vcFocusLeave`, `pure.focusLeaveWords`: "Leave", then "Exit" on the bye card; one word so it never changes under a finger). `close()` of a focused child shows `paintFocusExit()` ("You have left the class", `S.focusBye`, `.vcFocusRejoin` → `open()`, `.vcFocusExit` → `exitFocus()` → `env.exit()`).
+- **CSS** (`live-class.css` v1.260.0 tail): `html.vcFocusOn` / `html.vcFocusBoot` hide every `body > *` except `.vcWin` and `#toast` (visibility + pointer-events, so nothing behind can be seen or pressed); `vcFocusBoot:not(.vcFocusOn) body::after` is the white "Opening your live class…" cover; `[data-focus="1"]` hides `.vcViewSeg` / `.vcMoveGrip` / `.vcEdge`.
+- **Glue** (`index.html`): a head script adds `vcFocusBoot` for `?live` before the first paint; `liveFocusBootEnd()` lifts it once the class opens (or the teacher/demo/anonymous-failure/not-a-student paths, and a 20 s safety timer); `env.focus` / `env.exit` (`LIVE_EXIT_URL` = https://polymathlc.com.sg/live).
+- Run `node --test tools/live-class-tests.mjs`, `node tools/live-focus-check.mjs` (phone, iPad both ways, laptop: cover, waiting room, Who are you, Leave → bye → Join again → Exit, and the unchanged window/teacher) and `node tools/live-class-check.mjs` (2c: a child by the class link in the real lesson, full screen, Leave asks, Exit).
+
 ## 📅 /live always points at the nearest lesson (v1.257.0)
 
 - Zhi Kai: "I want /live to always be updated to the nearest upcoming lesson so students can always join." On 16 Dec 2026 a class was opened on a Wednesday for MON-1 (the start screen fell back to the first lesson on its list), so every child was told "This class is not on today" and the real lesson's waiting room could not open.

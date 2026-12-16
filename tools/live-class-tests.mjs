@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.257.0');
+  assert.equal(P.VERSION, '1.260.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.257\.0/);
+  assert.match(html, /live-class\.js\?v=1\.260\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -425,9 +425,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.257.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.260.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.255\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.260\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -1837,7 +1837,7 @@ test('🧪 the glue: the demo\'s own hidden place, swept, teacher only', () => {
   assert.equal(/liveClassAttachVideo|collection\('liveClass'\)/.test(demoBranch), false, 'a demo video goes on no worksheet and no lesson record');
   assert.ok(saved.indexOf('if (job.demo)') < saved.indexOf('liveClassAttachVideo'), 'the demo branch returns before a worksheet is touched');
   assert.match(glue, /demo: liveDemoStore,/);
-  assert.match(glue, /if \(r === 'teacher' && demoAsk\) \{ liveClass\.demoHere\(demoAsk\.name\); return; \}/, '?live&demo only for the teacher');
+  assert.match(glue, /if \(r === 'teacher' && demoAsk\) \{ liveFocusBootEnd\(\); liveClass\.demoHere\(demoAsk\.name\); return; \}/, '?live&demo only for the teacher');
 });
 
 /* ---------- 👁 Student view (v1.224.0) ---------- */
@@ -2910,4 +2910,57 @@ test('📅 the child at another day\'s class is sent to the waiting room, the te
   assert.match(src, /res && res\.open && !res\.wrongDay/);
   assert.match(src, /guess = defaultSlot\(list, guess, now\(\)\)/);
   assert.match(src, /Number\(m\.epoch\) === Number\(S\.epoch\) && m\.slot !== S\.slot/);
+});
+
+/* ---------- 🎯 /live opens ONLY the class, full screen (v1.260.0) ---------- */
+test('focus: only a real student who came by the class link', () => {
+  assert.equal(P.focusFor('student', false, true), true);
+  assert.equal(P.focusFor('student', false, false), false, 'opened from inside Ans Key: the window as before');
+  assert.equal(P.focusFor('student', true, true), false, 'a demo student keeps the window');
+  assert.equal(P.focusFor('teacher', false, true), false, 'the teacher is never focused, whatever the link');
+  assert.equal(P.focusFor('none', false, true), false);
+});
+
+test('focus: every size asked for is full screen; without focus nothing changes', () => {
+  ['bar', 'mini', 'float', 'full'].forEach(v => {
+    assert.equal(P.focusView(v, true), 'full');
+    assert.equal(P.focusView(v, false), v);
+  });
+});
+
+test('focus: the way-out button says what a press does', () => {
+  assert.deepEqual(plain(P.focusLeaveWords('live')), { label: 'Leave', title: 'Leave the class' });
+  assert.deepEqual(plain(P.focusLeaveWords('joining')), { label: 'Leave', title: 'Leave the class' });
+  assert.equal(P.focusLeaveWords('wait').label, 'Leave');
+  assert.equal(P.focusLeaveWords('pick').label, 'Leave');
+  assert.equal(P.focusLeaveWords('gate').label, 'Leave');
+  assert.equal(P.focusLeaveWords('closed').label, 'Exit');
+});
+
+test('focus: the window is wired to it (full view, no sizes, no Escape fold, the left screen)', () => {
+  const src = fs.readFileSync(new URL('../live-class.js', import.meta.url), 'utf8');
+  assert.match(src, /function shownView\(\) \{ if \(S\.focus\) return 'full';/);
+  assert.match(src, /S\.focus = focusFor\(S\.role, !!S\.demoAs, typeof env\.focus === 'function' && !!env\.focus\(\)\);/);
+  assert.match(src, /S\.view = cleanWinView\(focusView\(v, S\.focus\)\);/);
+  assert.match(src, /if \(S\.mode === 'live' && !S\.focus && S\.view !== 'bar' && S\.view !== 'mini'\) setView\('mini'\);/);
+  assert.match(src, /if \(S\.focus && !S\.demoAs && role\(\) === 'student'\) paintFocusExit\(\);/);
+  assert.match(src, /document\.documentElement\.classList\.toggle\('vcFocusOn'/);
+  assert.match(src, /'You have left the class'/);
+  assert.match(src, /if \(S\.focus && S\.focusBye\) \{ exitFocus\(\); return; \}/);
+  assert.match(src, /S\.focusBye = false;   \/\/ 🎯 v1\.260\.0/);
+});
+
+test('focus: the glue says who came by the link, where Exit goes, and lifts the cover', () => {
+  assert.match(glue, /focus: function \(\) \{ return LIVE_OPEN; \}/);
+  assert.match(glue, /exit: function \(\) \{ location\.assign\(LIVE_EXIT_URL\); \}/);
+  assert.match(glue, /var LIVE_EXIT_URL = 'https:\/\/polymathlc\.com\.sg\/live';/);
+  assert.match(glue, /if \(r === 'teacher' && demoAsk\) \{ liveFocusBootEnd\(\);/);
+  assert.match(glue, /if \(r !== 'none'\) \{ liveClass\.open\(\); liveFocusBootEnd\(\); return; \}/);
+  assert.match(glue, /if \(LIVE_OPEN\) setTimeout\(liveFocusBootEnd, 20000\);/);
+  // The cover goes on before anything of Ans Key is drawn.
+  const boot = html.indexOf("document.documentElement.classList.add('vcFocusBoot')");
+  assert.ok(boot > 0 && boot < html.indexOf('<body>'));
+  const css = fs.readFileSync(new URL('../live-class.css', import.meta.url), 'utf8');
+  assert.match(css, /html\.vcFocusOn body > \*:not\(\.vcWin\):not\(#toast\)/);
+  assert.match(css, /\.vcWin\[data-focus="1"\] \.vcViewSeg/);
 });

@@ -1849,3 +1849,46 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 @media print { .vcShareMenu { display: none !important; } }
 /* The page's big 🖥 Share worksheet button opens the Share menu: a small ▾ says so. */
 #classShareBtn .wbCaret { margin-left: 4px; font-size: 10px; opacity: .85; }
+
+/* =====================================================================
+   🎯 v1.260.0 — /live opens ONLY the class, full screen.
+   A child who came by the class link (polymathlc.com.sg/live → Ans Key
+   ?live…) sees the waiting room, "Who are you?", the lesson and the end of
+   the class filling the screen, and nothing of Ans Key around it.
+   html.vcFocusBoot is set by index.html's first script (before Ans Key has
+   painted anything) and html.vcFocusOn by live-class.js while the focused
+   window is up. The teacher, a demo student, and a child who opened the
+   class from inside Ans Key never get either class.
+   ===================================================================== */
+html.vcFocusOn, html.vcFocusOn body { overflow: hidden !important; overscroll-behavior: none; }
+html.vcFocusOn body > *:not(.vcWin):not(#toast),
+html.vcFocusOn body > *:not(.vcWin):not(#toast) *,
+html.vcFocusBoot body > *:not(.vcWin):not(#toast),
+html.vcFocusBoot body > *:not(.vcWin):not(#toast) * { visibility: hidden !important; pointer-events: none !important; }
+html.vcFocusOn #toast { z-index: 4260; }
+/* Before the class window is up: a plain "Opening…" page, not Ans Key. */
+html.vcFocusBoot:not(.vcFocusOn) body::after {
+  content: 'Opening your live class…';
+  position: fixed; inset: 0; z-index: 4190;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg, #fff); color: var(--ink-soft, #55554f);
+  font: 600 18px/1.4 var(--font, system-ui, -apple-system, sans-serif);
+}
+.vcWin[data-focus="1"] { box-shadow: none; }
+.vcWin[data-focus="1"] .vcViewSeg,
+.vcWin[data-focus="1"] .vcMoveGrip,
+.vcWin[data-focus="1"] .vcEdge { display: none !important; }
+/* The way out: one labelled red button, top right, always there. */
+.vcWin .vcBtn.vcFocusLeave {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 40px; padding: 6px 16px 6px 12px;
+  border-radius: 999px; border-color: var(--danger, #e53935);
+  background: var(--danger, #e53935); color: #fff;
+  font-weight: 800; font-size: 14px;
+}
+.vcWin .vcBtn.vcFocusLeave:hover { background: #c62828; border-color: #c62828; }
+.vcWin .vcBtn.vcFocusLeave .vcCtlIcon { display: inline-flex; }
+.vcWin .vcBtn.vcFocusLeave .vcGlyph { width: 18px; height: 18px; }
+@media (pointer: coarse) { .vcWin .vcBtn.vcFocusLeave { min-height: 44px; } }
+.vcFocusBye .vcRow { justify-content: center; flex-wrap: wrap; }
+.vcFocusBye .vcBtn { min-height: 44px; padding: 8px 20px; }

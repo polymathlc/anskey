@@ -149,7 +149,8 @@ const USERS = {
   s3: { uid: 'anon-s3', firebase: { sign_in_provider: 'anonymous' } },
   s4: { uid: 'g-s4', name: 'Amy T', firebase: { sign_in_provider: 'google.com' } },
   s5: { uid: 'anon-s5', firebase: { sign_in_provider: 'anonymous' } },
-  s6: { uid: 'anon-s6', firebase: { sign_in_provider: 'anonymous' } }
+  s6: { uid: 'anon-s6', firebase: { sign_in_provider: 'anonymous' } },
+  s7: { uid: 'anon-s7', firebase: { sign_in_provider: 'anonymous' } }
 };
 const reports = [];
 // The class is Wednesday 5pm (WED-2). The server's clock starts at 3:30pm
@@ -220,6 +221,10 @@ body { margin:0; font-family: var(--font); background:#eceae6; height:100vh; }
 <script src="/live-class.js"></script>
 <script>
 var who = new URLSearchParams(location.search).get('who');
+// 🎯 v1.260.0: focus=1 plays a child who came by the class link
+// (polymathlc.com.sg/live → Ans Key ?live): the class opens by itself, full
+// screen, and Exit leaves the page (to /exited here).
+var FOCUS = new URLSearchParams(location.search).get('focus') === '1';
 // Every data message a STUDENT's device decodes is kept, so the check can
 // prove hidden answers never reach it (not only that they are not drawn).
 if (who !== 'teacher') {
@@ -255,6 +260,8 @@ window.lc = LiveClass.create({
   currentDoc: function () { return { id: 'ws1', name: 'Worksheet 1' }; },
   recordings: function () { return Promise.resolve([]); },
   role: function () { return who === 'teacher' ? 'teacher' : 'student'; },
+  focus: function () { return FOCUS; },
+  exit: function () { location.assign('/exited'); },
   call: call,
   toast: function (m) { window.toasts.push(m); },
   button: function () { return document.getElementById('liveClassBtn'); },
@@ -343,6 +350,7 @@ window.lc = LiveClass.create({
 });
 document.getElementById('liveClassBtn').addEventListener('click', function () { window.lc.open(); });
 window.lc.roleChanged();
+if (FOCUS) window.lc.open();
 window.ws = who === 'teacher' ? WebShare.create({
   teacher: function () { return true; },
   viewer: function () { return document.getElementById('viewerArea'); },
@@ -771,6 +779,59 @@ try {
   ok('…and the device keeps his link for next time', await S6.evaluate(() => /\./.test((JSON.parse(localStorage.getItem('polymath.liveClass.pass.v1') || '{}').code) || '')));
   await shot(S6, '02d-pin');
   await S6.ctx.close();
+
+  /* ---------- 2c. 🎯 the class link: only the lesson, full screen, with a clear way out (v1.260.0) ---------- */
+  console.log('The class link: full screen lesson');
+  const focusLook = page => page.evaluate(() => {
+    const w = document.getElementById('vcWin');
+    const r = w.getBoundingClientRect();
+    const hidden = el => !el || getComputedStyle(el).visibility === 'hidden';
+    const leave = w.querySelector('.vcClose');
+    const lr = leave ? leave.getBoundingClientRect() : null;
+    const corners = [[2, 2], [innerWidth - 3, 2], [2, innerHeight - 3], [innerWidth - 3, innerHeight - 3], [innerWidth / 2, innerHeight / 2]]
+      .every(([x, y]) => { const e = document.elementFromPoint(x, y); return !!e && w.contains(e); });
+    return {
+      on: document.documentElement.classList.contains('vcFocusOn'),
+      fills: r.left <= 1 && r.top <= 1 && r.width >= innerWidth - 2 && r.height >= innerHeight - 2,
+      corners,
+      ansKeyHidden: hidden(document.getElementById('viewerArea')) && hidden(document.getElementById('liveClassBtn')),
+      sizes: [...w.querySelectorAll('.vcViewSeg, .vcMoveGrip')].some(e => e.offsetParent !== null),
+      leave: leave && leave.offsetParent !== null ? leave.innerText.trim() : '',
+      leaveBig: !!lr && lr.height >= 36 && lr.right <= innerWidth + 1 && lr.top >= -1,
+      view: w.dataset.view, mode: w.dataset.mode
+    };
+  });
+  const S7 = await openPage('s7', { query: 'live=' + encodeURIComponent(ethan.code) + '&focus=1', viewport: { width: 1024, height: 768 }, hasTouch: true });
+  ok('🎯 the class link opens the class by itself: "You are Ethan Lim"', await until(() => S7.locator('.vcMe').isVisible(), 10000));
+  let fl = await focusLook(S7);
+  ok('…full screen, with Ans Key hidden behind it', fl.on && fl.fills && fl.corners && fl.ansKeyHidden, JSON.stringify(fl));
+  ok('…no window sizes or move handle, and a labelled Leave button', !fl.sizes && fl.leave === 'Leave' && fl.leaveBig, JSON.stringify(fl));
+  await S7.locator('.vcMe .vcGo').click();
+  ok('🎯 one tap and Ethan is in the lesson', await until(async () => (await mode(S7)) === 'live', 20000));
+  ok('the teacher sees Ethan\'s tile again', await until(() => T.evaluate(() => [...document.querySelectorAll('.vcTileName')].some(e => e.textContent === 'Ethan Lim')), 15000));
+  ok('…the lesson fills the screen, Ans Key still hidden', await until(async () => { const f = await focusLook(S7); return f.on && f.fills && f.ansKeyHidden && f.view === 'full'; }, 5000), JSON.stringify(await focusLook(S7)));
+  ok('…he sees the teacher\'s video and the lesson controls', await until(() => S7.evaluate(() => { const v = document.querySelector('.vcMain video'); return !!(v && v.videoWidth > 0); }), 20000)
+    && await S7.locator('#vcWin .vcBar .vcCtl').count() >= 3);
+  fl = await focusLook(S7);
+  ok('…no sizes in the lesson either, and the red Leave button is there', !fl.sizes && fl.leave === 'Leave' && fl.leaveBig, JSON.stringify(fl));
+  await S7.keyboard.press('Escape');
+  ok('…Escape does not fold the lesson into a small window', await S7.evaluate(() => document.getElementById('vcWin').dataset.view) === 'full');
+  await shot(S7, '02e-class-link-lesson-full-screen');
+  await S7.locator('#vcWin .vcClose').click();
+  ok('🎯 Leave asks first, then says "You have left the class", still full screen', await until(() => S7.locator('.vcFocusBye').isVisible(), 10000)
+    && (S7.__dialogs || []).some(m => /Leave the class/.test(m)));
+  fl = await focusLook(S7);
+  ok('…Ans Key stays hidden, and the corner button now says Exit', fl.on && fl.fills && fl.ansKeyHidden && fl.leave === 'Exit', JSON.stringify(fl));
+  ok('the teacher sees Ethan leave', await until(() => T.evaluate(() => ![...document.querySelectorAll('.vcTileName')].some(e => e.textContent === 'Ethan Lim')), 20000));
+  await shot(S7, '02f-class-link-left');
+  await S7.locator('.vcFocusRejoin').click();
+  ok('"Join the class again" goes back to "You are Ethan Lim"', await until(() => S7.locator('.vcMe').isVisible(), 10000));
+  ok('…and the corner button says Leave again', (await focusLook(S7)).leave === 'Leave');
+  await S7.locator('#vcWin .vcClose').click();
+  ok('Leave before joining needs no question', await until(() => S7.locator('.vcFocusBye').isVisible(), 5000));
+  await S7.locator('.vcFocusExit').click();
+  ok('🎯 Exit leaves the page (to polymathlc.com.sg/live in Ans Key)', await until(() => /\/exited$/.test(new URL(S7.url()).pathname), 10000), S7.url());
+  await S7.ctx.close();
 
   /* ---------- 3. questions ---------- */
   console.log('Questions: MCQ, fill in the blank, open-ended');
