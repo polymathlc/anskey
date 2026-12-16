@@ -245,6 +245,8 @@
     -webkit-user-select: none;
   }
   .videoAnnBtn svg { width: 13px; height: 13px; flex: 0 0 auto; }
+  /* ⏳ v1.256.0: a live class video waiting for approval (the teacher alone sees it) */
+  .videoAnnBtn.lcaHeld { background: #8a8f99 !important; opacity: .85; outline: 2px dashed #f0b429; outline-offset: 1px; }
 
   /* ---------- AI notes ----------
      A generated card living on the page: written notes, a table, a picture,
@@ -6188,7 +6190,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.255.0';
+var APP_VERSION = 'v1.256.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -7026,6 +7028,7 @@ async function loadPdf(bytes, name, contextCheck) {
   wsMeta = { level: '', subject: '', date: '', slot: '', videoUrl: '', videoPath: '', videoStart: 0, rewardClass: '', starPages: [], hidden: false };
   wsShare = { mode: 'view', passwordHash: '' };
   if (typeof vplDocPub !== 'undefined') vplDocPub = null;   // 🎬 a new worksheet has no hosted video list
+  if (typeof lcaApproved !== 'undefined') lcaApproved = {};
   if (typeof akoForget === 'function') akoForget();         // 📄 nor any filed answer keys
   if (typeof csumForget === 'function') csumForget();       // 🧾 nor any class summaries
   reviseMode = false;
@@ -9033,13 +9036,17 @@ function annNode(a) {
     nfo.appendChild(aiNoteCardNode(a));
     g.appendChild(nfo);
   } else if (a.type === 'video') {
+    // ⏳ v1.256.0: a live class video waiting for ✓ Approve in Polymath
+    // Online is not drawn for anyone but the teacher.
+    if (lcaHiddenHere(a)) return g;
     // "Watch video solution" pill — an HTML button inside the overlay so it
     // scales with zoom and moves/erases like any annotation. Taps on it are
     // handled specially in the overlay's pointerdown.
     var vfo = el('foreignObject', { x: a.x, y: a.y, width: a.w || 150, height: a.h || 30 });
     vfo.style.overflow = 'visible';
     var vbtn = document.createElement('div');
-    vbtn.className = 'videoAnnBtn';
+    vbtn.className = 'videoAnnBtn' + (lcaHeld(a) ? ' lcaHeld' : '');
+    if (lcaHeld(a)) vbtn.title = 'Students cannot see this video yet. Approve it in Polymath Online (Admin → Recordings waiting for approval).';
     var vicon = el('svg', { viewBox: '0 0 24 24' });
     vicon.appendChild(el('circle', { cx: 12, cy: 12, r: 10, fill: 'rgba(255,255,255,0.25)' }));
     if (a.lessonRecording && a.lessonRecording.video) {
@@ -9050,7 +9057,7 @@ function annNode(a) {
     } else vicon.appendChild(el('path', { d: 'M10 8.3v7.4l6-3.7z', fill: '#fff' }));
     vbtn.appendChild(vicon);
     var vlabel = document.createElement('span');
-    vlabel.textContent = videoPillLabel(a);
+    vlabel.textContent = (lcaHeld(a) ? '⏳ Waiting for approval · ' : '') + videoPillLabel(a);
     vbtn.appendChild(vlabel);
     vfo.appendChild(vbtn);
     g.appendChild(vfo);
@@ -9867,6 +9874,32 @@ function recDropSpot() {
 function videoPillLabel(a) {
   if (!a.url) return 'Video not uploaded';
   return a.label || 'Watch video solution';
+}
+
+/* ⏳ v1.256.0 — live class videos held for the teacher's approval.
+   live-class-filing.js decides (releaseFor / isHeld); the open worksheet's
+   `liveClassApproved` map is read with its document (vplReadDoc). A held
+   pill is the teacher's alone: no student sees it, plays it, prints it or
+   gets it in the video list until Polymath Online's ✓ Approve. */
+var lcaApproved = {};
+var lcaApprovedKey = '{}';
+var lcaApprovedChanged = false;   // ✓ Approve landed: the open worksheet redraws its pills
+function lcaReadDoc(d) {
+  var m = d && d.liveClassApproved;
+  lcaApproved = m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+  var k = JSON.stringify(Object.keys(lcaApproved).sort());
+  if (k !== lcaApprovedKey) { lcaApprovedKey = k; lcaApprovedChanged = true; }
+}
+function lcaHeld(a, approved) {
+  var L = window.LiveClassFiling && window.LiveClassFiling.pure;
+  if (!a || a.type !== 'video' || !a.liveClassHold) return false;
+  return L ? L.isHeld(a, approved || lcaApproved) : true;
+}
+function lcaHiddenHere(a) {
+  return lcaHeld(a) && !(typeof wheelTeacher === 'function' && wheelTeacher());
+}
+function lcaShown(anns, approved) {
+  return (Array.isArray(anns) ? anns : []).filter(function (a) { return !lcaHeld(a, approved); });
 }
 
 /* ================= Lesson replay core ================= */
@@ -16087,6 +16120,7 @@ function lessonPlaylistItems(list) {
   var rows = [];
   (list || []).forEach(function (a) {
     if (!a || a.type !== 'video' || !a.url || !Number.isFinite(a.page)) return;
+    if (typeof lcaHiddenHere === 'function' && lcaHiddenHere(a)) return;   // ⏳ waiting for approval: the teacher's alone
     var kind = a.lessonRecording ? 'lesson' : videoEmbedInfo(a.url).kind;
     if (kind === 'link') return;
     rows.push({ id: a.id, page: a.page, x: Number(a.x) || 0, y: Number(a.y) || 0, kind: kind,
@@ -35487,6 +35521,8 @@ function liveClassRecLabel(job) {
 // otherwise. Never on a child's practice attempt.
 async function liveClassAttachVideo(docId, job, video) {
   if (!wheelTeacher() || !/^[A-Za-z0-9_-]{1,64}$/.test(String(docId || '')) || !video || !video.url) return false;
+  // ⏳ v1.256.0: a recording under 30 minutes is never put on a worksheet.
+  if (video.release === 'skip') return false;
   var mark = 'lc:' + job.id;
   var pill = function (list, baseW) {
     var mine = list.filter(function (a) { return a && a.type === 'video' && a.liveClassVideo === mark; })[0];
@@ -35497,6 +35533,8 @@ async function liveClassAttachVideo(docId, job, video) {
     list.push({ id: newAnnId(), page: 1, type: 'video', x: w ? round2(Math.max(4, w - VIDEO_BTN_W - 8)) : 8,
       y: round2(8 + n * (VIDEO_BTN_H + 8)), w: VIDEO_BTN_W, h: VIDEO_BTN_H, url: video.url,
       label: liveClassRecLabel(job), liveClassVideo: mark, ts: job.startedAt || Date.now() });
+    // ⏳ v1.256.0: 30 minutes to an hour waits for ✓ Approve in Polymath Online.
+    if (video.release === 'approve' && !video.approvedAt) list[list.length - 1].liveClassHold = 'approve';
     // 📮 v1.230.0: the length, so Polymath Online can say how long the class video is.
     if (dur) list[list.length - 1].durationMs = dur;
     return list;
@@ -35527,6 +35565,10 @@ async function liveClassRecSaved(job, result) {
   if (!wheelTeacher() || !currentUser || currentUser.uid !== job.uid) throw new Error('The recording belongs to the teacher’s account.');
   var video = { id: job.id, url: result.url, path: result.path, bytes: result.bytes || job.bytes, durationMs: job.durationMs,
     startedAt: job.startedAt, endedAt: job.endedAt, type: job.type, docs: job.docs.map(function (x) { return x.id; }) };
+  // ⏳ v1.256.0: under 30 min 'skip' (kept in Recordings, never sent), 30 min
+  // to 1 h 'approve' (on the worksheet, hidden until ✓ Approve in Polymath
+  // Online), longer 'auto' (sent as before). live-class-filing.js decides.
+  if (window.LiveClassFiling) video.release = window.LiveClassFiling.pure.releaseFor(job.durationMs);
   if (job.demo) {
     // 🧪 A demo's video goes to the demo's own record and nowhere else: no
     // worksheet pill, no lesson record, nothing a student can list.
@@ -35551,9 +35593,14 @@ async function liveClassRecSaved(job, result) {
   try { filed = await liveClassFile(job.epoch, { force: true, why: 'recording' }); }
   catch (e) { filed = null; console.warn('The live class could not be filed by its class', e); }
   if (filed && filed.done) return;
+  if (video.release === 'skip') return;
   for (var k = 0; k < job.docs.length; k++) {
     try { await liveClassAttachVideo(job.docs[k].id, job, video); }
     catch (e) { toast('The class video could not be put on “' + (job.docs[k].name || 'a worksheet') + '” — it is in 🎥 Live class → Recordings.'); }
+  }
+  if (video.release === 'approve') {
+    try { await lcaRequest(job.id, video, job.docs.map(function (x) { return x.id; }), { slotLabel: job.slotLabel, epoch: job.epoch }); }
+    catch (e) { console.warn('The approval request could not be filed', e); }
   }
 }
 async function liveClassRecordings() {
@@ -35806,6 +35853,8 @@ async function akoPublishDoc(docId, day) {
   var anns = JSON.parse(await readAnnotationJson(d) || '[]');
   if (!Array.isArray(anns)) return 'skip:bad-annotations';
   if (!anns.length) return 'skip:blank';       // nothing written: no key to give yet
+  // ⏳ v1.256.0: a live class video waiting for approval is not on the key.
+  anns = lcaShown(anns, d.liveClassApproved && typeof d.liveClassApproved === 'object' ? d.liveClassApproved : {});
   var buf = await onlinePdfBytes(d.storagePath, d.pdfVersion);
   var src = await lcfPagesOf(buf);
   try {
@@ -35871,6 +35920,35 @@ async function lcfKeyFor(docId, day) {
   return akoPublishDoc(docId, day);
 }
 
+/* ⏳ v1.256.0: the request Polymath Online lists under "Recordings waiting
+   for approval" (`liveClassApprovals/{job}`). Never turns an approved one
+   back to waiting: resolves to { approvedAt } when ✓ Approve was pressed. */
+var LCA_COLLECTION = 'liveClassApprovals';
+async function lcaRequest(jobId, v, docs, rec) {
+  var L = window.LiveClassFiling.pure;
+  if (!lcfTeacher()) return null;
+  var req = L.approvalRequest(jobId, v, docs, rec || {}, Date.now());
+  if (!req) return null;
+  var ref = db.collection(LCA_COLLECTION).doc(req.job);
+  var snap = await ref.get();
+  var had = snap.exists ? snap.data() || {} : null;
+  if (had && had.state === 'approved') {
+    var at = Number(had.approvedAt) || Date.now();
+    // Moved to another worksheet since: it is approved there too.
+    var add = req.docs.filter(function (d) { return (had.docs || []).indexOf(d) < 0; });
+    for (var i = 0; i < add.length; i++) {
+      var patch = {}; patch[req.job] = { at: at, by: String(had.approvedBy || '') };
+      try { await db.collection(COLLECTION).doc(add[i]).set({ liveClassApproved: patch }, { merge: true }); } catch (e) { console.warn('Approval could not follow the video', e); }
+    }
+    if (add.length) await ref.set({ docs: req.docs }, { merge: true });
+    return { approvedAt: at };
+  }
+  req.state = 'waiting';
+  req.teacherUid = currentUser.uid;
+  await ref.set(req, { merge: true });
+  return { approvedAt: 0 };
+}
+
 /* Files one class: { done, plan, keys } — done false when it could not be
    decided (no record, the class lists unreadable). `opts.force` files even
    a record already filed (a recording that has just arrived). */
@@ -35898,10 +35976,30 @@ async function lcfFileNow(epoch, opts) {
     openDocs: L.openDocsOf(videos), clock: LessonClock });
   if (!plan.docs.length) return { done: false, why: plan.why, plan: plan };
   var problems = 0;
+  var held = 0, skipped = 0;
   // 🎥 The videos: on the class's worksheets, off every other one they were put on.
   for (var i = 0; i < vids.length; i++) {
     var v = videos[vids[i]];
     var job = { id: vids[i], startedAt: Number(v.startedAt) || startedAt };
+    var release = L.videoRelease(v);
+    // ⏳ v1.256.0: under 30 min — on no worksheet at all (taken off any).
+    if (release === 'skip') {
+      skipped++;
+      var everywhere = plan.docs.concat((Array.isArray(v.docs) ? v.docs : []).map(function (x) { return String(x && typeof x === 'object' ? x.id : x); }));
+      for (var s1 = 0; s1 < everywhere.length; s1++) {
+        if (everywhere.indexOf(everywhere[s1]) !== s1) continue;
+        try { await liveClassDetachVideo(everywhere[s1], vids[i]); } catch (e) { console.warn('A short recording could not be taken off a worksheet', e); }
+      }
+      continue;
+    }
+    // ⏳ 30 min to 1 h — on the worksheet, hidden until ✓ Approve.
+    if (release === 'approve') {
+      var asked = null;
+      try { asked = await lcaRequest(vids[i], v, plan.docs, rec); }
+      catch (e) { problems++; console.warn('The approval request could not be filed', e); }
+      if (asked && asked.approvedAt) v = Object.assign({}, v, { approvedAt: asked.approvedAt });
+      else held++;
+    }
     for (var a = 0; a < plan.docs.length; a++) {
       try { await liveClassAttachVideo(plan.docs[a], job, v); }
       catch (e) { problems++; console.warn('The class video could not be put on its worksheet', e); }
@@ -35930,13 +36028,16 @@ async function lcfFileNow(epoch, opts) {
     }
   }
   if (problems) return { done: false, why: 'retry', plan: plan, keys: keys };
-  try { await ref.set({ filed: L.filedRecord(plan, keys, Date.now(), vids) }, { merge: true }); }
+  try { await ref.set({ filed: L.filedRecord(plan, keys, Date.now(), L.fileableIds(videos)) }, { merge: true }); }
   catch (e) { console.warn('The live class could not be marked filed', e); }
   var put = Object.keys(keys).filter(function (id) { return /^filed:/.test(keys[id]); }).length;
-  if (!opts.quiet && (vids.length || put)) {
-    toast('📮 ' + (rec.slotLabel || 'The live class') + ': ' + (vids.length ? 'the video' + (put ? ' and the answer key are' : ' is') : 'the answer key is') +
+  var sent = vids.length - skipped - held;
+  if (!opts.quiet && (sent || put)) {
+    toast('📮 ' + (rec.slotLabel || 'The live class') + ': ' + (sent ? 'the video' + (put ? ' and the answer key are' : ' is') : 'the answer key is') +
       ' on Polymath Online under the class’s worksheet.', 5200);
   }
+  if (!opts.quiet && held) toast('⏳ ' + (rec.slotLabel || 'The live class') + ': the video (30 min to 1 h) waits for your ✓ Approve in Polymath Online. Students cannot see it yet.', 6500);
+  if (!opts.quiet && skipped && opts.force) toast('⏸ ' + (rec.slotLabel || 'The live class') + ': the video was under 30 minutes, so it was not sent to students. It is in 🎥 Live class → Recordings.', 6500);
   return { done: true, why: plan.why, plan: plan, keys: keys };
 }
 
@@ -37109,11 +37210,13 @@ function vplReady() { return !!(window.VideoPlaylist && window.VideoPlaylist.pur
 /* The open worksheet's videos as a playlist (null when there are none). */
 function vplPlaylistFor(anns) {
   if (!vplReady()) return null;
-  return window.VideoPlaylist.pure.buildPlaylist(anns, { name: docName, ws: currentDocId || '', label: videoPillLabel });
+  // ⏳ v1.256.0: a video waiting for approval is not in the class's list.
+  return window.VideoPlaylist.pure.buildPlaylist(lcaShown(anns), { name: docName, ws: currentDocId || '', label: videoPillLabel });
 }
 
 /* What the worksheet document says about its hosted playlist. */
 function vplReadDoc(d) {
+  lcaReadDoc(d);   // ⏳ which held live class videos were approved
   var p = d && d.videoPlaylist;
   if (!vplReady() || !p || typeof p !== 'object') { vplDocPub = null; return; }
   var P = window.VideoPlaylist.pure;
@@ -37536,7 +37639,7 @@ async function faBringUp(id, data) {
    portal counts it as up to date. */
 async function faVideosNow(id) {
   if (!vplReady()) throw new Error('the video list is still loading.');
-  var lessons = (annotations || []).filter(function (a) { return a && a.type === 'video' && a.url && (a.lessonRecording || (akoReady() && window.AnswerKeyOnline.pure.isLiveClassPill(a))); }).length;
+  var lessons = lcaShown(annotations).filter(function (a) { return a && a.type === 'video' && a.url && (a.lessonRecording || (akoReady() && window.AnswerKeyOnline.pure.isLiveClassPill(a))); }).length;
   var pl = vplPlaylistFor(annotations);
   if (!pl) {
     if (vplDocPub) await vplForget(id);
@@ -38269,7 +38372,7 @@ async function csumKnownLinks(anns, day) {
   }
   anns.forEach(function (a) {
     if (!a) return;
-    if (a.type === 'video' && !a.lessonRecording && P.normUrl(a.url)) out.push({ label: P.oneLine(a.label, 80) || 'Video', url: P.normUrl(a.url), kind: 'video' });
+    if (a.type === 'video' && !a.lessonRecording && !lcaHeld(a) && P.normUrl(a.url)) out.push({ label: P.oneLine(a.label, 80) || 'Video', url: P.normUrl(a.url), kind: 'video' });
     if (a.type === 'text' && a.text && !(typeof annHoldsMistake === 'function' && annHoldsMistake(a))) {
       P.extractUrls(P.stripTags(a.text)).forEach(function (u) { out.push({ label: 'Link written on the worksheet (page ' + a.page + ')', url: u, kind: 'page' }); });
     }
@@ -41141,7 +41244,12 @@ function applyRemoteDoc(d) {
   var key = annKey(d);
   // The LIVE heartbeat rewrites the document every 30s without touching the
   // annotations — those updates must not disturb anything on screen.
-  if (key === openDocAnnJson) { renderSidebar(); return; }
+  if (key === openDocAnnJson) {
+    // ⏳ v1.256.0: ✓ Approve in Polymath Online changes no annotation, only
+    // `liveClassApproved`, so the held video appears for students right away.
+    if (lcaApprovedChanged && !kwGuessActive && !editingId) { lcaApprovedChanged = false; renderAllOverlays(); }
+    renderSidebar(); return;
+  }
 
   // Never yank the page out from under anyone mid-typing: hold the update
   // until the keyword box, or the text box being written in, is finished.
@@ -46555,6 +46663,8 @@ async function buildAnnotatedPdf(includeTs, opts) {
         // 🎬 With the one link on page 1 (v1.195.0) the pills stay off the
         // paper: they covered whatever was printed under them.
         if (opts.videos) return;
+        // ⏳ v1.256.0: never print a video still waiting for approval.
+        if (lcaHeld(a, opts.approved)) return;   // headless keys pass their anns already without them
         // The pill bakes in as a purple button; a real PDF link annotation on
         // top makes it tappable in the downloaded copy.
         var vq1 = cv(a.x, a.y), vq2 = cv(a.x + (a.w || 150), a.y + (a.h || 30));

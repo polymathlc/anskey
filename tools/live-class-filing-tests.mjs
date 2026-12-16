@@ -271,3 +271,84 @@ test('📄 the glue: every lesson\'s key on a visit and every ten minutes, never
   assert.match(html, /if \(!anns\.length\) return 'skip:blank';/);
   assert.match(html, /classToday: typeof lcfClassToday === 'function' \? lcfClassToday\(currentDocId\) : ''/);
 });
+
+// ⏳ v1.256.0 — Zhi Kai, 16 Dec 2026: "If a video recording is less than half an hour, the system
+// should not automatically upload it. If it's between half an hour and one hour, upload it but
+// don't show it to students. I will need to click approve at the slash online system for it to be sent."
+const MIN = 60 * 1000;
+
+test('⏳ a recording\'s length decides: under 30 min kept back, 30 to 60 min waits for approval, longer goes out', () => {
+  assert.equal(L.releaseFor(29 * MIN + 59000), 'skip');
+  assert.equal(L.releaseFor(30 * MIN), 'approve', 'half an hour exactly waits for approval');
+  assert.equal(L.releaseFor(45 * MIN), 'approve');
+  assert.equal(L.releaseFor(60 * MIN), 'approve', 'one hour exactly waits for approval');
+  assert.equal(L.releaseFor(60 * MIN + 1000), 'auto');
+  assert.equal(L.releaseFor(90 * MIN), 'auto');
+  for (const unknown of [0, -5, NaN, undefined, null, 'x', Infinity]) {
+    assert.equal(L.releaseFor(unknown), 'approve', 'an unknown length never reaches the class unchecked: ' + unknown);
+  }
+  assert.equal(L.videoRelease({ url: 'u' }), 'auto', 'a video saved before v1.256.0 stays as it was');
+  assert.equal(L.videoRelease({ url: 'u', release: 'skip' }), 'skip');
+  assert.equal(L.videoRelease({ url: 'u', release: 'nonsense' }), 'auto');
+  assert.equal(L.videoRelease(null), 'auto');
+});
+
+test('⏳ a short recording is never filed, and never makes the class look unfiled', () => {
+  const videos = { a: { url: 'https://v/a', release: 'skip' }, b: { url: 'https://v/b', release: 'approve' }, c: { url: 'https://v/c' } };
+  assert.deepEqual(L.fileableIds(videos), ['b', 'c']);
+  const now = sg('2026-12-07T21:30:00');
+  const rec = { slot: 'MON-3', startedAt: sg('2026-12-07T19:00:00'), endedAt: sg('2026-12-07T20:45:00'), videos: { a: videos.a } };
+  const filed = (ids) => ({ v: 1, at: 1, docs: ['ws1'], videos: ids });
+  // Only a short one: nothing to file, ever.
+  assert.equal(L.needsFiling({ ...rec, filed: filed([]) }, now), false);
+  // A 45 minute one not yet filed still is.
+  assert.equal(L.needsFiling({ ...rec, videos, filed: filed([]) }, now), true);
+  assert.equal(L.needsFiling({ ...rec, videos, filed: filed(['b', 'c']) }, now), false);
+});
+
+test('⏳ a held pill stays hidden until its own job is approved on that worksheet', () => {
+  const held = { type: 'video', url: 'https://v/b', liveClassVideo: 'lc:job_1', liveClassHold: 'approve' };
+  const plain = { type: 'video', url: 'https://v/c', liveClassVideo: 'lc:job_2' };
+  const ink = { type: 'pen' };
+  assert.equal(L.jobOf(held), 'job_1');
+  assert.equal(L.jobOf({ liveClassVideo: 'nope' }), '');
+  assert.equal(L.isHeld(held, {}), true);
+  assert.equal(L.isHeld(held, null), true);
+  assert.equal(L.isHeld(held, { job_2: { at: 1 } }), true, 'another video\'s approval does not count');
+  assert.equal(L.isHeld(held, { job_1: { at: 1, by: 'zk' } }), false);
+  assert.equal(L.isHeld(plain, {}), false, 'a video without the hold is untouched');
+  assert.equal(L.isHeld(ink, {}), false);
+  assert.deepEqual(L.withoutHeld([ink, held, plain], {}), [ink, plain]);
+  assert.deepEqual(L.withoutHeld([ink, held, plain], { job_1: { at: 1 } }), [ink, held, plain]);
+});
+
+test('⏳ the approval request Polymath Online lists is plain, checked data', () => {
+  const req = L.approvalRequest('job_1', { url: 'https://v/b', durationMs: 42 * MIN + 0.5, startedAt: 5 },
+    ['ws1', 'bad id!', 'ws2'], { slotLabel: 'Sat 10:00am · P6 Math', epoch: 7 }, 99);
+  assert.deepEqual(req, { v: 1, job: 'job_1', url: 'https://v/b', durationMs: 42 * MIN, startedAt: 5,
+    slotLabel: 'Sat 10:00am · P6 Math', epoch: 7, docs: ['ws1', 'ws2'], at: 99 });
+  assert.equal(L.approvalRequest('bad job!', { url: 'u' }, [], {}, 1), null);
+  assert.equal(L.approvalRequest('job_1', { url: '' }, [], {}, 1), null);
+  assert.match(L.releaseWords({ release: 'skip' }), /not sent to students/);
+  assert.match(L.releaseWords({ release: 'approve' }), /Approve in Polymath Online/);
+  assert.match(L.releaseWords({ release: 'approve', approvedAt: 5 }), /approved/);
+  assert.equal(L.releaseWords({}), '');
+});
+
+test('⏳ the glue: decided when saved, held pills hidden from students everywhere they show', () => {
+  assert.match(html, /video\.release = window\.LiveClassFiling\.pure\.releaseFor\(job\.durationMs\)/);
+  assert.match(html, /if \(video\.release === 'skip'\) return false;/, 'never attached to a worksheet');
+  assert.match(html, /liveClassHold = 'approve'/);
+  assert.match(html, /var LCA_COLLECTION = 'liveClassApprovals';/);
+  assert.match(html, /had\.state === 'approved'/, 'an approved request never goes back to waiting');
+  const g = section('/* ⏳ v1.256.0 — live class videos held', 'function lcaShown');
+  assert.match(g, /lcaHeld\(a\) && !\(typeof wheelTeacher === 'function' && wheelTeacher\(\)\)/, 'the teacher alone sees a held pill');
+  assert.match(html, /if \(lcaHiddenHere\(a\)\) return g;/, 'not drawn on the worksheet');
+  assert.match(html, /lcaHiddenHere\(a\)\) return;   \/\/ ⏳ waiting for approval/, 'not in the in-app video list');
+  assert.match(html, /if \(lcaHeld\(a, opts\.approved\)\) return;/, 'not printed on the answer key');
+  assert.match(html, /anns = lcaShown\(anns, d\.liveClassApproved/, 'not on a headless answer key');
+  assert.match(html, /buildPlaylist\(lcaShown\(anns\)/, 'not on the hosted video list');
+  assert.match(html, /lcaReadDoc\(d\);/, 'the approvals are read with the worksheet');
+  assert.match(html, /if \(lcaApprovedChanged && !kwGuessActive && !editingId\) \{ lcaApprovedChanged = false; renderAllOverlays\(\); \}/,
+    'an approval alone redraws the open worksheet');
+});

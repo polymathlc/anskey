@@ -4551,6 +4551,10 @@
             var a = caption('a', 'vcBtn', '▶ Watch'); a.href = it.v.url; a.target = '_blank'; a.rel = 'noopener';
             row.appendChild(a);
             row.appendChild(action('', '⧉ Link', 'Copy the video link', function () { copyText(it.v.url).then(function () { say('Video link copied.'); }); }));
+            // ⏳ v1.256.0: whether students get it (under 30 min: no; 30–60 min: after ✓ Approve).
+            var LF = root.LiveClassFiling && root.LiveClassFiling.pure;
+            var rel = LF ? LF.releaseWords(it.v) : '';
+            if (rel) row.appendChild(el('span', 'vcRecRelease vcRecRel-' + LF.videoRelease(it.v), rel));
           } else if (job) {
             row.appendChild(el('span', 'vcRecUp', job.recording ? '⏺ recording now' : '☁ uploading from this device · ' + job.percent + '%'));
           } else {

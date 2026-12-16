@@ -18,6 +18,15 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## ⏳ Short live class recordings are held back (v1.256.0)
+
+- Zhi Kai: "If a video recording is less than half an hour, the system should not automatically upload it. If it's between half an hour and one hour, upload it but don't show it to students. I will need to click approve at the slash online system for it to be sent." Over an hour is sent as before.
+- **Rules** (`live-class-filing.js` pure): `releaseFor(durationMs)` → `'skip'` (< `HOLD.skipMs` 30 min), `'approve'` (30 to 60 min, both ends, and an unknown length), `'auto'` (longer). `liveClassRecSaved` stores it as `video.release`; a video with no `release` (older) is `'auto'` (`videoRelease`). `fileableIds` leaves `'skip'` out (so `needsFiling` / `filedRecord` never chase it). `isHeld(a, approved)` / `withoutHeld`, `jobOf`, `approvalRequest`, `releaseWords` (the teacher's 🎥 Recordings badge in `live-class.js`).
+- **skip**: never put on a worksheet (`liveClassAttachVideo` refuses; `lcfFileNow` takes it off any). It stays in the teacher's 🎥 Live class → Recordings only.
+- **approve**: the pill gets `liveClassHold: 'approve'` and `lcaRequest` writes `liveClassApprovals/{job}` (`state: 'waiting'`, `docs`, `url`, `durationMs`, `slotLabel`, `teacherUid`). Polymath Online's ✓ Approve (cer `online/`) writes `liveClassApproved.<job> = {at, by}` on each worksheet in `docs` and sets the request `state: 'approved'`. A doc field, not an annotation rewrite: a stale Ans Key save must never undo an approval. `lcaRequest` never turns an approved request back to waiting and copies the approval to a worksheet the video moved to.
+- **Glue** `⏳ v1.256.0 — live class videos held`: `lcaReadDoc` (beside `vplReadDoc`; sets `lcaApprovedChanged` so `applyRemoteDoc` redraws when only the approval changed), `lcaHeld`, `lcaHiddenHere` (held and not `wheelTeacher()`), `lcaShown`. A held pill is skipped in `annNode` (teacher sees it grey and dashed, "⏳ Waiting for approval"), `lessonPlaylistItems`, `buildAnnotatedPdf`, `akoPublishDoc`, `vplPlaylistFor`, `csumKnownLinks` and the lesson count.
+- Run `node --test tools/live-class-filing-tests.mjs tools/live-class-tests.mjs tools/answer-key-online-tests.mjs tools/video-playlist-tests.mjs` and `node tools/live-class-filing-check.mjs`.
+
 ## 🙋 Guests ask; the teacher lets them in. The guest password is GONE (v1.255.0)
 
 - Zhi Kai: "Have a pop up to request signing in rather than have a password … They enter their name then click request entry then click approve." and "Just scrap the password system." Never bring back a password, a day ticket or a "Where are you?" question: the teacher's yes is the gate.
