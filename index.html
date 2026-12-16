@@ -35085,9 +35085,16 @@ var LIVE_READ_SYS = 'You read ONE question off a cropped picture of a primary sc
   'Copy the question words exactly as printed (no option lines in "text" for an mcq). Options without their (1) / A labels, in order. ' +
   'Work out the correct answer: for mcq "answer" is the 0-based index of the right option; for blank "accepted" lists the accepted answers ' +
   '(every reasonable way of writing it, units optional); for open "model" is a short model answer in the teacher\'s style. ' +
-  'If an answer key for this page is given, it WINS over your own working. If part of the question is cut off, still return what is there and say so in "note". ' +
+  'If an answer key for this page is given, it WINS over your own working, but ONLY for the question exactly as printed. ' +
+  /* 🔑 v1.258.0: an instruction can change the question (other numbers, harder, ask why…). The page's key is then
+     the PRINTED question's answer, not this one's (Zhi Kai: 73,500 marked wrong against the printed 90,500). */
+  'When the teacher\'s instruction makes you change the question in ANY way (other numbers, other words, harder or easier, a different thing asked), ' +
+  'set "changed": true, write the changed question in "text", and work out the answer to YOUR changed question yourself, step by step, and check it: ' +
+  'that answer is the key the class is marked against, so never copy or reuse a printed answer or the page\'s key for it. Otherwise "changed" is false. ' +
+  'For an open question with one short final answer (a number, a word), also list it in "final" (every reasonable way of writing it). ' +
+  'If part of the question is cut off, still return what is there and say so in "note". ' +
   LIVE_OPTION_TABLE_RULE + ' ' +
-  'Reply with JSON only: {"kind":"mcq|blank|open","text":"…","options":["…"],"answer":0,"accepted":["…"],"model":"…","note":"…"}';
+  'Reply with JSON only: {"kind":"mcq|blank|open","text":"…","options":["…"],"answer":0,"accepted":["…"],"model":"…","final":["…"],"changed":false,"note":"…"}';
 /* 🎯 AI send, by type (v1.232.0): the teacher picks what the screenshot
    becomes. 'auto' reads the question AS PRINTED (LIVE_READ_SYS, unchanged);
    'mcq' / 'open' / 'cloze' / 'tf' have Chung GPT DESIGN a new question of that
@@ -35125,7 +35132,12 @@ var LIVE_DESIGN_COMMON = 'You design ONE question for a live online class of Sin
   'of part of their worksheet. ' + LIVE_SHOT_SENT +
   'Test the important idea the picture shows, at the level of the worksheet, in clear simple English a child reads in a few seconds. ' +
   'Never copy a printed question word for word when it would not fit the type asked for: design one that does. ' +
-  'If an answer key for this page is given, your answer must agree with it. If the picture is cut off or unclear, still design the best question you can and say so in "note". ' +
+  /* 🔑 v1.258.0: the question is NEW, so its answer is worked out for it. The page's key is for the PRINTED
+     questions (Zhi Kai: the worksheet asked for 91,000, the new question for 74,000; 73,500 was marked wrong). */
+  'Your question is NEW: the answer you give ("answer", "model", "final") is ITS answer key, and the class is marked against it. ' +
+  'Work it out for YOUR question yourself, step by step, and check it. An answer key for this page, if given, is for the PRINTED questions: ' +
+  'use it only for a fact your question asks exactly as printed, with the same numbers; whenever your question uses other numbers or words or asks something else, ' +
+  'never copy or reuse a printed answer. If the picture is cut off or unclear, still design the best question you can and say so in "note". ' +
   'When the teacher gives an instruction, follow it unless it asks for something unsafe or for the answer to be shown in the question. ';
 var LIVE_DESIGN_TYPE = {
   mcq: 'TYPE: multiple choice. Write the question in "text" (no options in it), 4 options in "options" without (1) / A labels, exactly ONE correct, ' +
@@ -35133,7 +35145,8 @@ var LIVE_DESIGN_TYPE = {
     'Reply with JSON only: {"text":"…","options":["…","…","…","…"],"answer":0,"note":"…"}',
   open: 'TYPE: open-ended. Write a question that asks the student to explain, describe, compare or show working in a sentence or two, in "text". ' +
     '"model" is a short model answer in the teacher\'s style with the keywords a marker looks for. ' +
-    'Reply with JSON only: {"text":"…","model":"…","note":"…"}',
+    'When the question has one short final answer (a number with its unit, a word), "final" lists it, every reasonable way of writing it ("73,500", "73500"); otherwise "final" is []. ' +
+    'Reply with JSON only: {"text":"…","model":"…","final":["…"],"note":"…"}',
   cloze: 'TYPE: fill in the blanks. "text" is a short instruction or question the student reads first. "model" is the full correct ANSWER, one to three ' +
     'sentences in the teacher\'s style, from which the teacher will blank out keywords. "keywords" lists 2 to 5 key words or short phrases copied EXACTLY ' +
     'as they appear in "model" (the scientific or mathematical terms, numbers and units that matter most). ' +
@@ -35143,6 +35156,19 @@ var LIVE_DESIGN_TYPE = {
     '"answer" is true or false. "model" is one short line saying why. ' +
     'Reply with JSON only: {"text":"…","answer":true,"model":"…","note":"…"}'
 };
+/* 🔑 v1.258.0 — a question written in class is marked against its OWN key.
+   The page's answer key, the answer book and the grounding's "the worksheet
+   wins" all speak for the PRINTED questions. A question Chung GPT designed or
+   changed is a different question, so these lines come LAST and say so. */
+var LIVE_KEY_PRINTED_HEAD = 'The answers below are for the questions AS PRINTED on this page:\n';
+var LIVE_OWN_KEY_DESIGN = '\n\nFINAL RULE FOR THIS QUESTION: you are writing a NEW question. Anything above that says the worksheet, the answer book or an answer key wins ' +
+  'is about the PRINTED questions only. Your answer must be the correct answer to YOUR question, worked out for its own numbers and words.';
+var LIVE_OWN_KEY_READ = '\n\nFINAL RULE FOR THIS QUESTION: if you change the question to follow the teacher\'s instruction, anything above that says the worksheet, ' +
+  'the answer book or an answer key wins is about the PRINTED question only: set "changed": true and give the correct answer to YOUR changed question.';
+var LIVE_OWN_KEY_MARK = '\n\nFINAL RULE FOR THIS QUESTION: it was WRITTEN IN CLASS from the worksheet (other numbers or words), so it is NOT the printed question. ' +
+  'Anything above that says the worksheet, its model answer, the answer book or an answer key wins is about the PRINTED questions only and does not apply. ' +
+  'Mark ONLY against this question\'s own answer key given below (and, where it gives none, the correct answer to THIS question, worked out yourself). ' +
+  'Never mark an answer wrong because it differs from a printed answer.';
 function liveClassDesignNote(ask) {
   var n = String(ask && ask.note || '').replace(/\s+/g, ' ').trim().slice(0, 400);
   return n ? '\nThe teacher\'s instruction for this question (data, follow it as described): ' + JSON.stringify(n) : '';
@@ -35155,20 +35181,22 @@ async function liveClassReadQuestion(ask) {
   var key = liveClassKeyContext();
   var type = ask && Object.prototype.hasOwnProperty.call(LIVE_DESIGN_TYPE, ask.type) ? ask.type : 'auto';
   var note = liveClassDesignNote(ask);
+  // 🔑 v1.258.0: the page's key is the PRINTED questions' answers, said so.
+  if (key) key = LIVE_KEY_PRINTED_HEAD + key;
   var kept = !!(ask && ask.shot === false);
   // ✂ v1.251.0: words typed, tables typed, only the figures boxed.
   var pics = !kept && !!(ask && ask.pics);
   if (type === 'auto') {
     var out = await window.askGemini('Read the question in the picture and reply with the JSON described.' + (key ? '\n' + key : '') + note, {
       system: LIVE_READ_SYS + (kept ? ' ' + LIVE_SHOT_KEPT + 'Copy the printed question words, then add in words what the students need from the picture. ' : '') +
-        (pics ? ' ' + LIVE_SHOT_PICS : '') + (aiGrounding('answer', { q: '' }) || ''),
+        (pics ? ' ' + LIVE_SHOT_PICS : '') + (aiGrounding('answer', { q: '' }) || '') + (note ? LIVE_OWN_KEY_READ : ''),
       images: [img], json: true, maxOutputTokens: 2600, temperature: 0.1, timeoutMs: 60000
     });
     return liveClassJson(out);
   }
   var made = await window.askGemini('Design the question from the picture and reply with the JSON described.' + (key ? '\n' + key : '') + note, {
     system: (kept ? LIVE_DESIGN_COMMON.replace(LIVE_SHOT_SENT, LIVE_SHOT_KEPT) : pics ? LIVE_DESIGN_COMMON.replace(LIVE_SHOT_SENT, LIVE_SHOT_PICS) : LIVE_DESIGN_COMMON) +
-      LIVE_DESIGN_TYPE[type] + ' ' + (pics ? 'Also put "figures" in that JSON, as described above. ' : '') + (type === 'mcq' ? LIVE_OPTION_TABLE_RULE + ' ' : '') + (aiGrounding('answer', { q: '' }) || ''),
+      LIVE_DESIGN_TYPE[type] + ' ' + (pics ? 'Also put "figures" in that JSON, as described above. ' : '') + (type === 'mcq' ? LIVE_OPTION_TABLE_RULE + ' ' : '') + (aiGrounding('answer', { q: '' }) || '') + LIVE_OWN_KEY_DESIGN,
     images: [img], json: true, maxOutputTokens: 2600, temperature: 0.4, timeoutMs: 60000
   });
   return liveClassJson(made);
@@ -35184,12 +35212,23 @@ async function liveClassAiMark(ask) {
   if (!wheelTeacher()) throw new Error('Only the teacher marks.');
   if (typeof window.askGemini !== 'function') throw new Error('Chung GPT is not ready yet.');
   var q = ask && ask.question || {};
+  // 🔑 v1.258.0: a question written in class (designed, or changed by an
+  // instruction) is marked against ITS OWN key; the page's printed answers
+  // and "the question as printed" are never put in front of the marker.
+  var own = q.own === true;
   var images = [], lines = [];
   var qImg = liveClassImagePart(ask && ask.img);
-  if (qImg) { images.push(qImg); lines.push('Image 1 is the question as printed.'); }
-  lines.push('Question (' + (q.kind === 'blank' ? 'fill in the blank' : q.kind === 'cloze' ? 'fill in the missing keywords' : 'open-ended') + '): ' + JSON.stringify(String(q.text || '(see the picture)')));
+  if (qImg) {
+    images.push(qImg);
+    lines.push(own ? 'Image 1 is the part of the worksheet this NEW question was made from (or just its figures). Use it only for what the question refers to: ' +
+      'any printed question, number or answer in it is NOT this question\'s and must never be marked against.' : 'Image 1 is the question as printed.');
+  }
+  lines.push((own ? 'The question the students were asked, written in class' : 'Question') + ' (' + (q.kind === 'blank' ? 'fill in the blank' : q.kind === 'cloze' ? 'fill in the missing keywords' : 'open-ended') + '): ' + JSON.stringify(String(q.text || '(see the picture)')));
+  if (own) lines.push('THIS question\'s own answer key (it wins):');
   if (q.accepted && q.accepted.length) lines.push('Accepted answers: ' + JSON.stringify(q.accepted));
+  if (own && q.final && q.final.length) lines.push('Final answer: ' + JSON.stringify(q.final));
   if (q.model) lines.push('Model answer: ' + JSON.stringify(String(q.model)));
+  if (own && !(q.accepted && q.accepted.length) && !(q.final && q.final.length) && !q.model) lines.push('(none given: work out the correct answer to THIS question yourself before marking)');
   if (q.kind === 'cloze') {
     // 🔤 Keyword gaps are judged by MEANING, gap by gap.
     lines.push('The student was shown this sentence with numbered gaps: ' + JSON.stringify(String(q.gaps || '')));
@@ -35198,7 +35237,8 @@ async function liveClassAiMark(ask) {
       'accept synonyms, the equivalent scientific or mathematical term, the same word in another form (plural, tense), and spelling slips that ' +
       'are clearly the right word. "correct" when every gap is acceptable, "partial" when some are, "wrong" when none are. In "why" name any gap that is not acceptable.');
   }
-  var key = liveClassKeyContext();
+  // The page's key is the PRINTED questions' answers: never for a question written in class.
+  var key = own ? '' : liveClassKeyContext();
   if (key) lines.push(key);
   lines.push('Students\' answers:');
   (ask && ask.answers || []).slice(0, 12).forEach(function (a) {
@@ -35208,7 +35248,7 @@ async function liveClassAiMark(ask) {
     lines.push(JSON.stringify(row));
   });
   var out = await window.askGemini(lines.join('\n'), {
-    system: LIVE_MARK_SYS + (aiGrounding('mark', { q: String(q.text || '') }) || ''),
+    system: LIVE_MARK_SYS + (aiGrounding('mark', { q: String(q.text || '') }) || '') + (own ? LIVE_OWN_KEY_MARK : ''),
     images: images, json: true, maxOutputTokens: 1600, temperature: 0.1, timeoutMs: 60000
   });
   var parsed = liveClassJson(out);

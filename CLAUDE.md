@@ -27,6 +27,43 @@ Guidance for Claude when working in this repo.
 - **Glue** (`index.html`): a head script adds `vcFocusBoot` for `?live` before the first paint; `liveFocusBootEnd()` lifts it once the class opens (or the teacher/demo/anonymous-failure/not-a-student paths, and a 20 s safety timer); `env.focus` / `env.exit` (`LIVE_EXIT_URL` = https://polymathlc.com.sg/live).
 - Run `node --test tools/live-class-tests.mjs`, `node tools/live-focus-check.mjs` (phone, iPad both ways, laptop: cover, waiting room, Who are you, Leave → bye → Join again → Exit, and the unchanged window/teacher) and `node tools/live-class-check.mjs` (2c: a child by the class link in the real lesson, full screen, Leave asks, Exit).
 
+## 🔕 👥 Live class: student messages off, and classmates messaging each other (v1.259.0)
+
+- Zhi Kai: a readily available button to stop students messaging him (messages, NOT microphones), easy to turn back
+  on, and his own control over students messaging each other (OFF by default: a child writes to the teacher only).
+- **The rule** `chatRules = {students, peers}` (`cleanChatRules` in BOTH `live-class.js` and `functions/live-class.js`):
+  `students:false` = no student may send any message; `peers:true` = students may also write to a classmate here,
+  only while `students` is on (`peersOpen`). Server: action `chat` (teacher only, demo-aware via `demoEnvOf`),
+  `applyChatChange`, kept on the class state (`readState`), in `permOut` (teacher's open/token/demo) and in every
+  student's token / demo join. A brand-new class starts with the defaults.
+- **Enforced where a message ARRIVES** (LiveKit cannot tell a message packet from an answer, so `can_publish_data`
+  stays on): `hearsFrom(myRole, from, packet, rules)` is still THE ONE DOOR — on the teacher's device it drops a
+  student's `{t:'msg'}` while messages are off (answers, hands, everything else still come in) and a classmate copy
+  (`msg.to`) unless `peersOpen`; on a student's device it lets in exactly ONE kind of packet from a classmate, a
+  `msg`, only while `peersOpen`, routed to `onPeerChat` before anything the teacher sends is read. Never widen it.
+- **Recipients**: `msgDestinations('student', peer, teacherId, here, rules)` — nobody while off; a classmate who is
+  here `[peer, teacherId]` (the teacher ALWAYS gets a copy, `onPeerCopy`, stored as `{f:'s', p}` in the sender's
+  thread, never counted unread by `chatUnread`); else the teacher only. Lines: `f:'c'` = from a classmate (`p` names
+  them); `chatFor` hands a rejoin the classmate lines meant for them.
+- **The teacher**: `setChatRules` is the ONE place they change (takes it at once, `{t:'chat'}` to the room, then
+  `call('chat')`; a failed save keeps it for everyone here and says so). Bar switch `chatRuleSwitch` (`vcCore
+  vcChatLockCtl vcRuleSwitch`, beside 💬 Message, shown in the small window); Messages tab `chatRulesPanel`
+  (`.vcChatRuleMute`, `.vcChatRulePeers`). The teacher's own messages are never stopped.
+- **The child**: `onChatRules` (from `{t:'chat'}`, the rejoin `state.chatRules`, or the token), `chatRuleWords`;
+  `paintChatBox` shows no typing box while off (`.vcChatOffNote`), a To row (`.vcChatPickMine`) while classmates may
+  write, threads by `S.chatPeer`; the bar's `.vcChatCtl.vcChatOff` reads "🔕 Messages off".
+- Run `node --test tools/live-class-tests.mjs`, `npm --prefix functions test` and `node tools/live-class-check.mjs`
+  (section 3e: off, a forged message dropped by the teacher's device, back on, classmates, a forged classmate message
+  dropped, off again). Needs the `ansKeyLiveClass` deploy for the server copy (the switch works without it).
+
+## 🔑 A question written in class is marked against its OWN key (v1.258.0)
+
+- Zhi Kai: "When I regenerate a question with AI from a worksheet screenshot … correct answers are marked wrong because the answer key/marker uses the old screenshot instead of the new question … Generate and associate the answer key with the regenerated question, and use that key for marking." (Printed: rounds to 91,000 → 90,500; new: 74,000 → 73,500, marked wrong.)
+- **Cause**: glue `liveClassAiMark` sent the screenshot as "the question as printed" + `liveClassKeyContext()` (the PRINTED page key) and the system says a key wins; the design prompt said the answer "must agree" with the page key; ⚡ Auto said the page key WINS even when an instruction changed the question; `aiGrounding`'s AUTHORITY ORDER says the worksheet wins.
+- **Pure** (`live-class.js`): `regenOf(raw, type, note)` = designed type, or Auto's `changed`, or `aiSendChanges(note)` (🔢 / harder / easier / why presets, or change words; 🙈 alone is not a change). In doubt it is regenerated: its own key was made for exactly the words the class sees. `finalAnswers` / `finalOf` (an open question's short final answers, `final`). `cleanQuestion` keeps `regen` (only with `ai`) and `final` (open only); `questionForStudent` never sends either. `markKeyOf(q)` → `{own, final, sendImg}` (no picture when `regen` + `imgHidden`: that screenshot is the PRINTED question). `sentKeyWords(c)` is the "✨ Sent as …" key line (NOT `keyWords`, which is the records' helper). `aiSendStart` sets `c.regen` / `c.final`; `sendQuestion`, `againCompose` and the 🔁 book re-ask carry them; `aiFlush` sends `question.own` + `final`. Board: `.vcOwnKey`.
+- **Glue** (`index.html`): `LIVE_KEY_PRINTED_HEAD` labels the page key as the printed questions'; `LIVE_DESIGN_COMMON` says the new question's answer is ITS key, worked out for it; `LIVE_DESIGN_TYPE.open` asks for `final`; `LIVE_READ_SYS` asks for `changed` + `final`; `LIVE_OWN_KEY_DESIGN` / `LIVE_OWN_KEY_READ` (Auto with a note) / `LIVE_OWN_KEY_MARK` go LAST in the system prompt, after `aiGrounding`. `liveClassAiMark` with `own`: no page key, the picture described as the source, "THIS question's own answer key (it wins)".
+- Run `node --test tools/regen-key-tests.mjs tools/live-class-tests.mjs` (runs the real glue prompts with a stand-in model: the 74,000 example and the printed-question regressions) and `node tools/live-class-check.mjs` (3b4).
+
 ## 📅 /live always points at the nearest lesson (v1.257.0)
 
 - Zhi Kai: "I want /live to always be updated to the nearest upcoming lesson so students can always join." On 16 Dec 2026 a class was opened on a Wednesday for MON-1 (the start screen fell back to the first lesson on its list), so every child was told "This class is not on today" and the real lesson's waiting room could not open.

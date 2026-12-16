@@ -324,6 +324,9 @@ window.lc = LiveClass.create({
     return new Promise(function (r) { setTimeout(function () {
       r({ by: 'openai', results: ask.answers.map(function (a) {
         var t = String(a.text || '').toLowerCase();
+        // 🔑 v1.258.0: a question written in class is marked by its OWN key.
+        var q = ask.question || {}, bare = function (x) { return String(x || '').toLowerCase().replace(/[,\s]/g, ''); };
+        if (q.own && (q.final || []).some(function (f) { return bare(f) === bare(t); })) return { id: a.id, verdict: 'correct', why: 'Matches its own key ' + q.final[0] + '.' };
         return /sunlight/.test(t) ? { id: a.id, verdict: 'correct', why: 'Sunlight is the light energy the plant uses.' }
           : /hundred|100/.test(t) ? { id: a.id, verdict: 'correct', why: 'One hundred is the same as 100.' }
           : /heat/.test(t) ? { id: a.id, verdict: 'partial', why: 'Says heat moves in but not that metal is a good conductor.' }
@@ -816,6 +819,15 @@ try {
     && await S7.locator('#vcWin .vcBar .vcCtl').count() >= 3);
   fl = await focusLook(S7);
   ok('…no sizes in the lesson either, and the red Leave button is there', !fl.sizes && fl.leave === 'Leave' && fl.leaveBig, JSON.stringify(fl));
+  /* 🔕 v1.259.0's "Messages off" sign is on the lesson bar, so a full screen child sees it too. */
+  await T.locator('.vcCtl.vcChatLockCtl').click();
+  ok('🔕 the teacher turns messages off: Ethan\'s full screen bar says "Messages off"', await until(() => S7.locator('#vcWin .vcChatCtl.vcChatOff').first().isVisible(), 15000));
+  await shot(S7, '02e2-class-link-messages-off');
+  await T.locator('.vcCtl.vcChatLockCtl').click();
+  ok('…and the sign goes when the teacher turns them back on', await until(() => T.locator('.vcCtl.vcChatLockCtl', { hasText: 'Messages on' }).isVisible(), 5000)
+    && await until(async () => (await S7.locator('#vcWin .vcChatCtl.vcChatOff').count()) === 0, 15000));
+  // Section 3e checks these words afresh: forget the ones this switch said.
+  for (const p of [T, S1, S2, S3]) await p.evaluate(() => { window.toasts = (window.toasts || []).filter(t => !/messages (are )?off|messages back on|turned messages/i.test(t)); });
   await S7.keyboard.press('Escape');
   ok('…Escape does not fold the lesson into a small window', await S7.evaluate(() => document.getElementById('vcWin').dataset.view) === 'full');
   await shot(S7, '02e-class-link-lesson-full-screen');
@@ -1240,6 +1252,41 @@ try {
   await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
   await T.evaluate(() => { window.readExtra = null; });
 
+  /* ---------- 3b4. 🔑 a question written in class is marked by its OWN key (v1.258.0) ---------- */
+  console.log('Regenerated question: its own answer key');
+  ok('🔑 every answer marked so far (printed or the teacher\'s own questions) was marked without "own key"', await T.evaluate(() => (window.aiAsks || []).length > 0 && (window.aiAsks || []).every(a => a.question && a.question.own === false)),
+    await T.evaluate(() => JSON.stringify((window.aiAsks || []).map(a => a.question && a.question.own))));
+  const asksBefore = await T.evaluate(() => (window.aiAsks || []).length);
+  // Zhi Kai's example: the worksheet asks for the number that rounds to 91,000;
+  // Chung GPT's question asks for 74,000, so 73,500 is right.
+  await T.evaluate(() => { window.readExtra = { text: 'What is the smallest whole number that rounds off to 74,000 when rounded to the nearest thousand?', model: 'The smallest whole number is 73,500.', final: ['73,500', '73500'], figures: [] }; });
+  await T.locator('.vcAiType[data-ai-type="open"]').click();
+  await T.locator('.vcAiPreset[data-preset="numbers"]').click();
+  const rxRegen = await S1.evaluate(() => (window.rx || []).length);
+  await T.locator('.vcAiSendBtn').click();
+  ok('…the glue is asked for an open-ended question with other numbers', await until(() => T.evaluate(() => (window.readTypes || []).slice(-1)[0] === 'open' && /Use different numbers/.test(window.readNote)), 15000));
+  ok('…Amy gets the NEW question', await until(() => S1.evaluate(() => /rounds off to 74,000/.test((document.querySelector('.vcQ') || {}).textContent || '')), 30000),
+    await S1.evaluate(() => (document.querySelector('.vcQ') || {}).textContent));
+  ok('…its key never reaches her device', await S1.evaluate(n => { const got = (window.rx || []).slice(n).join('\n'); return /74,000/.test(got) && !/73,?500/.test(got) && !/"regen"|"final"/.test(got); }, rxRegen));
+  ok('…the teacher is told its own key', await until(() => T.evaluate(() => (window.toasts || []).concat([document.querySelector('#vcWin') ? document.querySelector('#vcWin').textContent : '']).some(m => /Its own key: 73,500/.test(m))), 10000));
+  ok('…and the board says it is marked with its own key, not the worksheet\'s', await until(() => T.locator('.vcOwnKey', { hasText: '73,500' }).isVisible(), 10000));
+  await S1.fill('.vcQ textarea', '73,500');
+  await S1.locator('.vcQ .vcPrimary', { hasText: 'Send' }).click();
+  ok('🔑 Chung GPT is asked to mark it against ITS key (73,500), with no worksheet picture', await until(() => T.evaluate(n => {
+    const a = (window.aiAsks || []).slice(n).find(x => x.question && /74,000/.test(x.question.text));
+    return !!(a && a.question.own === true && a.question.final.includes('73,500') && /73,500/.test(a.question.model) && a.img === '');
+  }, asksBefore), 30000), await T.evaluate(n => JSON.stringify((window.aiAsks || []).slice(n).map(x => [x.question, x.img ? 'img' : ''])), asksBefore));
+  ok('…and her 73,500 is marked right', await until(() => T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return !!(a && a.classList.contains('ok') && /73,500/.test(a.textContent)); }), 30000),
+    await T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return a ? a.className + ' ' + a.textContent : 'no answer row'; }));
+  await shot(T, '07i-regenerated-own-key');
+  if (await T.locator('.vcConfirmAll').isVisible()) await T.locator('.vcConfirmAll').click();
+  await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
+  for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
+  await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  await T.evaluate(() => { window.readExtra = null; });
+  await T.locator('.vcAiType[data-ai-type="auto"]').click();
+  await T.fill('.vcAiNoteInput', '');
+
   /* ---------- 3c. 👀 leaving the lesson screen (v1.217.0) ---------- */
   console.log('Leaving the lesson screen');
   ok('a student in front of the lesson is not counted as away', !(await T.evaluate(() => (window.toasts || []).some(m => /left the lesson screen/.test(m)))), JSON.stringify(await T.evaluate(() => window.toasts.slice(-5))));
@@ -1419,6 +1466,71 @@ try {
   ok('Open the whole conversation shows the 💬 Messages tab with Amy', await until(() => T.locator('.vcSide .vcChatHead', { hasText: 'Amy Tan' }).isVisible(), 5000));
   await S1.locator('.vcChatBox .vcChatHead .vcIcon').click();
 
+  /* ---------- 3e. 🔕 👥 v1.259.0: the teacher's message switches ---------- */
+  console.log('Messages: off for everyone, back on, and classmates');
+  const tId = await T.evaluate(() => window.lc.state().identity);
+  const amyId = await S1.evaluate(() => window.lc.state().identity);
+  const zoeId = await S2.evaluate(() => window.lc.state().identity);
+  // Keep Amy's own LiveKit participant, so the check can send a packet the way
+  // a page that ignores the rule would (the rule must hold on the RECEIVING side).
+  await S1.evaluate(() => {
+    const LP = window.LivekitClient.LocalParticipant.prototype, orig = LP.publishData;
+    LP.publishData = function (d, o) { window.__lp = this; return orig.call(this, d, o); };
+    window.forge = (packet, to) => window.__lp.publishData(new TextEncoder().encode(JSON.stringify(packet)), { reliable: true, topic: 'plc', destinationIdentities: to });
+  });
+  await S1.locator('.vcChatCtl').first().click();
+  await S1.fill('.vcChatBox .vcChatInput', 'Before messages off');
+  await S1.press('.vcChatBox .vcChatInput', 'Enter');
+  ok('🔕 by default Amy can message her teacher', await until(() => T.evaluate(() => JSON.stringify(window.lc.state().session.chat || {}).includes('Before messages off')), 15000));
+  const chatLock = T.locator('.vcCtl.vcChatLockCtl');
+  ok('🔕 the teacher\'s bar has a "Messages on" switch, always showing', await until(() => chatLock.isVisible(), 5000) && /Messages on/.test(await chatLock.textContent()) && (await chatLock.getAttribute('aria-checked')) === 'true');
+  await chatLock.click();
+  ok('…one press: "Messages off"', await until(() => T.locator('.vcCtl.vcChatLockCtl', { hasText: 'Messages off' }).isVisible(), 5000));
+  ok('…the teacher is told what it does', await T.evaluate(() => window.toasts.some(t => /Student messages are off/.test(t))));
+  ok('…Amy is told her messages are off', await until(() => S1.evaluate(() => window.toasts.some(t => /turned messages off/.test(t))), 15000));
+  ok('…her box has no typing box, only the note', await until(() => S1.evaluate(() => { const b = document.querySelector('.vcChatBox'); return !!b && !b.hidden && !b.querySelector('.vcChatInput') && /turned messages off/.test(b.textContent); }), 5000));
+  ok('…she can still read what her teacher wrote', await S1.locator('.vcChatBox .vcChatLine.them', { hasText: 'Great answer, Amy!' }).isVisible());
+  ok('…and her bar says "Messages off"', await S1.locator('.vcChatCtl.vcChatOff').first().isVisible());
+  await S1.evaluate(id => window.forge({ t: 'msg', id: 'mForged1', x: 'Sneaky message', at: Date.now() }, [id]), tId);
+  await sleep(2500);
+  ok('🔕 a message sent anyway (a page that ignores the rule) never reaches the teacher', await T.evaluate(() => !JSON.stringify(window.lc.state().session.chat || {}).includes('Sneaky') && !/Sneaky/.test(document.body.textContent)));
+  await shot(S1, '07i-student-messages-off');
+  // The Messages tab carries both switches.
+  await T.locator('.vcCtl.vcMsgCtl').click();
+  ok('🔕 the Messages tab shows both switches', await until(() => T.locator('.vcChatRules .vcChatRuleMute.off').isVisible(), 5000) && await T.locator('.vcChatRules .vcChatRulePeers').isVisible());
+  await shot(T, '07j-teacher-messages-off');
+  await T.locator('.vcChatRules .vcChatRuleMute').click();
+  ok('…one press turns messages back on', await until(() => T.locator('.vcCtl.vcChatLockCtl', { hasText: 'Messages on' }).isVisible(), 5000));
+  ok('…Amy is told, and her typing box is back', await until(() => S1.evaluate(() => window.toasts.some(t => /turned messages back on/.test(t)) && !!document.querySelector('.vcChatBox .vcChatInput')), 15000));
+  ok('👥 by default Amy has no classmate to pick', await S1.evaluate(() => !document.querySelector('.vcChatPickMine')));
+  await S1.evaluate(id => window.forge({ t: 'msg', id: 'mForged2', to: id, x: 'Sneaky peer', at: Date.now() }, [id]), zoeId);
+  await sleep(2500);
+  ok('👥 a message to a classmate sent anyway is dropped on the classmate\'s device', await S2.evaluate(() => !window.toasts.some(t => /Sneaky peer/.test(t)) && !/Sneaky peer/.test(document.body.textContent)));
+  await T.locator('.vcChatRules .vcChatRulePeers').click();
+  ok('👥 the teacher lets classmates message each other', await until(() => T.locator('.vcChatRules .vcChatRulePeers.on').isVisible(), 5000));
+  ok('…Amy is told her teacher can read every message', await until(() => S1.evaluate(() => window.toasts.some(t => /message a classmate too/.test(t))), 15000));
+  ok('…and gets a "To" row: Teacher and her classmates', await until(() => S1.locator('.vcChatPickMine .vcChatWho', { hasText: 'Zoe Ng' }).isVisible(), 5000) && await S1.locator('.vcChatPickMine .vcChatWho', { hasText: 'Teacher' }).isVisible());
+  const msgWordsBefore = await T.evaluate(() => (document.querySelector('.vcCtl.vcMsgCtl') || {}).textContent || '');
+  await S1.locator('.vcChatPickMine .vcChatWho', { hasText: 'Zoe Ng' }).click();
+  await S1.fill('.vcChatBox .vcChatInput', 'Hi Zoe, which page?');
+  await S1.press('.vcChatBox .vcChatInput', 'Enter');
+  ok('👥 Zoe gets Amy\'s message', await until(() => S2.evaluate(() => window.toasts.some(t => /Amy Tan: Hi Zoe, which page\?/.test(t))), 15000));
+  ok('…Bella never sees it', await S3.evaluate(() => !/Hi Zoe/.test(document.body.textContent) && !window.toasts.some(t => /Hi Zoe/.test(t))));
+  ok('…and the teacher has a copy, marked as to Zoe', await until(() => T.evaluate(([a, z]) => ((window.lc.state().session.chat || {})[a] || []).some(m => m.p === z && /Hi Zoe/.test(m.x)), [amyId, zoeId]), 15000));
+  ok('…which is not counted as a message waiting for the teacher', await T.evaluate(() => (document.querySelector('.vcCtl.vcMsgCtl') || {}).textContent || '') === msgWordsBefore);
+  await S2.locator('.vcChatCtl').first().click();
+  await S2.locator('.vcChatPickMine .vcChatWho', { hasText: 'Amy Tan' }).click();
+  ok('👥 Zoe reads it in her box with Amy', await until(() => S2.locator('.vcChatBox .vcChatLine.them', { hasText: 'Hi Zoe, which page?' }).isVisible(), 5000));
+  await shot(S2, '07k-student-classmate-message');
+  await T.locator('.vcChatRules .vcChatRulePeers').click();
+  ok('👥 turning it off again takes the "To" row away', await until(() => S1.evaluate(() => !document.querySelector('.vcChatPickMine')), 15000));
+  await S1.evaluate(id => window.forge({ t: 'msg', id: 'mForged3', to: id, x: 'Sneaky again', at: Date.now() }, [id]), zoeId);
+  await sleep(2500);
+  ok('…and a classmate message sent anyway is dropped again', await S2.evaluate(() => !window.toasts.some(t => /Sneaky again/.test(t))));
+  ok('…while Amy can still message her teacher', await S1.evaluate(() => !!document.querySelector('.vcChatBox .vcChatInput')));
+  await S1.locator('.vcChatBox .vcChatHead .vcIcon').click();
+  await S2.locator('.vcChatBox .vcChatHead .vcIcon').click();
+
   /* ---------- 4. hands ---------- */
   await shot(S1, '07d-before-hand'); await shot(T, '07e-teacher-before-hand');
   await toolsToggle.click();
@@ -1461,10 +1573,10 @@ try {
   ok('the teacher sees the reports', await until(() => T.locator('.vcEndedTop').isVisible(), 15000));
   ok('every student who came has a report (Ethan too, who came by his link and left)', await T.locator('.vcRep').count() === 4);
   ok('students are told the class ended', await until(() => S1.locator('.vcEnded').isVisible(), 15000));
-  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(11\), getting 10 of 11 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
+  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(12\), getting 11 of 12 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
   await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepHead').click();
   const reportText = await T.locator('.vcRepText').inputValue();
-  ok('the report lists her answers and time', /Questions answered: 11 of 11/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
+  ok('the report lists her answers and time', /Questions answered: 12 of 12/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
   await until(async () => (await T.locator('.vcRepBody input').nth(1).inputValue()) !== '');
   ok('the family\'s email is filled in', /^parent-famA_sA1@example\.com$/.test(await T.locator('.vcRepBody input').nth(1).inputValue()));
   await T.fill('.vcRepBody input >> nth=0', 'Great focus today.');
@@ -1474,7 +1586,7 @@ try {
   const mail = await T.evaluate(() => window.sentMail[0]);
   ok('the email has a subject, text and escaped HTML', /Live lesson report — Amy Tan/.test(mail.subject) && /Dear Parent/.test(mail.text) && /<div style=/.test(mail.html));
   ok('the report row says it was sent', await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcTag.ok').isVisible());
-  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 12 && Object.keys(s.answers).length === 12 && s.sent); }));
+  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 13 && Object.keys(s.answers).length === 13 && s.sent); }));
   await shot(T, '08-teacher-reports');
   ok('the mirror says the class is over', await until(() => !(store.get('liveClassRooms/main') || {}).open, 5000));
   await until(() => T.evaluate(() => window.recSaved[0]), 60000);

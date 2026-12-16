@@ -1712,7 +1712,7 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 
 /* A narrow bar keeps the words on the buttons that matter most. */
 @container vcbar (max-width: 520px) {
-  .vcGroup .vcCtl:not(.vcMicCtl):not(.vcCamCtl):not(.vcMuteAll):not(.vcMicLockCtl) .vcCtlWord:not(.vcKeep) { display: none; }
+  .vcGroup .vcCtl:not(.vcMicCtl):not(.vcCamCtl):not(.vcMuteAll):not(.vcMicLockCtl):not(.vcChatLockCtl) .vcCtlWord:not(.vcKeep) { display: none; }
 }
 
 /* ---------- 👥 the teacher's Speaker view ---------- */
@@ -1850,7 +1850,7 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 /* The page's big 🖥 Share worksheet button opens the Share menu: a small ▾ says so. */
 #classShareBtn .wbCaret { margin-left: 4px; font-size: 10px; opacity: .85; }
 
-/* =====================================================================
+/* ==============================================================
    🎯 v1.260.0 — /live opens ONLY the class, full screen.
    A child who came by the class link (polymathlc.com.sg/live → Ans Key
    ?live…) sees the waiting room, "Who are you?", the lesson and the end of
@@ -1892,3 +1892,22 @@ html.vcFocusBoot:not(.vcFocusOn) body::after {
 @media (pointer: coarse) { .vcWin .vcBtn.vcFocusLeave { min-height: 44px; } }
 .vcFocusBye .vcRow { justify-content: center; flex-wrap: wrap; }
 .vcFocusBye .vcBtn { min-height: 44px; padding: 8px 20px; }
+/* ---------- 🔕 👥 v1.259.0: the teacher's message switches ---------- */
+.vcChatRules { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; padding: 8px; border-radius: 12px; background: var(--bg-soft, #f6f5f2); }
+.vcChatRule { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line, #ececea); background: var(--bg, #fff); cursor: pointer; font-size: 13px; font-weight: 600; }
+.vcChatRuleMute.off { background: #fdecea; border-color: #c62828; color: #8e1c1c; }
+.vcChatRulePeers.on { background: #e8f5e9; border-color: #43a047; color: #1b5e20; }
+.vcChatRuleNow { flex: 1 0 100%; margin: 2px 2px 0; font-size: 12px; }
+.vcChatLine.peer { border: 1px dashed #43a047; }
+.vcChatTo { font-size: 11px; font-weight: 700; color: #2e7d32; }
+.vcChatPickMine { margin: 0 0 8px; }
+.vcChatOffNote { padding: 8px 10px; border-radius: 10px; background: #fdecea; color: #8e1c1c !important; font-weight: 600; }
+.vcCtl.vcChatCtl.vcChatOff { background: #fdecea; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .vcChatRules { background: #222220; }
+  :root:not([data-theme="light"]) .vcChatOffNote, :root:not([data-theme="light"]) .vcChatRuleMute.off { background: #3a1f1f; color: #ffcdd2 !important; }
+  :root:not([data-theme="light"]) .vcChatRulePeers.on { background: #1f3a22; color: #c8e6c9; }
+}
+:root[data-theme="dark"] .vcChatRules { background: #222220; }
+:root[data-theme="dark"] .vcChatOffNote, :root[data-theme="dark"] .vcChatRuleMute.off { background: #3a1f1f; color: #ffcdd2 !important; }
+:root[data-theme="dark"] .vcChatRulePeers.on { background: #1f3a22; color: #c8e6c9; }
