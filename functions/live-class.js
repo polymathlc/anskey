@@ -277,8 +277,8 @@ function alertMailId(kind, day, slotId, rosterId) {
   return (kind === 'catchup' ? CATCHUP_MAIL_PREFIX : ABSENT_MAIL_PREFIX) + day + '-' + String(slotId).replace(/[^A-Za-z0-9-]/g, '') + '-' + String(rosterId).replace(/[^A-Za-z0-9_-]/g, '');
 }
 
-const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'guestreq', 'report', 'attendance', 'trial', 'lobby', 'demo', 'allow', 'learn']);
-const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'allow', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo', 'learn', 'guestreq']);
+const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'guestreq', 'report', 'attendance', 'trial', 'lobby', 'demo', 'allow', 'chat', 'learn']);
+const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'allow', 'chat', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo', 'learn', 'guestreq']);
 
 /* ---------- 🧪 Demo mode (v1.223.0) ----------
    A practice room only the teacher can see or enter. The teacher opens it,
@@ -831,7 +831,30 @@ function sourcesFor(state, identity) {
   return PERM_KINDS.filter(k => permAllowed(state, identity, k)).map(k => PERM_SOURCE_OF[k]).sort();
 }
 function permOut(state) {
-  return { perms: cleanPerms(state && state.perms), classPerms: cleanClassPerms(state && state.classPerms) };
+  return { perms: cleanPerms(state && state.perms), classPerms: cleanClassPerms(state && state.classPerms), chatRules: cleanChatRules(state && state.chatRules) };
+}
+
+/* ---------- 🔕 👥 Who may send a message (v1.259.0) ----------
+   chatRules = { students, peers }: `students` false = every student's
+   messages are OFF; `peers` true = students may also message a classmate
+   (OFF by default: a student writes to the teacher only). Teacher only
+   (action 'chat'), kept on the class's state, so every token — the
+   teacher's and each student's — carries it and a reload cannot undo it.
+   LiveKit cannot tell a message packet from an answer, so the rule is
+   enforced by the device a message arrives on (live-class.js hearsFrom):
+   the teacher's own device for a message to the teacher, a classmate's
+   device for a message between students. A new class starts with the
+   defaults. */
+function cleanChatRules(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  return { students: r.students !== false, peers: r.peers === true };
+}
+function applyChatChange(rules, change) {
+  const out = cleanChatRules(rules);
+  let moved = false;
+  if (change && typeof change.students === 'boolean') { out.students = change.students; moved = true; }
+  if (change && typeof change.peers === 'boolean') { out.peers = change.peers; moved = true; }
+  return moved ? out : null;
 }
 // The change one press makes. `allow` true / false, or null to go back to
 // the class rule. `all` sets the class rule and drops every exception for it.
@@ -1762,7 +1785,9 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       removed: d.removed && typeof d.removed === 'object' ? d.removed : {},
       // 🎛 v1.228.0: who may unmute / turn a camera on (permOut).
       perms: cleanPerms(d.perms),
-      classPerms: cleanClassPerms(d.classPerms)
+      classPerms: cleanClassPerms(d.classPerms),
+      // 🔕 👥 v1.259.0: who may send a message (cleanChatRules).
+      chatRules: cleanChatRules(d.chatRules)
     };
   }
   function publicState(state) {
@@ -2749,13 +2774,24 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
         ttlSeconds: LIVE_CLASS_LIMITS.studentTtlSeconds, video: grantsFor('student', state.room, sourcesFor(state, who.identity)),
         attributes, metadata: { role: 'student', kind: who.kind, rosterId: who.rosterId || '' }
       });
-      const out = { ...publicState(state), url: cfg.url, token, identity: who.identity, name: who.name, kind: who.kind, rosterId: who.rosterId || '' };
+      const out = { ...publicState(state), url: cfg.url, token, identity: who.identity, name: who.name, kind: who.kind, rosterId: who.rosterId || '', chatRules: cleanChatRules(state.chatRules) };
       // A PIN join hands the device its link code, so next time it is one tap.
       if (who.via && who.rosterId) {
         const entry = (await readPasses())[who.rosterId] || { gen: 0 };
         out.code = passCode(who.rosterId, entry.gen, master());
       }
       return out;
+    }
+
+    if (body.action === 'chat') {
+      // 🔕 👥 Student messages on / off, and classmates messaging each other.
+      const ref = body.demo === true ? demoRef : stateRef;
+      const state = await readState(ref);
+      if (!state.open || !state.room) fail(409, 'class_closed', 'The class is not running.');
+      const rules = applyChatChange(state.chatRules, body);
+      if (!rules) fail(400, 'invalid_request', 'Choose whether students may send messages, or message each other.');
+      await ref.set({ ...state, chatRules: rules });
+      return { chatRules: rules };
     }
 
     if (body.action === 'allow') {
@@ -2916,7 +2952,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       metadata: { role: 'student', kind: 'demo', rosterId: '' }
     });
     return { demo: true, open: true, epoch: state.epoch, room: state.room, slot: '', slotLabel: '🧪 Demo', startedAt: state.startedAt,
-      url: cfg.url, token, identity, name, kind: 'demo', rosterId: '', n };
+      url: cfg.url, token, identity, name, kind: 'demo', rosterId: '', n, chatRules: cleanChatRules(state.chatRules) };
   }
 
   async function handler(req, res) {
@@ -2962,5 +2998,5 @@ module.exports = {
   GUEST_UID_PREFIX, GUEST_TEMP_PREFIX, GUEST_AFTER_MIN, GUEST_TEMPS_MAX, GUEST_ADDS_PER_UID, guestSlotNow, taughtSlots, guestNextToday, guestLesson, slotLevelSubject, cleanGuestName, nameKey, matchRosterName, cleanGuestDoc, guestListRows, guestProfileDoc, guestUid,
   GUEST_REQ_PREFIX, GUEST_REQ_RE, GUEST_REQ_WAIT_MS, GUEST_REQ_CLAIM_MS, GUEST_REQ_MAX, GUEST_REQ_PER_UID, GUEST_REQ_POLL, cleanGuestRequest, cleanGuestRequests, guestRequestState, guestRequestRows, guestRequestPoll, guestRequestTarget,
   DEMO_ROOM_PREFIX, DEMO_OPS, DEMO_STUDENTS_MAX, DEMO_TTL_SECONDS, demoRoomFor, demoSeat, demoIdentity, isDemoIdentity,
-  cleanName, cleanIdentity, cleanSlot, rosterLists, enrolledStudents, slotChoices, slotLabel, familyState, rosterKey, splitRosterKey, sgMonth, roomFor, nextEpoch, grantsFor, PERM_KINDS, PERM_SOURCES, cleanPerms, cleanClassPerms, permAllowed, sourcesFor, permOut, applyPermChange, sealSecret, openSecret, roomService
+  cleanName, cleanIdentity, cleanSlot, rosterLists, enrolledStudents, slotChoices, slotLabel, familyState, rosterKey, splitRosterKey, sgMonth, roomFor, nextEpoch, grantsFor, PERM_KINDS, PERM_SOURCES, cleanPerms, cleanClassPerms, permAllowed, sourcesFor, permOut, applyPermChange, cleanChatRules, applyChatChange, sealSecret, openSecret, roomService
 };

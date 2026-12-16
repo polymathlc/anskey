@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.257.0');
+  assert.equal(P.VERSION, '1.259.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.257\.0/);
+  assert.match(html, /live-class\.js\?v=1\.259\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -382,7 +382,7 @@ test('everything is written with textContent: no innerHTML, no insertAdjacentHTM
 
 test('a student device obeys only the teacher identity', () => {
   // 💬 v1.233.0: one gate for both sides, before anything is read (hearsFrom).
-  assert.match(src, /if \(!hearsFrom\(S\.role, from\)\) return;/);
+  assert.match(src, /if \(!hearsFrom\(S\.role, from, msg, S\.chatRules\)\) return;/);
 });
 
 test('every key pressed in the window stays in the window', () => {
@@ -425,9 +425,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.257.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.259.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.255\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.259\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -2276,7 +2276,7 @@ test('🎛 💬 🔒 the window: controls on every tile, a Messages tab, the loc
   assert.match(src, /if \(msg\.t === 'perm'\) return onPerm\(msg\);/);
   assert.match(src, /'⏳ You can change your answer for '/);
   assert.match(src, /'🔒 Your answer is locked in\.'/);
-  assert.match(src, /action === 'allow'\) \{/, 'a demo’s permissions go to the demo room');
+  assert.match(src, /action === 'allow' \|\| action === 'chat'\) \{/, 'a demo’s permissions (and message rules) go to the demo room');
   assert.match(css, /\.vcTileCtl \{/);
   assert.match(css, /\.vcChatBox \{/);
   assert.match(css, /\.vcLockBar > i \{/);
@@ -2316,18 +2316,98 @@ test('💬 hearsFrom: a child hears only the teacher, the teacher only children'
   assert.equal(P.hearsFrom('', 't:abc'), false);
 });
 
+/* ================= 🔕 👥 v1.259.0: the teacher's two message switches ================= */
+test('🔕 chat rules: students may message the teacher, never each other, unless the teacher changes it', () => {
+  assert.deepEqual(plain(P.cleanChatRules(null)), { students: true, peers: false });
+  assert.deepEqual(plain(P.CHAT_RULES), { students: true, peers: false });
+  assert.deepEqual(plain(P.cleanChatRules({ students: 0, peers: 1 })), { students: true, peers: false }, 'only true / false count');
+  assert.equal(P.peersOpen({ students: true, peers: true }), true);
+  assert.equal(P.peersOpen({ students: false, peers: true }), false, 'messages off stops classmates too');
+  assert.equal(P.peersOpen(null), false);
+  assert.deepEqual(plain(P.chatRulesChange(null, { students: false })), { students: false, peers: false });
+  assert.deepEqual(plain(P.chatRulesChange({ students: false, peers: true }, { students: true })), { students: true, peers: true }, 'one press back on; the classmate switch is kept');
+  assert.equal(P.chatRulesChange({}, {}), null);
+  assert.equal(P.chatRuleWords({ students: false }).off, true);
+  assert.match(P.chatRuleWords({ students: false }).line, /turned messages off/);
+  assert.match(P.chatRuleWords({ peers: true }).line, /classmate/);
+  assert.match(P.chatRuleWords(null).line, /Only your teacher/);
+});
+
+test('🔕 messages off: a child\'s message goes nowhere, and the teacher\'s device drops one that comes anyway', () => {
+  const off = { students: false, peers: true };
+  assert.deepEqual(plain(P.msgDestinations('student', null, 't:teacher1', [], off)), [], 'nobody, not even the teacher');
+  assert.deepEqual(plain(P.msgDestinations('student', 'r:bob', 't:teacher1', ['r:bob'], off)), []);
+  assert.equal(P.hearsFrom('teacher', 'r:amy', { t: 'msg', x: 'hi' }, off), false, 'the teacher\'s own device drops it');
+  assert.equal(P.hearsFrom('teacher', 'r:amy', { t: 'a', aid: 'x' }, off), true, 'answers still come in');
+  assert.equal(P.hearsFrom('teacher', 'r:amy', { t: 'hand', up: true }, off), true, 'and raised hands');
+  assert.equal(P.hearsFrom('teacher', 'r:amy', { t: 'msg', x: 'hi' }, { students: true }), true, 'back on: heard again');
+  assert.equal(P.hearsFrom('student', 't:abc', { t: 'msg', x: 'hi' }, off), true, 'the teacher can still message them');
+  // The teacher's messages are never stopped by it.
+  assert.deepEqual(plain(P.msgDestinations('teacher', 'r:amy', null, ['r:amy'], off)), ['r:amy']);
+});
+
+test('👥 classmates: only while the teacher allows it, only a message, always copied to the teacher', () => {
+  const peers = { students: true, peers: true };
+  assert.deepEqual(plain(P.msgDestinations('student', 'r:bob', 't:teacher1', ['r:bob', 'r:amy'], peers)), ['r:bob', 't:teacher1'], 'Bob, with a copy to the teacher');
+  assert.deepEqual(plain(P.msgDestinations('student', 'r:bob', 't:teacher1', ['r:amy'], peers)), ['t:teacher1'], 'not here: only the teacher');
+  assert.deepEqual(plain(P.msgDestinations('student', 'r:bob', 't:teacher1', ['r:bob'], { students: true })), ['t:teacher1'], 'off by default');
+  assert.deepEqual(plain(P.msgDestinations('student', 't:other', 't:teacher1', ['t:other'], peers)), ['t:teacher1'], 'never another teacher identity');
+  assert.deepEqual(plain(P.msgDestinations('student', P.CHAT_ALL, 't:teacher1', ['r:bob'], peers)), ['t:teacher1'], 'never the whole class');
+  assert.deepEqual(plain(P.msgDestinations('student', 'r:bob', '', ['r:bob'], peers)), [], 'no teacher here: nobody (nothing unseen)');
+  // On a classmate's device: a message only, and only while allowed.
+  assert.equal(P.hearsFrom('student', 'r:fam_1', { t: 'msg', to: 'r:me', x: 'hi' }, peers), true);
+  assert.equal(P.hearsFrom('student', 'r:fam_1', { t: 'msg', to: 'r:me', x: 'hi' }, { students: true }), false, 'off by default');
+  assert.equal(P.hearsFrom('student', 'r:fam_1', { t: 'msg', x: 'hi' }, { students: false, peers: true }), false, 'messages off');
+  for (const t of ['img', 'q', 'state', 'mark', 'reveal', 'chat', 'perm', 'end', 'hand'])
+    assert.equal(P.hearsFrom('student', 'r:fam_1', { t }, peers), false, 'never a ' + t + ' from a classmate');
+  assert.equal(P.hearsFrom('student', 'r:fam_1'), false, 'no packet: the old rule');
+  // The teacher's copy of a classmate message is dropped while classmates may not write.
+  assert.equal(P.hearsFrom('teacher', 'r:amy', { t: 'msg', to: 'r:bob' }, { students: true }), false);
+  assert.equal(P.hearsFrom('teacher', 'r:amy', { t: 'msg', to: 'r:bob' }, peers), true);
+});
+
+test('👥 a line between classmates: kept with who it went to, never counted as a question for the teacher', () => {
+  assert.deepEqual(plain(P.cleanChatLine({ id: 'm1', f: 's', p: 'r:bob', x: 'hi', at: 5 })), { id: 'm1', f: 's', x: 'hi', at: 5, p: 'r:bob' });
+  assert.deepEqual(plain(P.cleanChatLine({ id: 'm1', f: 'c', p: 'r:bob', x: 'hi', at: 5 })), { id: 'm1', f: 'c', x: 'hi', at: 5, p: 'r:bob' });
+  assert.equal(P.cleanChatLine({ id: 'm1', f: 'c', x: 'hi', at: 5 }), null, 'a classmate line names the classmate');
+  assert.equal(P.cleanChatLine({ id: 'm1', f: 's', p: 't:teach', x: 'hi', at: 5 }).p, undefined, 'never a teacher as the classmate');
+  assert.equal(P.cleanChatLine({ id: 'm1', f: 't', p: 'r:bob', x: 'hi', at: 5 }).p, undefined);
+  const chat = { 'r:amy': [{ id: 'a1', f: 's', x: 'to teacher', at: 1 }, { id: 'a2', f: 's', p: 'r:bob', x: 'to bob', at: 2 }] };
+  assert.equal(P.chatUnread(chat['r:amy'], 0, 's'), 1, 'only the line to the teacher is waiting');
+  const bob = plain(P.chatFor(chat, 'r:bob'));
+  assert.deepEqual(bob, [{ id: 'a2', f: 'c', p: 'r:amy', x: 'to bob', at: 2 }], 'Bob\'s rejoin gets Amy\'s line, as from Amy');
+  assert.equal(P.chatFor(chat, 'r:amy').length, 2);
+});
+
+test('🔕 the switches: one door, on the bar, kept on the server, told to the room', () => {
+  const set = src.slice(src.indexOf('function setChatRules('), src.indexOf('function chatRuleSwitch('));
+  assert.match(set, /chatRulesChange\(S\.chatRules, change\)/);
+  assert.match(set, /broadcast\(\{ t: 'chat', rules: next \}\)/);
+  assert.match(set, /call\('chat', \{ students: next\.students, peers: next\.peers \}\)/);
+  assert.match(src, /kids\.appendChild\(chatRuleSwitch\(\)\);/, 'on the teacher\'s bar');
+  assert.match(src.slice(src.indexOf('function chatRuleSwitch('), src.indexOf('function chatRulesPanel(')), /'vcCore vcChatLockCtl vcRuleSwitch'/, 'a core control: shown even in the small window');
+  assert.match(src, /if \(msg\.t === 'chat'\) return onChatRules\(msg\.rules, false\);/, 'a child hears it from the teacher only (after the door)');
+  assert.match(src, /chatRules: S\.chatRules \}, \[identity\]\)/, 'a rejoin is told');
+  assert.match(src, /if \(res\.chatRules\) S\.chatRules = cleanChatRules\(res\.chatRules\);/, 'the token\'s copy wins on a reload');
+  assert.match(src, /action === 'allow' \|\| action === 'chat'/, 'a demo keeps its own rules');
+  // A classmate's packet can only ever reach onPeerChat.
+  const body = src.slice(src.indexOf('function onData(msg, p) {'), src.indexOf('function restorePhotoOwners('));
+  assert.match(body, /if \(roleOfIdentity\(from\) !== 'teacher'\) return msg\.t === 'msg' \? onPeerChat\(from, msg\) : undefined;/);
+  assert.ok(body.indexOf('onPeerChat(') < body.indexOf("msg.t === 'q'"));
+});
+
 test('💬 the one door is at the top of onData: no picture, message or question from a classmate', () => {
   const at = src.indexOf('function onData(msg, p) {');
   assert.ok(at > 0);
   const body = src.slice(at, src.indexOf('function imageArrived(', at));
-  const gate = body.indexOf('if (!hearsFrom(S.role, from)) return;');
+  const gate = body.indexOf('if (!hearsFrom(S.role, from, msg, S.chatRules)) return;');
   assert.ok(gate > 0, 'the gate is there');
   assert.ok(gate < body.indexOf("msg.t === 'img'"), 'pictures pass the gate too (they used to be taken from anyone)');
   assert.ok(gate < body.indexOf("msg.t === 'msg'"));
   assert.doesNotMatch(body, /fromRole/, 'one gate, not two that can drift');
   // A child's send goes through msgDestinations('student', …) and nothing else.
   const mine = src.slice(src.indexOf('function sendMyChat('), src.indexOf('function myUnread('));
-  assert.match(mine, /msgDestinations\('student', null, teacherIdentity\(\), null\)/);
+  assert.match(mine, /msgDestinations\('student', peer \|\| null, teacherIdentity\(\), here, r\)/);
   assert.doesNotMatch(mine, /broadcast\(|presentStudents\(/, 'never the class');
   const theirs = src.slice(src.indexOf('function sendChat('), src.indexOf('function onChat('));
   assert.match(theirs, /msgDestinations\('teacher', who, null, presentStudents\(\)\)/);

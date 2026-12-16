@@ -18,6 +18,35 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 🔕 👥 Live class: student messages off, and classmates messaging each other (v1.259.0)
+
+- Zhi Kai: a readily available button to stop students messaging him (messages, NOT microphones), easy to turn back
+  on, and his own control over students messaging each other (OFF by default: a child writes to the teacher only).
+- **The rule** `chatRules = {students, peers}` (`cleanChatRules` in BOTH `live-class.js` and `functions/live-class.js`):
+  `students:false` = no student may send any message; `peers:true` = students may also write to a classmate here,
+  only while `students` is on (`peersOpen`). Server: action `chat` (teacher only, demo-aware via `demoEnvOf`),
+  `applyChatChange`, kept on the class state (`readState`), in `permOut` (teacher's open/token/demo) and in every
+  student's token / demo join. A brand-new class starts with the defaults.
+- **Enforced where a message ARRIVES** (LiveKit cannot tell a message packet from an answer, so `can_publish_data`
+  stays on): `hearsFrom(myRole, from, packet, rules)` is still THE ONE DOOR — on the teacher's device it drops a
+  student's `{t:'msg'}` while messages are off (answers, hands, everything else still come in) and a classmate copy
+  (`msg.to`) unless `peersOpen`; on a student's device it lets in exactly ONE kind of packet from a classmate, a
+  `msg`, only while `peersOpen`, routed to `onPeerChat` before anything the teacher sends is read. Never widen it.
+- **Recipients**: `msgDestinations('student', peer, teacherId, here, rules)` — nobody while off; a classmate who is
+  here `[peer, teacherId]` (the teacher ALWAYS gets a copy, `onPeerCopy`, stored as `{f:'s', p}` in the sender's
+  thread, never counted unread by `chatUnread`); else the teacher only. Lines: `f:'c'` = from a classmate (`p` names
+  them); `chatFor` hands a rejoin the classmate lines meant for them.
+- **The teacher**: `setChatRules` is the ONE place they change (takes it at once, `{t:'chat'}` to the room, then
+  `call('chat')`; a failed save keeps it for everyone here and says so). Bar switch `chatRuleSwitch` (`vcCore
+  vcChatLockCtl vcRuleSwitch`, beside 💬 Message, shown in the small window); Messages tab `chatRulesPanel`
+  (`.vcChatRuleMute`, `.vcChatRulePeers`). The teacher's own messages are never stopped.
+- **The child**: `onChatRules` (from `{t:'chat'}`, the rejoin `state.chatRules`, or the token), `chatRuleWords`;
+  `paintChatBox` shows no typing box while off (`.vcChatOffNote`), a To row (`.vcChatPickMine`) while classmates may
+  write, threads by `S.chatPeer`; the bar's `.vcChatCtl.vcChatOff` reads "🔕 Messages off".
+- Run `node --test tools/live-class-tests.mjs`, `npm --prefix functions test` and `node tools/live-class-check.mjs`
+  (section 3e: off, a forged message dropped by the teacher's device, back on, classmates, a forged classmate message
+  dropped, off again). Needs the `ansKeyLiveClass` deploy for the server copy (the switch works without it).
+
 ## 📅 /live always points at the nearest lesson (v1.257.0)
 
 - Zhi Kai: "I want /live to always be updated to the nearest upcoming lesson so students can always join." On 16 Dec 2026 a class was opened on a Wednesday for MON-1 (the start screen fell back to the first lesson on its list), so every child was told "This class is not on today" and the real lesson's waiting room could not open.

@@ -1722,6 +1722,53 @@ test('allow: blocking a microphone mutes it, updates LiveKit and the next token'
   assert.equal((await h.call({ action: 'allow', identity: 'r:x', kind: 'nose', allow: true }, { as: teacherUser })).statusCode, 400);
 });
 
+/* ---------- 🔕 👥 v1.259.0: student messages on / off, classmates ---------- */
+test('🔕 chat rules: defaults, changes, only booleans count', () => {
+  assert.deepEqual(lc.cleanChatRules(null), { students: true, peers: false }, 'students may message the teacher, never each other');
+  assert.deepEqual(lc.cleanChatRules({ students: 'no', peers: 'yes' }), { students: true, peers: false });
+  assert.deepEqual(lc.applyChatChange(null, { students: false }), { students: false, peers: false });
+  assert.deepEqual(lc.applyChatChange({ students: false }, { peers: true }), { students: false, peers: true }, 'one switch leaves the other');
+  assert.deepEqual(lc.applyChatChange({ students: false, peers: true }, { students: true }), { students: true, peers: true });
+  assert.equal(lc.applyChatChange({}, {}), null);
+  assert.equal(lc.applyChatChange({}, { students: 'off' }), null);
+});
+
+test('🔕 chat: teacher only, kept on the class, in every token, reset by a new class', async () => {
+  const db = fakeDb(ROSTER);
+  const h = harness({ db });
+  await h.call(KEYS);
+  assert.equal((await h.call({ action: 'chat', students: false }, { as: teacherUser })).statusCode, 409, 'no class, nothing to switch');
+  await h.call({ action: 'open', slot: SLOT });
+  assert.equal((await h.call({ action: 'chat', students: false }, { as: studentUser })).statusCode, 403, 'a student can never change it');
+  h.current.user = teacherUser;
+  const off = await h.call({ action: 'chat', students: false }, { as: teacherUser });
+  assert.equal(off.statusCode, 200);
+  assert.deepEqual(off.body.chatRules, { students: false, peers: false });
+  assert.equal(h.lk.calls.filter(c => c.method === 'UpdateParticipant').length, 0, 'no one\'s microphone or camera is touched');
+  const peers = await h.call({ action: 'chat', peers: true }, { as: teacherUser });
+  assert.deepEqual(peers.body.chatRules, { students: false, peers: true });
+  assert.equal((await h.call({ action: 'chat', peers: 'maybe' }, { as: teacherUser })).statusCode, 400);
+  // A student who (re)joins is told by the server, not by their own page.
+  h.lk.setParticipants([]);
+  const tok = await h.call({ action: 'token', pick: { kind: 'roster', id: 'famA_sA1' } }, { as: studentUser });
+  assert.equal(tok.statusCode, 200);
+  assert.deepEqual(tok.body.chatRules, { students: false, peers: true });
+  // The teacher's reload gets it back too, and the mic rules are untouched.
+  h.current.user = teacherUser;
+  const re = await h.call({ action: 'open', slot: SLOT }, { as: teacherUser });
+  assert.deepEqual(re.body.chatRules, { students: false, peers: true });
+  assert.deepEqual(re.body.classPerms, { mic: false, cam: false });
+  const on = await h.call({ action: 'chat', students: true }, { as: teacherUser });
+  assert.deepEqual(on.body.chatRules, { students: true, peers: true }, 'turning messages back on is one press');
+  // A mic rule change keeps the message rules.
+  await h.call({ action: 'allow', all: true, kind: 'mic', allow: false }, { as: teacherUser });
+  const again = await h.call({ action: 'open', slot: SLOT }, { as: teacherUser });
+  assert.deepEqual(again.body.chatRules, { students: true, peers: true });
+  // A brand-new class starts with the defaults.
+  const fresh = await h.call({ action: 'open', slot: SLOT, fresh: true }, { as: teacherUser });
+  assert.deepEqual(fresh.body.chatRules, { students: true, peers: false });
+});
+
 /* ---------- 🎟 v1.234.0: a guest is never asked to register ---------- */
 test('🎟 a child /office has no level for is given the lesson\'s, so the profile is always complete', async () => {
   const h = harness({ clock: { t: WED_1720 } });
