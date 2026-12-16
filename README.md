@@ -5,6 +5,15 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🔑 v1.258.0 — A question Chung GPT writes in class is marked with its own answer key
+
+- Zhi Kai (16 Dec 2026): "When I regenerate a question with AI from a worksheet screenshot and send it to students, correct answers are marked wrong because the answer key/marker uses the old screenshot instead of the new question." The worksheet asked for the smallest whole number that rounds to 91,000; Chung GPT's new question asked for 74,000, and 73,500 was marked wrong against the printed 90,500.
+- **Why it happened**: when marking, Chung GPT was shown the screenshot as "the question as printed" and the page's printed answer key, and told that key wins. When writing the new question it was also told its answer "must agree" with the page's key.
+- **Now**: a question that is not the printed one (MCQ, open-ended, fill in the blanks and true or false designs, and ⚡ Auto when an instruction such as 🔢 Change the numbers, harder, easier or ask why changes it) is a **rewritten question**. Chung GPT works out the answer for the NEW question and that becomes its key: the right option, the accepted answers, the model answer and, for an open question, its short final answer ("73,500"). The key stays on the teacher's device.
+- **Marking** a rewritten question uses only its own key. The page's printed key is not sent, the screenshot is described as where the question came from (and not sent at all when the class never saw it), and a last rule overrides "the worksheet wins".
+- The ✨ message says the key ("Sent as Open-ended … Its own key: 73,500."), and the board shows "🔑 Marked with its own answer key, not the worksheet's: 73,500".
+- Questions read as printed, your own questions, hidden answers and questions from earlier lessons are marked exactly as before.
+
 ## 🙋 v1.255.0 — Guests ask to join and the teacher lets them in (no more password)
 
 - Zhi Kai (16 Dec 2026): "Have a pop up to request signing in rather than have a password. When students use live lesson I will have a pop up that shows that someone is requesting to join if they never use log in. They enter their name then click request entry then click approve." Then: "Just scrap the password system."
