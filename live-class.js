@@ -4368,7 +4368,8 @@
         b.title = 'Leave the class'; b.setAttribute('aria-label', 'Leave the class');
         return;
       }
-      var w = focusLeaveWords(key === 'closed' ? 'closed' : S.mode);
+      // By the key, never S.mode: the mode is 'closed' before the first opening too.
+      var w = focusLeaveWords(key);
       b.classList.remove('vcIcon');
       b.classList.add('vcFocusLeave');
       var art = el('span', 'vcCtlIcon');

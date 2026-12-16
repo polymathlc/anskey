@@ -367,6 +367,8 @@ const web = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/' || url.pathname === '/harness.html') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(HARNESS); }
+    // 🎯 v1.260.0: where a class-link child's Exit goes (polymathlc.com.sg/live in Ans Key).
+    if (url.pathname === '/exited') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html><title>polymathlc.com.sg/live</title><h1>Back on the live page</h1>'); }
     if (url.pathname === '/lessonfinal.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(FINALIZER); }
     if (url.pathname === '/put') {
       const chunks = []; for await (const c of req) chunks.push(c);

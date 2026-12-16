@@ -2946,6 +2946,8 @@ test('focus: the window is wired to it (full view, no sizes, no Escape fold, the
   assert.match(src, /if \(S\.focus && !S\.demoAs && role\(\) === 'student'\) paintFocusExit\(\);/);
   assert.match(src, /document\.documentElement\.classList\.toggle\('vcFocusOn'/);
   assert.match(src, /'You have left the class'/);
+  // The button's word comes from the key: the mode is 'closed' before the first opening too.
+  assert.match(src, /var w = focusLeaveWords\(key\);/);
   assert.match(src, /if \(S\.focus && S\.focusBye\) \{ exitFocus\(\); return; \}/);
   assert.match(src, /S\.focusBye = false;   \/\/ 🎯 v1\.260\.0/);
 });
