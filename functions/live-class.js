@@ -624,7 +624,55 @@ function lobbyFor(nowMs, earlyMin, taught, prev, prefer) {
       if (!next || next.slot !== prefer) next = { slot: id, startsAt, opensAt };
     }
   }
-  return best || { next };
+  // 📅 v1.257.0 (Zhi Kai: "/live always updated to the nearest upcoming
+  // lesson"): nothing more today, so the next lesson on the timetable, however
+  // many days ahead, so a child always sees WHEN, never just "not today".
+  return best || { next: next || nextLessonAfter(c, early, taught, prefer) };
+}
+// 📅 The soonest taught lesson on a later day (1 to 7 days ahead; 7 is the
+// same weekday next week). A trial booking's own lesson wins its day.
+function nextLessonAfter(c, early, taught, prefer) {
+  for (let ahead = 1; ahead <= 7; ahead++) {
+    const day = DAYS.find(d => d.code === DAY_CODES[(c.dayIndex + ahead) % 7]);
+    if (!day) continue;
+    let pick = null;
+    for (const time of day.times) {
+      const id = day.code + '-' + time.n;
+      if (!((taught && taught.has(id)) || id === prefer)) continue;
+      const t = slotTimes(id);
+      if (!t) continue;
+      const startsAt = c.midnight + ahead * DAY_MS + t.start * 60000;
+      if (id === prefer) { pick = { slot: id, startsAt, opensAt: startsAt - early * 60000 }; break; }
+      if (!pick || startsAt < pick.startsAt) pick = { slot: id, startsAt, opensAt: startsAt - early * 60000 };
+    }
+    if (pick) return pick;
+  }
+  return null;
+}
+/* ---- 📅 A class nobody can come into (v1.257.0) ---------------------------
+   Zhi Kai opened /live on his iPad on a Wednesday afternoon and was told "This
+   class is not on today": the class open on the server was Monday's (MON-1,
+   the first entry of the teacher's lesson list, picked by accident), so the
+   lesson-time door turned every child away and, because a class was open, the
+   waiting room for the lesson that WAS on could not open either.
+   • classStale: a teacher's class left open from an earlier day (Singapore
+     time) or for more than STALE_CLASS_MS closes by itself on the next visit,
+     like an untaken waiting room (no register: the teacher is long gone).
+   • wrongDayClass: a class open for another day's lesson whose door the
+     teacher has not opened (no "Let students in now"). Nobody at all can come
+     into it, so when a child arrives while today's lesson is in its waiting
+     window the class follows that lesson (only the slot changes, exactly as
+     when the teacher picks another lesson for the running class). A class the
+     teacher let students into is never touched. */
+const STALE_CLASS_MS = 8 * 3600000;
+function classStale(state, t) {
+  if (!state || state.open !== true || state.lobby === true || !Number(state.startedAt)) return false;
+  if (Number(t) - Number(state.startedAt) > STALE_CLASS_MS) return true;
+  return sgClock(state.startedAt).midnight < sgClock(t).midnight;
+}
+function wrongDayClass(state, nowMs, earlyMin) {
+  if (!state || state.open !== true || state.lobby === true || doorOpen(state) || !isSlotId(state.slot)) return false;
+  return joinGate(state.slot, nowMs, earlyMin, false).reason === 'other_day';
 }
 // The teacher's "Let students in now", or a class that began as a waiting
 // room (its children are already inside; nobody else waits at the door).
@@ -1724,6 +1772,12 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
   // lesson (nothing runs on a timer: the next visit settles it).
   function lobbyStale(state, t) { return !!(state && state.open && state.lobby === true && state.lobbyUntil && t > state.lobbyUntil); }
   async function settleLobby(state, t) {
+    // 📅 v1.257.0: a teacher's class left open from an earlier day closes too.
+    if (classStale(state, t)) {
+      const shut = { ...state, open: false, closedAt: t, lobby: false, lobbyUntil: 0, letIn: false, waitRoom: false };
+      try { await stateRef.set(shut); await writeMirror(shut); } catch (error) { report('live_class_stale_settle', error); }
+      return shut;
+    }
     if (!lobbyStale(state, t)) return state;
     const closed = { ...state, open: false, closedAt: state.lobbyUntil, lobby: false, lobbyUntil: 0, letIn: false };
     try { await stateRef.set(closed); await writeMirror(closed); } catch (error) { report('live_class_lobby_settle', error); }
@@ -2560,7 +2614,11 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     if (body.action === 'lobby') {
       if (actor.isTeacher) return { ...publicState(await readLiveState(t)), lobbyOpened: false };
       let prev = await readLiveState(t);
-      if (prev.open) return { ...publicState(prev), lobbyOpened: false };
+      // 📅 v1.257.0: an open class for another day's lesson (nobody can come
+      // in) is looked at; any other open class is answered as before.
+      const early = prev.open ? (await readSettings()).earlyMin : 0;
+      const wrongDay = prev.open && wrongDayClass(prev, doorNow(), early);
+      if (prev.open && !wrongDay) return { ...publicState(prev), lobbyOpened: false };
       let prefer = '';
       if (body.trial != null) {
         try { const booking = await resolveTrial(body.trial); if (isSlotId(String(booking.slot || ''))) prefer = String(booking.slot); }
@@ -2569,11 +2627,23 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       const [{ students, schedule }, settings] = await Promise.all([enrolment(t), readSettings()]);
       const taught = new Set();
       for (const st of students) for (const id of st.slots) taught.add(id);
-      const pick = lobbyFor(doorNow(), settings.earlyMin, taught, prev, prefer);
+      const pick = lobbyFor(doorNow(), settings.earlyMin, taught, wrongDay ? null : prev, prefer);
       if (!pick.slot) {
         const n = pick.next;
-        return { ...publicState(prev), lobbyOpened: false,
+        return { ...publicState(prev), lobbyOpened: false, wrongDay: wrongDay || undefined,
           next: n ? { slot: n.slot, label: slotLabel(n.slot, schedule), startsAt: n.startsAt, opensAt: n.opensAt, now: doorNow() } : null };
+      }
+      if (wrongDay) {
+        // 📅 The open class follows the lesson that is on now (the room, the
+        // people in it and the teacher stay; the "Who are you?" list and the
+        // register become that lesson's). Two children at once: the second
+        // finds it already moved.
+        const cur = await readLiveState(t);
+        if (!cur.open || cur.epoch !== prev.epoch || !wrongDayClass(cur, doorNow(), settings.earlyMin)) return { ...publicState(cur), lobbyOpened: false };
+        const moved = { ...cur, slot: pick.slot, letIn: false, waitRoom: false };
+        await stateRef.set(moved);
+        await writeMirror(moved);
+        return { ...publicState(moved), slotLabel: slotLabel(pick.slot, schedule), lobbyOpened: true, moved: true };
       }
       // Two children arriving together write the SAME room: the epoch comes
       // from the lesson, not from whoever was first.
@@ -2884,7 +2954,7 @@ module.exports = {
   signAccessToken, readAccessToken, b64url, b64urlDecode, cleanUrl, httpBase, cleanKey, cleanSecret, maskKey,
   EARLY_DEFAULT, EARLY_MAX, JOIN_EARLY_MIN, LOBBY_LATE_MIN, earlyOf, lobbyFor, doorOpen, cleanEarly, cleanSettings, ABSENT_MODES, ABSENT_AFTER_DEFAULT, cleanAbsentAfter,
   ATTEND_COLLECTION, ATTEND_KIND, ABSENT_MAIL_PREFIX, CATCHUP_MAIL_PREFIX, sgDayKey, attendDocId, attendKey, lessonWindow, absentDueAt,
-  cleanJoined, attendanceSplit, absentEmail, catchUpEmail, alertMailId, classWords, sgClock, slotTimes, clockLabel, joinGate, laterLessonToday,
+  cleanJoined, attendanceSplit, absentEmail, catchUpEmail, alertMailId, classWords, sgClock, slotTimes, clockLabel, joinGate, laterLessonToday, classStale, wrongDayClass, nextLessonAfter,
   PASS_LIMITS_PIN: PIN_LIMITS, STUDY_PIN_LIMITS, STUDY_UID_PREFIX, PROFILES_COLLECTION, LIVE_CLASS_ORIGINS,
   TRIAL_BOOKINGS, TRIAL_LINKS, parseTrialLive, trialLiveMac, trialLiveCode, trialLiveRefusal, trialWrongClass,
   liveClassOrigin, studyUid, subjectWords, slotSubjects, studySubject, studyLevel, studyProfileDoc, passCode, parsePass, checkPass, cleanPin, pinFor, cleanPasses, ensurePasses, pinOwner, pinTriesAllowed, pinTriesAfterMiss, passRows,

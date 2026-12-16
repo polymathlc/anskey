@@ -18,6 +18,13 @@ Guidance for Claude when working in this repo.
 Guidance for Claude when working in this repo.
 
 
+## 📅 /live always points at the nearest lesson (v1.257.0)
+
+- Zhi Kai: "I want /live to always be updated to the nearest upcoming lesson so students can always join." On 16 Dec 2026 a class was opened on a Wednesday for MON-1 (the start screen fell back to the first lesson on its list), so every child was told "This class is not on today" and the real lesson's waiting room could not open.
+- **Server** (`functions/live-class.js`): `wrongDayClass(state, now, earlyMin)` = open, not a waiting room, door shut, gate reason `other_day`. The `lobby` action treats such a class as not there: with no lesson on, it answers `wrongDay: true` + `next`; once the nearest lesson's waiting window is on, it MOVES the class to that slot (same epoch, room and teacher; `letIn`/`waitRoom` off) and answers `moved: true`. A class the teacher let students into (`letIn`) is never moved. `classStale(state, t)` (open > `STALE_CLASS_MS` 8 h, or started on an earlier SG day; not a waiting room) is closed by `settleLobby` (no final register, no catch-up mails). `nextLessonAfter` lets `lobbyFor` name a lesson up to 7 days ahead (Wednesday night → Saturday 9am).
+- **Client** (`live-class.js`): `pure.defaultSlot(ids, guess, now)` picks the teacher's start-screen slot by the soonest lesson today, never the list's first; `paintGate` sends an `other_day` child to `tryLobby` (countdown to the nearest lesson) instead of "not on today"; `openingWords` / `whenWords` say "Opening Sat 19 Dec at 8:00am" in Singapore time; the teacher's window follows a moved class from the mirror (same epoch, new slot).
+- Run `npm --prefix functions test`, `node --test tools/live-class-tests.mjs` and `node tools/live-next-lesson-check.mjs` (server scenarios always; with `PW`, the child's window on four iPad sizes).
+
 ## ⏳ Short live class recordings are held back (v1.256.0)
 
 - Zhi Kai: "If a video recording is less than half an hour, the system should not automatically upload it. If it's between half an hour and one hour, upload it but don't show it to students. I will need to click approve at the slash online system for it to be sent." Over an hour is sent as before.

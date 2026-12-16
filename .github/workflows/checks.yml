@@ -64,6 +64,7 @@ jobs:
           RC_SCREENSHOTS: ${{ runner.temp }}/battle-screenshots/receipts
           LIVEKIT_SERVER: ${{ runner.temp }}/livekit/livekit-server
           LC_SHOTS: ${{ runner.temp }}/battle-screenshots/live-class
+          LN_SHOTS: ${{ runner.temp }}/battle-screenshots/live-next-lesson
         run: |
           node tools/wheel-check.mjs
           node tools/lesson-summary-check.mjs
@@ -110,6 +111,7 @@ jobs:
           node tools/receipts-check.mjs
           node tools/live-class-window-check.mjs
           node tools/live-class-check.mjs
+          node tools/live-next-lesson-check.mjs
           node tools/live-class-record-check.mjs
           node tools/screen-record-check.mjs
           node tools/caption-check.mjs
