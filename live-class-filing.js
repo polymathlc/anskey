@@ -206,7 +206,80 @@
     // A recording that finished uploading after the class was filed has
     // not been put on the class's worksheet yet.
     var seen = Array.isArray(f.videos) ? f.videos.map(str) : [];
-    return videoIds(rec.videos).some(function (id) { return seen.indexOf(id) < 0; });
+    // ⏳ v1.256.0: a recording under 30 minutes is never filed.
+    return fileableIds(rec.videos).some(function (id) { return seen.indexOf(id) < 0; });
+  }
+
+  /* ---- ⏳ Short recordings are held back (v1.256.0) ----
+     Zhi Kai: "If a video recording is less than half an hour, the system
+     should not automatically upload it. If it's between half an hour and one
+     hour, upload it but don't show it to students. I will need to click
+     approve at the slash online system for it to be sent."
+       'skip'    — under HOLD.skipMs: never put on a worksheet; it stays in
+                   the teacher's own 🎥 Live class → Recordings list only;
+       'approve' — HOLD.skipMs to HOLD.approveMs (both ends included): put on
+                   the class's worksheet with `liveClassHold`, hidden from
+                   students until Polymath Online's ✓ Approve writes
+                   `liveClassApproved.<job>` on that worksheet;
+       'auto'    — longer: sent at once, as before.
+     A length that is not known is held for approval (nothing reaches the
+     class unchecked). A recording saved before v1.256.0 carries no `release`
+     and stays as it was ('auto'). */
+  var HOLD = { skipMs: 30 * 60 * 1000, approveMs: 60 * 60 * 1000 };
+  var RELEASES = ['skip', 'approve', 'auto'];
+  function releaseFor(durationMs) {
+    var d = Number(durationMs);
+    if (!(d > 0) || !isFinite(d)) return 'approve';
+    if (d < HOLD.skipMs) return 'skip';
+    if (d <= HOLD.approveMs) return 'approve';
+    return 'auto';
+  }
+  function videoRelease(v) {
+    var r = v && typeof v === 'object' ? str(v.release) : '';
+    return RELEASES.indexOf(r) >= 0 ? r : 'auto';
+  }
+  /* The job id of a live class pill ('lc:<job>' → '<job>'), or ''. */
+  function jobOf(a) {
+    var m = a && typeof a.liveClassVideo === 'string' ? /^lc:([A-Za-z0-9_-]{1,80})$/.exec(a.liveClassVideo) : null;
+    return m ? m[1] : '';
+  }
+  /* Is this pill still waiting for the teacher's ✓ Approve? `approved` is
+     the worksheet's `liveClassApproved` map ({ <job>: {at, by} }). */
+  function isHeld(a, approved) {
+    if (!(a && a.type === 'video' && a.liveClassHold)) return false;
+    var job = jobOf(a);
+    var ok = approved && typeof approved === 'object' && job ? approved[job] : null;
+    return !ok;
+  }
+  /* The annotations a student may see: held pills left out (a copy). */
+  function withoutHeld(anns, approved) {
+    return (Array.isArray(anns) ? anns : []).filter(function (a) { return !isHeld(a, approved); });
+  }
+  /* The recordings of a record that go on a worksheet at all. */
+  function fileableIds(videos) {
+    return videoIds(videos).filter(function (k) { return videoRelease(videos[k]) !== 'skip'; });
+  }
+  /* The approval request Polymath Online lists (`liveClassApprovals/{job}`),
+     plain data. `docs` = the worksheets the pill is on. */
+  function approvalRequest(job, v, docs, rec, now) {
+    if (!JOB_ID_RE.test(str(job)) || !v || typeof v.url !== 'string' || !v.url) return null;
+    return {
+      v: 1, job: str(job),
+      url: str(v.url),
+      durationMs: Math.max(0, Math.floor(Number(v.durationMs) || 0)),
+      startedAt: Math.max(0, Math.floor(Number(v.startedAt) || 0)),
+      slotLabel: str(rec && rec.slotLabel).slice(0, 80),
+      epoch: Math.max(0, Math.floor(Number(rec && rec.epoch) || 0)),
+      docs: (Array.isArray(docs) ? docs : []).map(str).filter(function (x) { return DOC_ID_RE.test(x); }).slice(0, DOCS_MAX),
+      at: Number(now) || Date.now()
+    };
+  }
+  /* What the teacher's Recordings list says about a video's release. */
+  function releaseWords(v) {
+    var r = videoRelease(v);
+    if (r === 'skip') return 'Under 30 min · not sent to students';
+    if (r === 'approve') return v && v.approvedAt ? '30–60 min · approved, sent to students' : '30–60 min · waits for your ✓ Approve in Polymath Online';
+    return '';
   }
 
   /* The ids of a record's recordings that have a link, in a fixed order. */
@@ -323,6 +396,8 @@
       slotParts: slotParts, labelHints: labelHints, coursesFor: coursesFor, courseDocAt: courseDocAt,
       plan: plan, classDay: classDay, mark: mark, pillAction: pillAction, withoutPill: withoutPill,
       needsFiling: needsFiling, filedRecord: filedRecord, videoIds: videoIds, openDocsOf: openDocsOf,
+      HOLD: HOLD, releaseFor: releaseFor, videoRelease: videoRelease, jobOf: jobOf, isHeld: isHeld, withoutHeld: withoutHeld,
+      fileableIds: fileableIds, approvalRequest: approvalRequest, releaseWords: releaseWords,
       LESSON_KEY_DAYS: LESSON_KEY_DAYS, LESSON_KEYS_MAX: LESSON_KEYS_MAX, lessonKeyPlan: lessonKeyPlan, taughtToday: taughtToday
     }
   };
