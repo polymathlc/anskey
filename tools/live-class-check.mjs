@@ -1394,6 +1394,71 @@ try {
   ok('Open the whole conversation shows the 💬 Messages tab with Amy', await until(() => T.locator('.vcSide .vcChatHead', { hasText: 'Amy Tan' }).isVisible(), 5000));
   await S1.locator('.vcChatBox .vcChatHead .vcIcon').click();
 
+  /* ---------- 3e. 🔕 👥 v1.259.0: the teacher's message switches ---------- */
+  console.log('Messages: off for everyone, back on, and classmates');
+  const tId = await T.evaluate(() => window.lc.state().identity);
+  const amyId = await S1.evaluate(() => window.lc.state().identity);
+  const zoeId = await S2.evaluate(() => window.lc.state().identity);
+  // Keep Amy's own LiveKit participant, so the check can send a packet the way
+  // a page that ignores the rule would (the rule must hold on the RECEIVING side).
+  await S1.evaluate(() => {
+    const LP = window.LivekitClient.LocalParticipant.prototype, orig = LP.publishData;
+    LP.publishData = function (d, o) { window.__lp = this; return orig.call(this, d, o); };
+    window.forge = (packet, to) => window.__lp.publishData(new TextEncoder().encode(JSON.stringify(packet)), { reliable: true, topic: 'plc', destinationIdentities: to });
+  });
+  await S1.locator('.vcChatCtl').first().click();
+  await S1.fill('.vcChatBox .vcChatInput', 'Before messages off');
+  await S1.press('.vcChatBox .vcChatInput', 'Enter');
+  ok('🔕 by default Amy can message her teacher', await until(() => T.evaluate(() => JSON.stringify(window.lc.state().session.chat || {}).includes('Before messages off')), 15000));
+  const chatLock = T.locator('.vcCtl.vcChatLockCtl');
+  ok('🔕 the teacher\'s bar has a "Messages on" switch, always showing', await until(() => chatLock.isVisible(), 5000) && /Messages on/.test(await chatLock.textContent()) && (await chatLock.getAttribute('aria-checked')) === 'true');
+  await chatLock.click();
+  ok('…one press: "Messages off"', await until(() => T.locator('.vcCtl.vcChatLockCtl', { hasText: 'Messages off' }).isVisible(), 5000));
+  ok('…the teacher is told what it does', await T.evaluate(() => window.toasts.some(t => /Student messages are off/.test(t))));
+  ok('…Amy is told her messages are off', await until(() => S1.evaluate(() => window.toasts.some(t => /turned messages off/.test(t))), 15000));
+  ok('…her box has no typing box, only the note', await until(() => S1.evaluate(() => { const b = document.querySelector('.vcChatBox'); return !!b && !b.hidden && !b.querySelector('.vcChatInput') && /turned messages off/.test(b.textContent); }), 5000));
+  ok('…she can still read what her teacher wrote', await S1.locator('.vcChatBox .vcChatLine.them', { hasText: 'Great answer, Amy!' }).isVisible());
+  ok('…and her bar says "Messages off"', await S1.locator('.vcChatCtl.vcChatOff').first().isVisible());
+  await S1.evaluate(id => window.forge({ t: 'msg', id: 'mForged1', x: 'Sneaky message', at: Date.now() }, [id]), tId);
+  await sleep(2500);
+  ok('🔕 a message sent anyway (a page that ignores the rule) never reaches the teacher', await T.evaluate(() => !JSON.stringify(window.lc.state().session.chat || {}).includes('Sneaky') && !/Sneaky/.test(document.body.textContent)));
+  await shot(S1, '07i-student-messages-off');
+  // The Messages tab carries both switches.
+  await T.locator('.vcCtl.vcMsgCtl').click();
+  ok('🔕 the Messages tab shows both switches', await until(() => T.locator('.vcChatRules .vcChatRuleMute.off').isVisible(), 5000) && await T.locator('.vcChatRules .vcChatRulePeers').isVisible());
+  await shot(T, '07j-teacher-messages-off');
+  await T.locator('.vcChatRules .vcChatRuleMute').click();
+  ok('…one press turns messages back on', await until(() => T.locator('.vcCtl.vcChatLockCtl', { hasText: 'Messages on' }).isVisible(), 5000));
+  ok('…Amy is told, and her typing box is back', await until(() => S1.evaluate(() => window.toasts.some(t => /turned messages back on/.test(t)) && !!document.querySelector('.vcChatBox .vcChatInput')), 15000));
+  ok('👥 by default Amy has no classmate to pick', await S1.evaluate(() => !document.querySelector('.vcChatPickMine')));
+  await S1.evaluate(id => window.forge({ t: 'msg', id: 'mForged2', to: id, x: 'Sneaky peer', at: Date.now() }, [id]), zoeId);
+  await sleep(2500);
+  ok('👥 a message to a classmate sent anyway is dropped on the classmate\'s device', await S2.evaluate(() => !window.toasts.some(t => /Sneaky peer/.test(t)) && !/Sneaky peer/.test(document.body.textContent)));
+  await T.locator('.vcChatRules .vcChatRulePeers').click();
+  ok('👥 the teacher lets classmates message each other', await until(() => T.locator('.vcChatRules .vcChatRulePeers.on').isVisible(), 5000));
+  ok('…Amy is told her teacher can read every message', await until(() => S1.evaluate(() => window.toasts.some(t => /message a classmate too/.test(t))), 15000));
+  ok('…and gets a "To" row: Teacher and her classmates', await until(() => S1.locator('.vcChatPickMine .vcChatWho', { hasText: 'Zoe Ng' }).isVisible(), 5000) && await S1.locator('.vcChatPickMine .vcChatWho', { hasText: 'Teacher' }).isVisible());
+  const msgWordsBefore = await T.evaluate(() => (document.querySelector('.vcCtl.vcMsgCtl') || {}).textContent || '');
+  await S1.locator('.vcChatPickMine .vcChatWho', { hasText: 'Zoe Ng' }).click();
+  await S1.fill('.vcChatBox .vcChatInput', 'Hi Zoe, which page?');
+  await S1.press('.vcChatBox .vcChatInput', 'Enter');
+  ok('👥 Zoe gets Amy\'s message', await until(() => S2.evaluate(() => window.toasts.some(t => /Amy Tan: Hi Zoe, which page\?/.test(t))), 15000));
+  ok('…Bella never sees it', await S3.evaluate(() => !/Hi Zoe/.test(document.body.textContent) && !window.toasts.some(t => /Hi Zoe/.test(t))));
+  ok('…and the teacher has a copy, marked as to Zoe', await until(() => T.evaluate(([a, z]) => ((window.lc.state().session.chat || {})[a] || []).some(m => m.p === z && /Hi Zoe/.test(m.x)), [amyId, zoeId]), 15000));
+  ok('…which is not counted as a message waiting for the teacher', await T.evaluate(() => (document.querySelector('.vcCtl.vcMsgCtl') || {}).textContent || '') === msgWordsBefore);
+  await S2.locator('.vcChatCtl').first().click();
+  await S2.locator('.vcChatPickMine .vcChatWho', { hasText: 'Amy Tan' }).click();
+  ok('👥 Zoe reads it in her box with Amy', await until(() => S2.locator('.vcChatBox .vcChatLine.them', { hasText: 'Hi Zoe, which page?' }).isVisible(), 5000));
+  await shot(S2, '07k-student-classmate-message');
+  await T.locator('.vcChatRules .vcChatRulePeers').click();
+  ok('👥 turning it off again takes the "To" row away', await until(() => S1.evaluate(() => !document.querySelector('.vcChatPickMine')), 15000));
+  await S1.evaluate(id => window.forge({ t: 'msg', id: 'mForged3', to: id, x: 'Sneaky again', at: Date.now() }, [id]), zoeId);
+  await sleep(2500);
+  ok('…and a classmate message sent anyway is dropped again', await S2.evaluate(() => !window.toasts.some(t => /Sneaky again/.test(t))));
+  ok('…while Amy can still message her teacher', await S1.evaluate(() => !!document.querySelector('.vcChatBox .vcChatInput')));
+  await S1.locator('.vcChatBox .vcChatHead .vcIcon').click();
+  await S2.locator('.vcChatBox .vcChatHead .vcIcon').click();
+
   /* ---------- 4. hands ---------- */
   await shot(S1, '07d-before-hand'); await shot(T, '07e-teacher-before-hand');
   await toolsToggle.click();

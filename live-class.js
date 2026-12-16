@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.258.0';
+  var VERSION = '1.259.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -948,9 +948,13 @@
     if (!m || typeof m !== 'object') return null;
     var x = oneLine(m.x, CHAT.chars);
     if (!x) return null;
-    var f = m.f === 's' ? 's' : 't';
+    // f: 't' the teacher, 's' the student, 'c' a classmate (v1.259.0).
+    var f = m.f === 's' ? 's' : m.f === 'c' ? 'c' : 't';
     var out = { id: validId(m.id) ? m.id : '', f: f, x: x, at: Number(m.at) || 0 };
     if (m.all === true && f === 't') out.all = true;
+    // 👥 p: the classmate a student's line went to (f 's'), or came from (f 'c').
+    if (f !== 't' && validIdentity(m.p) && roleOfIdentity(m.p) === 'student') out.p = m.p;
+    if (f === 'c' && !out.p) return null;
     return out;
   }
   function cleanChat(raw) {
@@ -1039,10 +1043,19 @@
   // The thread a child sees: their own lines plus every "to everyone" line.
   function chatFor(chat, who) {
     var mine = (chat && chat[who]) || [], all = (chat && chat[CHAT_ALL]) || [];
-    return mine.concat(all).slice().sort(function (a, b) { return a.at - b.at; });
+    // 👥 v1.259.0: what a classmate wrote to them sits in the classmate's
+    // thread on the teacher's record; it comes back as a 'c' line.
+    var fromPeers = [];
+    Object.keys(chat || {}).forEach(function (id) {
+      if (id === who || id === CHAT_ALL) return;
+      (chat[id] || []).forEach(function (m) { if (m.f === 's' && m.p === who) fromPeers.push({ id: m.id, f: 'c', p: id, x: m.x, at: m.at }); });
+    });
+    return mine.concat(all, fromPeers).slice().sort(function (a, b) { return a.at - b.at; });
   }
+  // A student's line to a classmate is the teacher's copy, not a question
+  // for the teacher: it is never counted as waiting for a reply.
   function chatUnread(list, seenAt, from) {
-    return (list || []).filter(function (m) { return m.f === from && m.at > (seenAt || 0); }).length;
+    return (list || []).filter(function (m) { return m.f === from && !(from === 's' && m.p) && m.at > (seenAt || 0); }).length;
   }
 
   /* ---------- 💬 v1.233.0: only ever the teacher and ONE child ----------
@@ -1057,11 +1070,52 @@
      account alone gets `t:`), students cannot change their own name or
      metadata (canUpdateOwnMetadata false), and LiveKit stamps the sender on
      every packet itself — a child's device cannot claim to be the teacher. */
+  /* ---------- 🔕 v1.259.0: the teacher's two message switches ----------
+     chatRules = { students, peers }: `students` false = every student's
+     messages are OFF (they cannot write to anyone); `peers` true = students
+     may also write to a classmate here (OFF unless the teacher turns it on;
+     it only counts while `students` is on). The rule lives on the class
+     server (functions/live-class.js, action 'chat', teacher only) and is
+     handed to every device in its token; the teacher's device tells the
+     room at once with {t:'chat'}. LiveKit cannot tell a message packet from
+     an answer, so the rule is ENFORCED by the device a message arrives on:
+     the teacher's own device drops a student's message while messages are
+     off, and a classmate's device drops one unless the teacher's rule lets
+     it in (hearsFrom, below). A classmate's message is always copied to the
+     teacher, so nothing is said between children that the teacher cannot read. */
+  var CHAT_RULES = { students: true, peers: false };
+  function cleanChatRules(raw) {
+    var r = raw && typeof raw === 'object' ? raw : {};
+    return { students: r.students !== false, peers: r.peers === true };
+  }
+  function peersOpen(rules) { var r = cleanChatRules(rules); return r.students && r.peers; }
+  // A press on a switch: the rules after it, or null when nothing changes.
+  function chatRulesChange(rules, change) {
+    var cur = cleanChatRules(rules), c = change && typeof change === 'object' ? change : {}, moved = false;
+    if (typeof c.students === 'boolean') { cur.students = c.students; moved = true; }
+    if (typeof c.peers === 'boolean') { cur.peers = c.peers; moved = true; }
+    return moved ? cur : null;
+  }
+  // The words a child sees about what they may do now.
+  function chatRuleWords(rules) {
+    var r = cleanChatRules(rules);
+    if (!r.students) return { off: true, line: '🔕 Your teacher has turned messages off for now. Raise your hand ✋ if you need help.' };
+    if (r.peers) return { off: false, line: '👥 You may message your teacher or a classmate here. Your teacher can read every message.' };
+    return { off: false, line: '🔒 Only your teacher sees what you write here.' };
+  }
+
   var QUICK_MSGS = ['Great work! ⭐', 'Please unmute and answer 🎤', 'Have another look at your answer 🔁', 'Camera on please 📷', 'Are you there? 👀', 'Please look at the worksheet 📄', 'I’ll come to you next ✋'];
-  function msgDestinations(role, who, teacherId, present) {
+  function msgDestinations(role, who, teacherId, present, rules) {
     if (role === 'student') {
-      // A child writes to the teacher, and only the teacher.
-      return validIdentity(teacherId) && roleOfIdentity(teacherId) === 'teacher' ? [teacherId] : [];
+      // A child writes to the teacher, and only the teacher — unless the
+      // teacher has turned messages off (nobody), or let classmates write
+      // to each other (that classmate, with a copy to the teacher).
+      var tOk = validIdentity(teacherId) && roleOfIdentity(teacherId) === 'teacher';
+      var r = cleanChatRules(rules);
+      if (!r.students || !tOk) return [];
+      if (who && who !== teacherId && peersOpen(r) && validIdentity(who) && roleOfIdentity(who) === 'student' &&
+          (present || []).indexOf(who) !== -1) return [who, teacherId];
+      return [teacherId];
     }
     if (role !== 'teacher') return [];
     var isKid = function (id) { return validIdentity(id) && roleOfIdentity(id) === 'student'; };
@@ -1073,11 +1127,24 @@
   }
   // Who a device listens to: the teacher hears children, a child hears the
   // teacher. A packet from anyone else is dropped before it is read.
-  function hearsFrom(myRole, fromIdentity) {
+  // 🔕 v1.259.0: with the packet and the teacher's rules it also says no to
+  // a student's message while messages are off (on the teacher's device),
+  // and lets ONE kind of packet in from a classmate — a message, while the
+  // teacher allows classmates to write — and nothing else, ever.
+  function hearsFrom(myRole, fromIdentity, packet, rules) {
     var r = roleOfIdentity(fromIdentity);
     if (!validIdentity(fromIdentity)) return false;
-    if (myRole === 'teacher') return r === 'student';
-    if (myRole === 'student') return r === 'teacher';
+    var isMsg = !!(packet && packet.t === 'msg');
+    if (myRole === 'teacher') {
+      if (r !== 'student') return false;
+      if (isMsg && !cleanChatRules(rules).students) return false;
+      if (isMsg && packet.to != null && !peersOpen(rules)) return false;
+      return true;
+    }
+    if (myRole === 'student') {
+      if (r === 'teacher') return true;
+      return r === 'student' && isMsg && peersOpen(rules);
+    }
     return false;
   }
   // Where the 💬 quick box sits: under the button that opened it, else above
@@ -3200,7 +3267,7 @@
       if (action === 'open') return base.call('demo', { op: 'open', fresh: body.fresh === true });
       if (action === 'token') return base.call('demo', { op: 'token' });
       if (action === 'close') return base.call('demo', { op: 'close' });
-      if (action === 'mute' || action === 'remove' || action === 'readmit' || action === 'allow') {
+      if (action === 'mute' || action === 'remove' || action === 'readmit' || action === 'allow' || action === 'chat') {
         var b = {};
         Object.keys(body).forEach(function (k) { b[k] = body[k]; });
         b.demo = true;
@@ -3669,7 +3736,8 @@
     studentLockLeft: studentLockLeft, studentLocked: studentLocked, lockUntilFor: lockUntilFor, lockWords: lockWords, editLocked: editLocked,
     entryFinal: entryFinal, entryFinalIn: entryFinalIn, autoCountPlan: autoCountPlan, aiStillComing: aiStillComing, markByWords: markByWords,
     CHAT: CHAT, CHAT_ALL: CHAT_ALL, cleanChatLine: cleanChatLine, cleanChat: cleanChat, chatAdd: chatAdd, chatFor: chatFor, chatUnread: chatUnread,
-    QUICK_MSGS: QUICK_MSGS, linkParts: linkParts, linkHref: linkHref, hasLink: hasLink, msgDestinations: msgDestinations, hearsFrom: hearsFrom, quickMsgPlace: quickMsgPlace, msgPillWords: msgPillWords,
+    QUICK_MSGS: QUICK_MSGS, linkParts: linkParts, linkHref: linkHref, hasLink: hasLink, msgDestinations: msgDestinations, hearsFrom: hearsFrom,
+    CHAT_RULES: CHAT_RULES, cleanChatRules: cleanChatRules, peersOpen: peersOpen, chatRulesChange: chatRulesChange, chatRuleWords: chatRuleWords, quickMsgPlace: quickMsgPlace, msgPillWords: msgPillWords,
     permAllowedHere: permAllowedHere, choosersOf: choosersOf, questionFromAi: questionFromAi,
     AI_SEND_TYPES: AI_SEND_TYPES, AI_SEND_LABEL: AI_SEND_LABEL, aiSendTypeClean: aiSendTypeClean, aiSendNoteClean: aiSendNoteClean, aiSendAsk: aiSendAsk, AI_SEND_PRESETS: AI_SEND_PRESETS, aiSendNoteHas: aiSendNoteHas, aiSendNoteAdd: aiSendNoteAdd, aiSendNoteDrop: aiSendNoteDrop,
     privateImageRefs: privateImageRefs, studentImageRef: studentImageRef, aiSendSummary: aiSendSummary, tfIndex: tfIndex, designedQuestion: designedQuestion, aiSendWaits: aiSendWaits,
@@ -4017,6 +4085,7 @@
       reports: {}, sending: {}, mailAttempts: {}, photoOwners: {}, photoWrites: {}, photoErrors: {}, mirrorOff: null, status: null, sharing: false,
       // 🎛 💬 v1.228.0: who may unmute / turn a camera on, and the messages.
       perms: {}, classPerms: { mic: false, cam: false }, permBusy: {}, chatWho: '', chatSeen: {}, autoTimer: 0,
+      chatRules: cleanChatRules(null), chatPeer: '',
       // ✨ AI send and Chung GPT's pre-marks (v1.209.0)
       aiq: {}, aiBusy: 0, aiMarking: {}, aiFailed: {}, aiSend: '', tally: '', tallyQ: '',
       // student
@@ -5984,6 +6053,8 @@
       S.url = res.url; S.identity = res.identity; S.name = res.name || (S.role === 'teacher' ? 'Teacher' : '');
       // 🎛 v1.228.0: who may unmute / turn a camera on (the server's record).
       if (S.role === 'teacher' && res.perms) { S.perms = res.perms; S.classPerms = res.classPerms || { mic: false, cam: false }; }
+      // 🔕 v1.259.0: the class's message rules, as the server keeps them.
+      if (res.chatRules) S.chatRules = cleanChatRules(res.chatRules);
       S.epoch = res.epoch; S.room_name = res.room; if (res.slot) S.slot = res.slot;
       S.leaving = false;
       var token = res.token;
@@ -6533,6 +6604,8 @@
         msgB.appendChild(controlArt('💬'));
         msgB.appendChild(el('span', 'vcCtlWord vcKeep', cun ? cun + ' new' : 'Message'));
         kids.appendChild(msgB);
+        // 🔕 v1.259.0: student messages on / off, one press, always on the bar.
+        kids.appendChild(chatRuleSwitch());
         var pvOn = S.prefs.studentView !== false;
         kids.appendChild(ctl('vcPvCtl', '👁 Student view', pvOn ? 'Hide what your students see' : 'See each question as your students see it', pvOn, function () { setStudentView(!pvOn); }));
         /* ---- ⋯ More: what a lesson needs now and then ---- */
@@ -6556,7 +6629,10 @@
         var cls = group('Class', 'vcGroupClass');
         cls.appendChild(lctl('vcCore vcHandCtl' + (S.handUp ? ' vcHandUp' : ''), '✋', S.handUp ? 'Hand up' : 'Raise hand', (S.handUp ? 'Put your hand down' : 'Raise your hand') + ' (Alt+Y)', S.handUp, function () { toggleHand(); }));
         var unread = myUnread();
-        cls.appendChild(ctl('vcCore vcChatCtl' + (unread ? ' vcHands' : ''), '💬 Teacher' + (unread ? ' · ' + unread : ''), (unread ? unread + ' new message' + (unread === 1 ? '' : 's') + ' from your teacher' : 'Message your teacher — only your teacher sees it') + ' (Alt+H)', !!S.chatOpen, function () {
+        // 🔕 👥 v1.259.0: the button says what the teacher's rules allow.
+        var cr = cleanChatRules(S.chatRules);
+        cls.appendChild(ctl('vcCore vcChatCtl' + (unread ? ' vcHands' : '') + (cr.students ? '' : ' vcChatOff'), (cr.students ? '💬 ' + (peersOpen(cr) ? 'Messages' : 'Teacher') : '🔕 Messages off') + (unread ? ' · ' + unread : ''),
+          (unread ? unread + ' new message' + (unread === 1 ? '' : 's') : !cr.students ? 'Your teacher has turned messages off for now — you can still read their messages' : peersOpen(cr) ? 'Message your teacher or a classmate — your teacher can read every message' : 'Message your teacher — only your teacher sees it') + ' (Alt+H)', !!S.chatOpen, function () {
           toggleChat();
         }));
         // 😀 v1.229.0: Zoom's basics — reactions and feedback, the views, settings.
@@ -6691,7 +6767,8 @@
         paintControls();
       }));
       var unreadZ = myUnread();
-      S.bar.appendChild(ctl('vcChatCtl' + (unreadZ ? ' vcHands' : ''), '💬' + (unreadZ ? ' ' + unreadZ : ''), 'Message your teacher — only your teacher sees it', !!S.chatOpen, function () {
+      var crZ = cleanChatRules(S.chatRules);
+      S.bar.appendChild(ctl('vcChatCtl' + (unreadZ ? ' vcHands' : '') + (crZ.students ? '' : ' vcChatOff'), (crZ.students ? '💬' : '🔕') + (unreadZ ? ' ' + unreadZ : ''), crZ.students ? 'Message your teacher — only your teacher sees it' : 'Your teacher has turned messages off for now', !!S.chatOpen, function () {
         S.chatOpen = !S.chatOpen; if (!S.chatOpen) S.chatSeen = now(); paintChatBox(); paintControls();
       }));
       var qCount = openQuestions().length;
@@ -7842,7 +7919,8 @@
       // 💬 v1.233.0: the ONE door. A child's device takes nothing from another
       // child — before v1.233.0 a picture (msg.t 'img') was assembled from
       // anyone, so another child could replace a question's picture.
-      if (!hearsFrom(S.role, from)) return;
+      // 🔕 v1.259.0: the teacher's message rules are part of the door.
+      if (!hearsFrom(S.role, from, msg, S.chatRules)) return;
       if (msg.t === 'img') {
         if (S.role === 'teacher') {
           if (!/^p[A-Za-z0-9_-]{1,63}$/.test(msg.ref) || (S.photoOwners[msg.ref] && S.photoOwners[msg.ref] !== from)) return;
@@ -7866,6 +7944,9 @@
       // A student's device obeys only the teacher's identity, which the
       // server alone can hand out (hearsFrom, above).
       if (S.role !== 'student') return;
+      // 👥 The only packet a classmate's device can get through the door is a
+      // message, while the teacher allows it (hearsFrom). Nothing else.
+      if (roleOfIdentity(from) !== 'teacher') return msg.t === 'msg' ? onPeerChat(from, msg) : undefined;
       if (msg.t === 'q') return onQuestion(msg.q);
       if (msg.t === 'state') return onState(msg);
       if (msg.t === 'qend') return onQuestionEnd(msg.id);
@@ -7880,6 +7961,7 @@
       }
       if (msg.t === 'msg') return onTeacherChat(msg);
       if (msg.t === 'perm') return onPerm(msg);
+      if (msg.t === 'chat') return onChatRules(msg.rules, false);
       // 💬 v1.229.0: reactions, and the teacher clearing the feedback.
       if (msg.t === 'react') { if (msg.from !== S.identity) floatReaction(msg.e, oneLine(msg.name, LIMITS.name)); return; }
       if (msg.t === 'status') { if (msg.clear) { if (S.myStatus) say('Your teacher cleared the ✅ ❌ 🐢 🐇 answers.'); S.myStatus = ''; paintReactBox(); paintControls(); } return; }
@@ -7961,7 +8043,7 @@
       chain.then(function () {
         send({ t: 'state', qs: qs.map(questionForStudent).filter(Boolean), mine: mine, revealed: revealed, hand: !!S.hands[identity],
           // 💬 🎛 v1.228.0: the last few messages, and what they may switch on.
-          chat: chatFor(S.session.chat, identity).slice(-CHAT.rejoin), perm: permOf(identity) }, [identity]);
+          chat: chatFor(S.session.chat, identity).slice(-CHAT.rejoin), perm: permOf(identity), chatRules: S.chatRules }, [identity]);
       });
       if (msg && msg.s !== undefined) onStatus(identity, { s: msg.s });
     }
@@ -8268,12 +8350,14 @@
       head.appendChild(el('span', 'vcBarGap'));
       head.appendChild(action('vcIcon', '✕', 'Close (Esc)', function () { closeQuickMsg(); layout(); paintControls(); }));
       box.appendChild(head);
-      box.appendChild(caption('p', 'vcQmsgPrivate', '🔒 Only ' + name + ' sees this. Classmates never see it, and can never message each other.'));
+      box.appendChild(caption('p', 'vcQmsgPrivate', '🔒 Only ' + name + ' sees this. Classmates never see it' + (peersOpen(S.chatRules) ? '.' : ', and can never message each other.')));
       var lines = el('div', 'vcChatLines vcQmsgLines');
       var thread = chatFor(S.session.chat || {}, who).slice(-5);
       if (!thread.length) lines.appendChild(el('p', 'vcMuted', 'No messages yet. Type below, or tap a quick line.'));
       thread.forEach(function (m) {
-        var row = el('div', 'vcChatLine ' + (m.f === 't' ? 'me' : 'them'));
+        var row = el('div', 'vcChatLine ' + (m.f === 't' ? 'me' : 'them') + (m.p ? ' peer' : ''));
+        // 👥 v1.259.0: a line between classmates says who it was to / from.
+        if (m.p) row.appendChild(el('span', 'vcChatTo', m.f === 'c' ? '👥 from ' + nameOf(m.p) : '👥 to ' + nameOf(m.p)));
         row.appendChild(chatTextNode(m.x));
         row.appendChild(el('span', 'vcChatWhen', (m.all ? 'to everyone · ' : '') + new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
         lines.appendChild(row);
@@ -8323,6 +8407,63 @@
       box.style.top = pos.top + 'px';
       box.dataset.side = pos.side;
     }
+    /* ---------- 🔕 👥 v1.259.0: the teacher's message switches ----------
+       setChatRules is the ONE place they change. The teacher's device takes
+       the new rule at once (it is the device that drops a muted message),
+       tells every student with {t:'chat'}, and the class server keeps it
+       (action 'chat') so a child who reloads, or the teacher's own reload,
+       gets it back from the token. */
+    function setChatRules(change) {
+      if (!isTeacher() || S.mode !== 'live') return false;
+      var next = chatRulesChange(S.chatRules, change);
+      if (!next) return false;
+      var was = cleanChatRules(S.chatRules);
+      S.chatRules = next;
+      broadcast({ t: 'chat', rules: next });
+      if (was.students !== next.students) say(next.students ? '💬 Student messages are on again. Students can message you.' : '🔕 Student messages are off. Students cannot send you messages until you turn them back on.');
+      else if (was.peers !== next.peers) say(next.peers ? '👥 Students may now message each other. You get a copy of every message.' : '🔒 Students can no longer message each other. They can still message you.');
+      paintControls(); paintSide(true); layout();
+      var mine = next;
+      Promise.resolve(call('chat', { students: next.students, peers: next.peers })).then(function (res) {
+        // A later press wins: only take the server's answer for this one.
+        if (res && res.chatRules && S.chatRules === mine) S.chatRules = cleanChatRules(res.chatRules);
+      }, function (e) {
+        say('The class server did not save that (' + ((e && e.message) || 'no connection') + '). It works for everyone here now; press it again if a student rejoins.');
+      });
+      return true;
+    }
+    function chatRuleSwitch(cls) {
+      var r = cleanChatRules(S.chatRules), on = r.students;
+      var b = lctl('vcCore vcChatLockCtl vcRuleSwitch' + (on ? '' : ' vcLocked') + (cls ? ' ' + cls : ''), on ? '💬' : '🔕', on ? 'Messages on' : 'Messages off',
+        on ? 'Students can message you. Press to turn student messages off (you can still message them).' : 'Student messages are off: students cannot send you messages. Press to turn them back on.',
+        !on, function () { setChatRules({ students: !on }); });
+      b.removeAttribute('aria-pressed');
+      b.setAttribute('role', 'switch');
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      var knob = el('span', 'vcRuleKnob');
+      knob.setAttribute('aria-hidden', 'true');
+      b.appendChild(knob);
+      return b;
+    }
+    // The Messages tab's two switches, in words.
+    function chatRulesPanel() {
+      var r = cleanChatRules(S.chatRules);
+      var wrap = el('div', 'vcChatRules');
+      var mute = btn('vcChatRule vcChatRuleMute' + (r.students ? '' : ' off'), r.students ? '🔕 Turn student messages off' : '💬 Turn student messages on',
+        r.students ? 'Stop every student sending messages (you can still message them)' : 'Let students message you again', function () { setChatRules({ students: !r.students }); });
+      mute.setAttribute('role', 'switch');
+      mute.setAttribute('aria-checked', r.students ? 'true' : 'false');
+      wrap.appendChild(mute);
+      var peer = btn('vcChatRule vcChatRulePeers' + (r.peers ? ' on' : ''), r.peers ? '👥 Classmates may message each other' : '👥 Let classmates message each other',
+        r.peers ? 'Students may message a classmate here, and you get a copy. Press to stop it.' : 'Students can only message you. Press to let them message a classmate too (you get a copy of every message).', function () { setChatRules({ peers: !r.peers }); });
+      peer.setAttribute('role', 'switch');
+      peer.setAttribute('aria-checked', r.peers ? 'true' : 'false');
+      wrap.appendChild(peer);
+      wrap.appendChild(el('p', 'vcMuted vcChatRuleNow', !r.students ? '🔕 Students cannot send messages now. Your messages still reach them.' :
+        r.peers ? '👥 Students may message you or a classmate. You see a copy of every message.' : '🔒 Students can only message you, never each other.'));
+      return wrap;
+    }
+
     function sendChat(who, text) {
       if (!isTeacher() || !S.session) return false;
       var x = oneLine(text, CHAT.chars);
@@ -8340,6 +8481,8 @@
     }
     function onChat(identity, msg) {
       if (!S.session || !S.session.people[identity]) return;
+      // 👥 v1.259.0: the teacher's copy of a message to a classmate.
+      if (msg.to != null) return onPeerCopy(identity, msg);
       var line = cleanChatLine({ id: msg.id, f: 's', x: msg.x, at: now() });
       if (!line) return;
       var before = (S.session.chat && S.session.chat[identity] || []).length;
@@ -8360,6 +8503,24 @@
         paintSide(false);
       } else paintSide(true);
       layout(); paintControls();
+    }
+
+    function onPeerCopy(identity, msg) {
+      var to = msg.to;
+      if (to === identity || roleOfIdentity(to) !== 'student' || !S.session.people[to]) return;
+      var line = cleanChatLine({ id: msg.id, f: 's', p: to, x: msg.x, at: now() });
+      if (!line || line.p !== to) return;
+      var before = (S.session.chat && S.session.chat[identity] || []).length;
+      S.session.chat = chatAdd(chatState(), identity, line);
+      if ((S.session.chat[identity] || []).length === before) return;
+      saveSoon();
+      // A copy is for reading, not answering: no chime, no "new" count.
+      if (S.quick && S.quick.who === identity && S.quickBox && !S.quickBox.hidden) paintQuickMsg(false);
+      if (S.tab === 'chat' && S.side && !S.side.hidden) {
+        var ae = document.activeElement;
+        if (ae && S.side.contains(ae) && ae.classList && ae.classList.contains('vcChatInput')) S.chatFocus = true;
+        paintSide(false);
+      }
     }
 
     function rememberRecipients(q, ids) {
@@ -8580,6 +8741,7 @@
       // 💬 🎛 v1.228.0
       if (Array.isArray(msg.chat)) msg.chat.forEach(function (m) { addMyChat(m, true); });
       if (msg.perm && typeof msg.perm === 'object') S.perm = { mic: msg.perm.mic !== false, cam: msg.perm.cam !== false };
+      if (msg.chatRules && typeof msg.chatRules === 'object') onChatRules(msg.chatRules, true);
       saveOutbox();
       flushOutbox(true);
       paintQuestion(); paintControls(); paintChatBox();
@@ -8678,15 +8840,57 @@
       paintChatBox();
       paintControls();
     }
+    // 👥 v1.259.0: the classmates in the room now (never the teacher, never me).
+    function classmatesHere() {
+      var out = [];
+      if (S.room) S.room.remoteParticipants.forEach(function (p) {
+        if (p.identity !== S.identity && roleOfIdentity(p.identity) === 'student') out.push({ identity: p.identity, name: p.name || 'Classmate' });
+      });
+      return out.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    }
+    function classmateName(identity) {
+      var m = classmatesHere().filter(function (c) { return c.identity === identity; })[0];
+      return m ? m.name : 'a classmate';
+    }
+    // 🔕 👥 The teacher changed who may write (or a rejoin told us).
+    function onChatRules(raw, quiet) {
+      var was = cleanChatRules(S.chatRules), next = cleanChatRules(raw);
+      S.chatRules = next;
+      if (!peersOpen(next)) S.chatPeer = '';
+      if (!quiet) {
+        if (was.students !== next.students) say(next.students ? '💬 Your teacher has turned messages back on.' : '🔕 Your teacher has turned messages off for now. Raise your hand ✋ if you need help.');
+        else if (was.peers !== next.peers) say(next.peers ? '👥 You may now message a classmate too. Your teacher can read every message.' : '🔒 Messages to classmates are off. You can still message your teacher.');
+      }
+      paintChatBox(); paintControls();
+    }
+    // 👥 A classmate's message to me (it got through hearsFrom: the teacher allows it).
+    function onPeerChat(from, msg) {
+      if (msg.to !== S.identity) return;
+      if (!addMyChat({ id: msg.id, f: 'c', p: from, x: msg.x, at: now() }, true)) return;
+      chime();
+      say('👥 ' + classmateName(from) + ': ' + oneLine(msg.x, CHAT.chars));
+      paintChatBox();
+      paintControls();
+    }
     function sendMyChat(text) {
       var x = oneLine(text, CHAT.chars);
       if (!x) return false;
-      // 💬 v1.233.0: to the teacher, and only the teacher — never a classmate.
-      var to = msgDestinations('student', null, teacherIdentity(), null);
+      var r = cleanChatRules(S.chatRules);
+      if (!r.students) { say('🔕 Your teacher has turned messages off for now.'); paintChatBox(); return false; }
+      var peer = S.chatPeer && peersOpen(r) ? S.chatPeer : '';
+      if (S.chatPeer && !peer) { S.chatPeer = ''; say('🔒 Messages to classmates are off. You can still message your teacher.'); paintChatBox(); return false; }
+      var here = classmatesHere().map(function (c) { return c.identity; });
+      if (peer && here.indexOf(peer) === -1) { say(classmateName(peer) + ' is not in the class right now.'); return false; }
+      // 💬 v1.233.0: to the teacher, and only the teacher. 👥 v1.259.0: or a
+      // classmate, while the teacher allows it, with a copy to the teacher.
+      var to = msgDestinations('student', peer || null, teacherIdentity(), here, r);
       if (!to.length) { say('Your teacher is not in the class right now — try again in a moment.'); return false; }
       var line = { id: randomId('m'), f: 's', x: x, at: now() };
+      if (peer) line.p = peer;
       addMyChat(line, true);
-      send({ t: 'msg', id: line.id, x: line.x, at: line.at }, to);
+      var packet = { t: 'msg', id: line.id, x: line.x, at: line.at };
+      if (peer) packet.to = peer;
+      send(packet, to);
       // The repaint keeps whatever is typed: empty it first, or the reply
       // just sent sits in the box as if it had not gone (v1.246.0).
       var typedBox = S.chatBox && S.chatBox.querySelector('.vcChatInput');
@@ -8695,9 +8899,11 @@
       return true;
     }
     function myUnread() {
-      return S.chatOpen ? 0 : chatUnread(chatMine(), S.chatSeen || 0, 't');
+      return S.chatOpen ? 0 : chatUnread(chatMine(), S.chatSeen || 0, 't') + chatUnread(chatMine(), S.chatSeen || 0, 'c');
     }
     // The box over the student's stage: the teacher's messages and a reply.
+    // 🔕 👥 v1.259.0: it follows the teacher's message rules — no typing box
+    // while messages are off, and a "To" row while classmates may write.
     function paintChatBox() {
       if (S.role !== 'student' || !S.stage) return;
       if (!S.chatBox) {
@@ -8712,38 +8918,65 @@
       var list = chatMine();
       box.hidden = !S.chatOpen;
       if (!S.chatOpen) return;
+      var rules = cleanChatRules(S.chatRules), words = chatRuleWords(rules), peersOk = peersOpen(rules);
+      var mates = peersOk ? classmatesHere() : [];
+      var peer = peersOk ? S.chatPeer : '';
       var typed = box.querySelector('input');
       var keep = typed ? typed.value : '';
       var hadFocus = typed && document.activeElement === typed;
       clear(box);
+      box.classList.toggle('vcChatOff', words.off);
       var head = el('div', 'vcChatHead');
-      head.appendChild(caption('b', null, '💬 Your teacher'));
+      head.appendChild(caption('b', null, peersOk ? '💬 Messages' : '💬 Your teacher'));
       head.appendChild(el('span', 'vcBarGap'));
       head.appendChild(action('vcIcon', '✕', 'Close the messages', function () {
         S.chatOpen = false; S.chatSeen = now(); paintChatBox(); paintControls();
       }));
       box.appendChild(head);
+      if (peersOk && !words.off) {
+        var pick = el('div', 'vcChatPick vcChatPickMine');
+        pick.setAttribute('role', 'radiogroup');
+        pick.setAttribute('aria-label', 'Who to message');
+        var who = function (id, label) {
+          var b = btn('vcChatWho' + (peer === id ? ' on' : ''), label, id ? 'Message ' + label + ' (your teacher can read it)' : 'Message your teacher', function () { S.chatPeer = id; paintChatBox(); try { S.chatBox.querySelector('input').focus(); } catch (e) {} });
+          b.setAttribute('role', 'radio');
+          b.setAttribute('aria-checked', peer === id ? 'true' : 'false');
+          pick.appendChild(b);
+        };
+        who('', '🧑‍🏫 Teacher');
+        mates.forEach(function (c) { who(c.identity, c.name); });
+        box.appendChild(pick);
+      }
       var lines = el('div', 'vcChatLines');
-      box.appendChild(caption('p', 'vcQmsgPrivate', '🔒 Only your teacher sees what you write here.'));
-      if (!list.length) lines.appendChild(el('p', 'vcMuted', 'Your teacher’s messages to you appear here.'));
-      list.forEach(function (m) {
-        var row = el('div', 'vcChatLine ' + (m.f === 's' ? 'me' : 'them'));
+      box.appendChild(caption('p', 'vcQmsgPrivate' + (words.off ? ' vcChatOffNote' : ''), words.line));
+      var shown = list.filter(function (m) { return peer ? m.p === peer : !m.p; });
+      if (!shown.length) lines.appendChild(el('p', 'vcMuted', peer ? 'Your messages with ' + classmateName(peer) + ' appear here.' : 'Your teacher’s messages to you appear here.'));
+      shown.forEach(function (m) {
+        var row = el('div', 'vcChatLine ' + (m.f === 's' ? 'me' : 'them') + (m.p ? ' peer' : ''));
         row.appendChild(chatTextNode(m.x));
         row.appendChild(el('span', 'vcChatWhen', (m.all ? 'to everyone · ' : '') + new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
         lines.appendChild(row);
       });
+      // Messages from classmates while I am on my teacher's thread: say so.
+      if (!peer && peersOk) {
+        var other = list.filter(function (m) { return m.f === 'c' && m.at > (S.chatSeen || 0); }).length;
+        if (other) lines.appendChild(el('p', 'vcMuted', '👥 ' + other + ' new from a classmate — tap their name above.'));
+      }
       box.appendChild(lines);
-      var form = el('div', 'vcChatForm');
-      var input = el('input', 'vcChatInput');
-      input.type = 'text'; input.maxLength = CHAT.chars; input.placeholder = 'Reply to your teacher'; input.value = keep;
-      input.setAttribute('aria-label', 'Your message to your teacher');
-      input.autocomplete = 'off';
-      var go = btn('vcPrimary', 'Send', null, function () { if (sendMyChat(input.value)) { input.value = ''; try { box.querySelector('input').focus(); } catch (e) {} } });
-      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go.click(); } if (e.key === 'Escape') { S.chatOpen = false; paintChatBox(); paintControls(); } });
-      form.appendChild(input); form.appendChild(go);
-      box.appendChild(form);
+      if (!words.off) {
+        var form = el('div', 'vcChatForm');
+        var input = el('input', 'vcChatInput');
+        var toName = peer ? classmateName(peer) : '';
+        input.type = 'text'; input.maxLength = CHAT.chars; input.placeholder = peer ? 'Message ' + toName : 'Reply to your teacher'; input.value = keep;
+        input.setAttribute('aria-label', peer ? 'Your message to ' + toName : 'Your message to your teacher');
+        input.autocomplete = 'off';
+        var go = btn('vcPrimary', 'Send', null, function () { if (sendMyChat(input.value)) { input.value = ''; try { box.querySelector('input').focus(); } catch (e) {} } });
+        input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go.click(); } if (e.key === 'Escape') { S.chatOpen = false; paintChatBox(); paintControls(); } });
+        form.appendChild(input); form.appendChild(go);
+        box.appendChild(form);
+      }
       lines.scrollTop = lines.scrollHeight;
-      if (hadFocus) try { input.focus({ preventScroll: true }); } catch (e) {}
+      if (hadFocus && !words.off) try { box.querySelector('input').focus({ preventScroll: true }); } catch (e) {}
       S.chatSeen = now();
     }
 
@@ -12367,6 +12600,7 @@
         pick.appendChild(b);
       });
       box.appendChild(pick);
+      if (S.mode === 'live') box.appendChild(chatRulesPanel());
       var who = S.chatWho;
       var thread = who === CHAT_ALL ? (s.chat[CHAT_ALL] || []) : (s.chat[who] || []);
       if (who !== CHAT_ALL) S.chatSeen[who] = now();
@@ -12376,9 +12610,10 @@
       box.appendChild(head);
       var lines = el('div', 'vcChatLines');
       if (!thread.length) lines.appendChild(el('p', 'vcMuted', who === CHAT_ALL ? 'A message here pops up on every student’s screen.' : 'Only ' + nameOf(who) + ' sees what you write here, and they can reply.'));
-      box.appendChild(caption('p', 'vcQmsgPrivate', '🔒 Students can only ever message you — never each other.'));
+      if (S.mode !== 'live') box.appendChild(caption('p', 'vcQmsgPrivate', peersOpen(S.chatRules) ? '👥 Students may message each other; you get a copy.' : '🔒 Students can only message you — never each other.'));
       thread.forEach(function (m) {
-        var row = el('div', 'vcChatLine ' + (m.f === 't' ? 'me' : 'them'));
+        var row = el('div', 'vcChatLine ' + (m.f === 't' ? 'me' : 'them') + (m.p ? ' peer' : ''));
+        if (m.p) row.appendChild(el('span', 'vcChatTo', '👥 to ' + nameOf(m.p)));
         row.appendChild(chatTextNode(m.x));
         row.appendChild(el('span', 'vcChatWhen', new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
         lines.appendChild(row);
@@ -13126,6 +13361,7 @@
       S.peoplePanel = null; S.focusPerson = ''; S.questionFilter = null; S.focusQ = '';
       // 💬 🎛 v1.228.0: messages and permissions belong to this person and class only.
       S.chat = []; S.chatOpen = false; S.chatSeen = 0; S.chatWho = ''; S.perm = null; S.perms = {}; S.classPerms = { mic: false, cam: false };
+      S.chatRules = cleanChatRules(null); S.chatPeer = '';
       if (S.chatBox) { try { S.chatBox.remove(); } catch (e) {} S.chatBox = null; }
       S.progress = null; S.progressState = '';
       S.status = null; S.lists = null; S.box = null; S.miniBox = null; S.barBox = null; S.me = null; S.passOff = false; S.trialOff = false;
