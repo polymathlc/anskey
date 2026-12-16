@@ -5,6 +5,13 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🎯 v1.260.0 — The class link opens only the live class, full screen
+
+- A child who comes by the class link (polymathlc.com.sg/live → Join, a personal link, a PIN or a trial link) now sees **only the class**, filling the screen, from "Opening your live class…" through the waiting room, "Who are you?", the lesson and the end. Ans Key behind it is hidden and cannot be pressed.
+- Every lesson control stays (mic, camera, hand, answers, messages, the bar's Leave). The four window sizes and the move handle are gone for these children, because there is nothing behind the class to go back to.
+- **The way out:** a red **Leave** button at the top right, always there. Leaving shows "You have left the class" with **Join the class again** and **Exit** (back to polymathlc.com.sg/live).
+- Unchanged: the teacher's window (even by the link), demo students, and a child who presses 🎥 Live class inside Ans Key.
+
 ## 🔑 v1.258.0 — A question Chung GPT writes in class is marked with its own answer key
 
 - Zhi Kai (16 Dec 2026): "When I regenerate a question with AI from a worksheet screenshot and send it to students, correct answers are marked wrong because the answer key/marker uses the old screenshot instead of the new question." The worksheet asked for the smallest whole number that rounds to 91,000; Chung GPT's new question asked for 74,000, and 73,500 was marked wrong against the printed 90,500.

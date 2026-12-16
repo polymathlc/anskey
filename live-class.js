@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.259.0';
+  var VERSION = '1.260.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -1609,6 +1609,41 @@
      screen) and the teacher keep their sizes. */
   function joinView(role, demo, already) {
     return role === 'student' && !demo && !already ? 'full' : '';
+  }
+  /* ---------- 🎯 /live opens the class ON ITS OWN, full screen (v1.260.0) ----------
+     Zhi Kai, 16 Dec 2026: "When a student joins via polymathlc.com.sg/live,
+     the live class opens in a window over the distracting AnsKey interface.
+     … the live lesson and waiting room open full screen by default, without
+     showing the surrounding AnsKey interface, which students don't need.
+     Keep the necessary lesson controls and a clear way to exit."
+
+     FOCUS: a child who came by the class link (`?live`, `?live=<code>`,
+     `?live&pin`, `?live&trial=…`) sees ONLY the class, from the first
+     "Looking for your class…" to the end: the waiting room, "Who are you?",
+     the PIN, joining, the lesson and "The class has ended" all fill the
+     screen; Ans Key behind it is hidden (html.vcFocusOn); the four window
+     sizes, the move handle and Escape-to-Small are gone, because there is
+     nothing behind the class to go back to. Every lesson control stays.
+     The way out is ONE labelled red button at the top right, always there
+     ("Leave", "Exit" once out) and the bar's own Leave. Leaving shows
+     "You have left the class" (still full screen) with Join again and Exit;
+     Exit goes back to polymathlc.com.sg/live (env.exit).
+     NOT focus: the teacher (whatever the link), a demo student, and a child
+     who opened 🎥 Live class from inside Ans Key without the class link —
+     they keep the window and its four sizes exactly as before. */
+  function focusFor(role, demo, linked) {
+    return role === 'student' && !demo && !!linked;
+  }
+  // The way-out button's words: what a press does, in this part of the class.
+  // One word the whole way through ("Leave"), so the button never changes
+  // under a child's finger; "Exit" only on the "You have left" card.
+  function focusLeaveWords(mode) {
+    if (mode === 'closed') return { label: 'Exit', title: 'Exit the live class page' };
+    return { label: 'Leave', title: 'Leave the class' };
+  }
+  // The view a focused window shows, whatever was asked for.
+  function focusView(view, focus) {
+    return focus ? 'full' : view;
   }
   /* ---------- 🔒 Hidden answers: the whole worksheet worked out in the background (v1.215.0) ----------
      The glue asks the AI for every question on the worksheet before the
@@ -3743,6 +3778,7 @@
     privateImageRefs: privateImageRefs, studentImageRef: studentImageRef, aiSendSummary: aiSendSummary, tfIndex: tfIndex, designedQuestion: designedQuestion, aiSendWaits: aiSendWaits,
     aiSendChanges: aiSendChanges, regenOf: regenOf, finalAnswers: finalAnswers, finalOf: finalOf, markKeyOf: markKeyOf, sentKeyWords: sentKeyWords,
     FIG: FIG, figureBox: figureBox, figureBoxes: figureBoxes, figurePlan: figurePlan, figureMode: figureMode, textBlocks: textBlocks, joinView: joinView,
+    focusFor: focusFor, focusLeaveWords: focusLeaveWords, focusView: focusView,
     feedbackParts: feedbackParts, feedbackDetail: feedbackDetail, feedbackPrompt: feedbackPrompt, feedbackPictures: feedbackPictures,
     participation: participation, participationLine: participationLine, reportText: reportText, reportHtml: reportHtml,
     personFocus: personFocus, presentMs: presentMs, performance: performance, levelWord: levelWord, sgClock: sgClock, sgDay: sgDay, secondsWords: secondsWords,
@@ -4220,7 +4256,8 @@
             var t = e.target;
             if (S.bigPhoto) { closeBigPhoto(); return; }
             if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { t.blur(); return; }
-            if (S.mode === 'live' && S.view !== 'bar' && S.view !== 'mini') setView('mini');
+            // 🎯 v1.260.0: nothing is behind a focused class, so Escape folds nothing.
+            if (S.mode === 'live' && !S.focus && S.view !== 'bar' && S.view !== 'mini') setView('mini');
           }
         });
       });
@@ -4250,7 +4287,8 @@
     }
     // 🪟 The size actually drawn: a phone has no room for a floating window,
     // so "Window" fills its screen (the bar and the small window still float).
-    function shownView() { return phone() && S.view === 'float' ? 'full' : S.view; }
+    // 🎯 v1.260.0: a child who came by the class link always sees it full screen.
+    function shownView() { if (S.focus) return 'full'; return phone() && S.view === 'float' ? 'full' : S.view; }
     function boxSlot(view) { return view === 'mini' ? 'miniBox' : view === 'bar' ? 'barBox' : 'box'; }
     function boxKey(view) { return view === 'mini' ? winKey() + ':mini' : view === 'bar' ? winKey() + ':bar' : winKey(); }
     // Each size keeps its own place: read once from this device, else the
@@ -4272,8 +4310,10 @@
       w.dataset.role = S.role;
       w.dataset.mode = S.mode;
       w.dataset.demo = S.demo ? (S.demoAs ? 'student' : 'teacher') : '';
+      w.dataset.focus = S.focus ? '1' : '';
       if (S.demoTag) S.demoTag.hidden = !S.demo;
       paintViewSeg();
+      paintCloseBtn();
       paintPanelToggle();
       if (view === 'full') { w.style.left = w.style.top = w.style.width = w.style.height = ''; return; }
       var min = winMin(view, S.role);
@@ -4309,7 +4349,7 @@
     }
     function setView(v) {
       var before = S.view;
-      S.view = cleanWinView(v);
+      S.view = cleanWinView(focusView(v, S.focus));
       if (S.win) {
         placeWindow();
         S.win.classList.remove('vcViewChanged');
@@ -4456,13 +4496,81 @@
       build();
       if (!S.win.parentNode && root.document && document.body) document.body.appendChild(S.win);
       S.role = role();
+      // 🎯 v1.260.0: came by the class link → only the class, full screen.
+      S.focus = focusFor(S.role, !!S.demoAs, typeof env.focus === 'function' && !!env.focus());
+      if (S.focus) { S.view = 'full'; S.lastOpenView = 'full'; }
       S.win.hidden = false;
+      paintFocus();
       placeWindow();
       paintHeadQuick();
     }
     function hideWindow() {
       if (!S.win) return;
       S.win.hidden = true;
+      paintFocus();
+    }
+    /* 🎯 v1.260.0 — focus (see focusFor): the page behind the class is hidden
+       while a focused window is up (html.vcFocusOn; live-class.css), and
+       shown again the moment it is not. A demo window never touches it. */
+    function paintFocus() {
+      if (S.demoAs || !root.document || !document.documentElement) return;
+      document.documentElement.classList.toggle('vcFocusOn', !!(S.focus && S.win && !S.win.hidden));
+    }
+    // The ✕ in the corner. Focused: a labelled red button that says what a
+    // press does (Leave, then Exit on the "You have left" card), so the way out is never a guess.
+    function paintCloseBtn() {
+      var b = S.closeBtn;
+      if (!b) return;
+      // S.focusBye: the "You have left the class" card is up (the mode is
+      // 'closed' before the first opening too, so the mode alone can't say).
+      var key = S.focus ? (S.focusBye ? 'closed' : 'other') : '';
+      if (b.dataset.focusKey === key) return;
+      b.dataset.focusKey = key;
+      b.textContent = '';
+      if (!key) {
+        b.classList.add('vcIcon');
+        b.classList.remove('vcFocusLeave');
+        controlLabel(b, '✕');
+        b.title = 'Leave the class'; b.setAttribute('aria-label', 'Leave the class');
+        return;
+      }
+      // By the key, never S.mode: the mode is 'closed' before the first opening too.
+      var w = focusLeaveWords(key);
+      b.classList.remove('vcIcon');
+      b.classList.add('vcFocusLeave');
+      var art = el('span', 'vcCtlIcon');
+      art.setAttribute('aria-hidden', 'true');
+      art.appendChild(icon('door'));
+      b.appendChild(art);
+      b.appendChild(el('span', 'vcCtlWord vcKeep', w.label));
+      b.title = w.title; b.setAttribute('aria-label', w.title);
+    }
+    // Left the class (or it ended and was closed): still only the class page,
+    // with the two ways on — back in, or out to polymathlc.com.sg/live.
+    function paintFocusExit() {
+      S.focusBye = true;
+      show();
+      S.mode = 'closed';
+      setTitle('Live class');
+      if (S.elapsed) S.elapsed.textContent = '';
+      if (S.netBadge) S.netBadge.textContent = '';
+      placeWindow();
+      clear(S.body);
+      var box = el('div', 'vcCenter vcFocusBye');
+      box.appendChild(caption('div', 'vcBig', '👋'));
+      box.appendChild(el('h3', null, 'You have left the class'));
+      box.appendChild(el('p', 'vcMsg', 'You can join again while the lesson is on.'));
+      var row = el('div', 'vcRow');
+      row.appendChild(btn('vcPrimary vcFocusRejoin', 'Join the class again', null, function () { open(); }));
+      row.appendChild(btn('vcFocusExit', 'Exit', 'Exit the live class page', exitFocus));
+      box.appendChild(row);
+      S.body.appendChild(box);
+    }
+    function exitFocus() {
+      if (typeof env.exit === 'function') { env.exit(); return; }
+      // No page to go back to: drop focus and show what is behind.
+      S.focus = false; S.focusBye = false;
+      hideWindow();
     }
     function setTitle(text) { if (S.titleText) S.titleText.textContent = text; }
 
@@ -4473,6 +4581,7 @@
       var r = role();
       if (r !== 'teacher' && r !== 'student') { say('Sign in to join the live class.'); return; }
       if (S.mode === 'live' || S.mode === 'joining') { show(); if (S.view === 'mini' || S.view === 'bar') setView('float'); return; }
+      S.focusBye = false;   // 🎯 v1.260.0: back in from "You have left the class"
       S.role = r;
       show();
       if (S.demoAs) return openDemoStudent();
@@ -13315,6 +13424,7 @@
     }
 
     function leaveAsk() {
+      if (S.focus && S.focusBye) { exitFocus(); return; }
       if (S.mode !== 'live' && S.mode !== 'joining') { close(); return; }
       if (S.role === 'teacher') {
         if (!root.confirm('Leave the class window? The class keeps running for the students — press 🎥 Live class to come back, or End class to finish it.')) return;
@@ -13348,6 +13458,8 @@
         try { session().removeItem(outboxKey()); } catch (e) {}
         if (typeof env.onDemoLeave === 'function') env.onDemoLeave(S.demoAs.n);
       }
+      // 🎯 v1.260.0: a focused child is never dropped into Ans Key.
+      if (S.focus && !S.demoAs && role() === 'student') paintFocusExit();
     }
     function forget() {
       closeKids();

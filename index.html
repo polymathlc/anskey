@@ -7,6 +7,10 @@
      low-vision users on other browsers. Fields are 16px on touch instead,
      which is what actually prevents iOS zooming into them. -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- 🎯 v1.260.0: a child arriving by the class link (polymathlc.com.sg/live → ?live…)
+     sees "Opening your live class…", never Ans Key, until the class window is up.
+     live-class.css draws it; the live class glue lifts it for the teacher. -->
+<script>if (/(?:^|[?&])live(?:[=&]|$)/.test(location.search)) document.documentElement.classList.add('vcFocusBoot');</script>
 <title>PDF Annotator — Polymath Learning Centre</title>
 <!-- 📲 Installable app (Polymath install kit v2.0.0): manifest + icons make "Install" / "Add to Home Screen"
      work on PC, Android and iPhone/iPad. pwa-install.js registers sw.js and drives every [data-pwa-install] control.
@@ -4102,7 +4106,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.259.0">
+<link rel="stylesheet" href="live-class.css?v=1.260.0">
 <link rel="stylesheet" href="live-lesson.css?v=1.255.0">
 <link rel="stylesheet" href="live-library.css?v=1.255.0">
 <link rel="stylesheet" href="live-people.css?v=1.255.0">
@@ -6120,7 +6124,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
-<script src="live-book.js?v=1.259.0"></script>
+<script src="live-book.js?v=1.260.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6190,7 +6194,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.259.0';
+var APP_VERSION = 'v1.260.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -34576,6 +34580,13 @@ function webShareRoleChanged() {
 var LIVE_CLASS_ENDPOINT = 'https://us-central1-mathgen--app.cloudfunctions.net/ansKeyLiveClass';
 var LIVE_CLASS_LIB = 'vendor/livekit-client.umd.js?v=2.23.0';
 var LIVE_OPEN = /(?:^|[?&])live(?:[=&]|$)/.test(location.search);
+// 🎯 v1.260.0: where a child who came by the class link goes on "Exit".
+var LIVE_EXIT_URL = 'https://polymathlc.com.sg/live';
+// The "Opening your live class…" cover (html.vcFocusBoot) comes off once the
+// class window is up, for anyone who is not a student here, if the sign-in
+// fails, and after 20 s whatever happens: never a blank page.
+function liveFocusBootEnd() { document.documentElement.classList.remove('vcFocusBoot'); }
+if (LIVE_OPEN) setTimeout(liveFocusBootEnd, 20000);
 var liveClass = null;
 var liveClassOpenHandled = false;
 var liveClassLibLoading = null;
@@ -35761,7 +35772,11 @@ function liveClassInit() {
     recordings: liveClassRecordings,
     // 🧪 Demo mode (v1.223.0): the demo's own hidden record and recordings.
     demo: liveDemoStore,
-    centre: function () { return 'Polymath Learning Centre'; }
+    centre: function () { return 'Polymath Learning Centre'; },
+    // 🎯 v1.260.0: came by the class link → only the class, full screen
+    // (students only; live-class.js decides), and Exit goes back to /live.
+    focus: function () { return LIVE_OPEN; },
+    exit: function () { location.assign(LIVE_EXIT_URL); }
   });
   $('liveClassBtn').addEventListener('click', function () {
     if (liveClassRole() === 'none') { toast('Sign in to join the live class.'); return; }
@@ -35789,12 +35804,12 @@ function liveClassRoleChanged() {
     // phone): a demo STUDENT window, no teacher window. Anyone else gets the
     // ordinary class door — the demo is never mentioned to them.
     var demoAsk = window.LiveClass.pure.demoFromSearch(location.search);
-    if (r === 'teacher' && demoAsk) { liveClass.demoHere(demoAsk.name); return; }
-    if (r !== 'none') { liveClass.open(); return; }
+    if (r === 'teacher' && demoAsk) { liveFocusBootEnd(); liveClass.demoHere(demoAsk.name); return; }
+    if (r !== 'none') { liveClass.open(); liveFocusBootEnd(); return; }
     if (!currentUser) {
-      auth.signInAnonymously().catch(function () { toast('Sign in with Google to join the live class.'); });
+      auth.signInAnonymously().catch(function () { liveFocusBootEnd(); toast('Sign in with Google to join the live class.'); });
       liveClassOpenHandled = false;   // the sign-in comes back through here
-    }
+    } else liveFocusBootEnd();      // signed in, but not as a student here
   }
 }
 var liveClassAuthKnown = false;
@@ -48940,7 +48955,7 @@ loadAiNotePrefs();
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
 <script src="web-share.js?v=1.246.0"></script>
-<script src="live-class.js?v=1.259.0"></script>
+<script src="live-class.js?v=1.260.0"></script>
 <script>liveClassInit();</script>
 <script>webShareInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
