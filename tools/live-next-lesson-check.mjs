@@ -172,6 +172,7 @@ window.lc = LiveClass.create({
   loadSession: function () { return Promise.resolve(null); }, saveSession: function () { return Promise.resolve(); },
   currentDoc: function () { return { id: 'ws1', name: 'Worksheet 1' }; }
 });
+document.getElementById('liveClassBtn').addEventListener('click', function () { window.lc.open(); });
 window.lc.roleChanged();
 </script></body></html>`;
 
@@ -255,7 +256,7 @@ for (const size of SIZES) {
   ok('the waiting window fits the screen', f.ok, f.why);
   await shot(page, slug(size.name) + '-1-early');
   clockMs = at(16, 16, 10);
-  await page.getByRole('button', { name: 'Check again' }).tap();
+  try { await page.getByRole('button', { name: 'Check again' }).tap({ timeout: 5000 }); } catch (e) { ok('the waiting window has a Check again button', false, String(e).split('\n')[0]); }
   t = await waitFor(page, /Who are you/);
   ok('at 4:10pm the class follows the 5pm lesson and the child can join', /Who are you/.test(t), t.slice(0, 300));
   ok('the mirror (what /live reads) names the 5pm lesson', (store.get('liveClassRooms/main') || {}).slot === 'WED-2' && store.get('liveClassRooms/main').open === true);
