@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.255.0');
+  assert.equal(P.VERSION, '1.257.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.255\.0/);
+  assert.match(html, /live-class\.js\?v=1\.257\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -425,7 +425,7 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.255.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.257.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
   assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.255\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
@@ -2870,4 +2870,44 @@ test('an oversized lesson and its saved questions round trip through one atomic 
   assert.deepEqual(await load('123'), plain(session));
   docs.delete('123/photos/record.0');
   await assert.rejects(load('123'), /reopen/);
+});
+
+/* ---------- 📅 the nearest lesson (v1.257.0) ---------- */
+test('📅 defaultSlot: the lesson on now, else the nearest one, never the first entry by accident', () => {
+  const list = [{ slot: 'MON-1' }, { slot: 'MON-2' }, { slot: 'WED-2' }, { slot: 'FRI-2' }, { slot: 'SAT-1' }];
+  // Wednesday 16 Dec 2026, 2:54pm Singapore — what really happened: MON-1 got picked.
+  const wed1454 = Date.UTC(2026, 11, 16, 6, 54);
+  assert.equal(P.defaultSlot(list, 'WED-1', wed1454), 'WED-2', 'WED-1 has no students: the 5pm lesson, not Monday');
+  assert.equal(P.defaultSlot(list, 'WED-2', wed1454), 'WED-2', 'the page\'s own guess, when it is listed');
+  // Wednesday 5:30pm: WED-2 is running.
+  assert.equal(P.defaultSlot(list, '', Date.UTC(2026, 11, 16, 9, 30)), 'WED-2');
+  // Wednesday 9pm: Friday's lesson is next.
+  assert.equal(P.defaultSlot(list, '', Date.UTC(2026, 11, 16, 13, 0)), 'FRI-2');
+  // Saturday 3pm: the week wraps to Monday 3pm.
+  assert.equal(P.defaultSlot(list, '', Date.UTC(2026, 11, 19, 7, 0)), 'MON-1');
+  assert.equal(P.defaultSlot([], '', wed1454), '');
+  assert.equal(P.defaultSlot(['XYZ'], '', wed1454), 'XYZ', 'an unknown shape: the list as it is');
+});
+
+test('📅 slotNextStart and the waiting screen\'s words, in Singapore time', () => {
+  const wed1454 = Date.UTC(2026, 11, 16, 6, 54);
+  assert.equal(P.slotNextStart('WED-2', wed1454), Date.UTC(2026, 11, 16, 9, 0));
+  assert.equal(P.slotNextStart('SAT-1', wed1454), Date.UTC(2026, 11, 19, 1, 0), 'Saturday 19 Dec, 9am');
+  assert.equal(P.slotNextStart('WED-1', Date.UTC(2026, 11, 16, 9, 0)), Date.UTC(2026, 11, 23, 7, 0), 'over today: next week');
+  assert.equal(P.slotNextStart('', wed1454), null);
+  assert.equal(P.openingWords(90000, 0, 0), 'Opening in 90 s');
+  assert.equal(P.openingWords(45 * 60000, 0, 0), 'Opening in 45 min');
+  assert.equal(P.openingWords(0, 0, 0), 'Opening now');
+  // Saturday's 9am waiting room opens at 8am; seen on Wednesday afternoon.
+  const satOpens = Date.UTC(2026, 11, 19, 0, 0);
+  assert.equal(P.openingWords(satOpens - wed1454, satOpens, wed1454), 'Opening Sat 19 Dec at 8:00am');
+  assert.equal(P.whenWords(Date.UTC(2026, 11, 16, 8, 0), wed1454), 'today at 4:00pm');
+  assert.equal(P.whenWords(Date.UTC(2026, 11, 17, 6, 0), wed1454), 'tomorrow at 2:00pm');
+});
+
+test('📅 the child at another day\'s class is sent to the waiting room, the teacher follows a moved class', () => {
+  assert.match(src, /g\.reason === 'other_day' && !S\.demoAs && !S\.demo\) return tryLobby\(trialNow\(\), res\)/);
+  assert.match(src, /res && res\.open && !res\.wrongDay/);
+  assert.match(src, /guess = defaultSlot\(list, guess, now\(\)\)/);
+  assert.match(src, /Number\(m\.epoch\) === Number\(S\.epoch\) && m\.slot !== S\.slot/);
 });

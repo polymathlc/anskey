@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.255.0';
+  var VERSION = '1.257.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -3480,7 +3480,77 @@
     return out;
   }
 
+  /* 📅 THE NEAREST LESSON (v1.257.0, Zhi Kai: "I want /live to always be
+     updated to the nearest upcoming lesson so students can always join").
+     The timetable is office-core's (functions/live-class.js WEEKDAY_TIMES /
+     SATURDAY_TIMES): weekdays 3pm, 5pm, 7pm; Saturday 9am, 11am, 1pm; each
+     1 h 45 min. All clocks here are Singapore's, whatever the device says. */
+  var SG_MS = 8 * 3600000, DAY_MS_LC = 86400000, LESSON_LEN_MIN = 105;
+  var LESSON_STARTS = { MON: [900, 1020, 1140], TUE: [900, 1020, 1140], WED: [900, 1020, 1140], THU: [900, 1020, 1140], FRI: [900, 1020, 1140], SAT: [540, 660, 780] };
+  var DAY_ORDER = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  var DAY_SHORT = { SUN: 'Sun', MON: 'Mon', TUE: 'Tue', WED: 'Wed', THU: 'Thu', FRI: 'Fri', SAT: 'Sat' };
+  var MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function sgParts(ms) {
+    var d = new Date(Number(ms) + SG_MS);
+    return { day: DAY_ORDER[d.getUTCDay()], dayIndex: d.getUTCDay(), minutes: d.getUTCHours() * 60 + d.getUTCMinutes(),
+      date: d.getUTCDate(), month: d.getUTCMonth(), midnight: Number(ms) - ((((Number(ms) + SG_MS) % DAY_MS_LC) + DAY_MS_LC) % DAY_MS_LC) };
+  }
+  // 'WED-2' → its start in minutes ('' slot or another shape → -1).
+  function slotStartMin(id) {
+    var m = /^([A-Z]{3})-([1-3])$/.exec(String(id || ''));
+    var starts = m && LESSON_STARTS[m[1]];
+    return starts ? starts[Number(m[2]) - 1] : -1;
+  }
+  // When the lesson `id` is next on, from `nowMs`: the one running now (until
+  // its end) counts, otherwise the next one, up to a week ahead.
+  function slotNextStart(id, nowMs) {
+    var start = slotStartMin(id);
+    if (start < 0) return null;
+    var code = String(id).slice(0, 3), c = sgParts(nowMs);
+    for (var ahead = 0; ahead <= 7; ahead++) {
+      if (DAY_ORDER[(c.dayIndex + ahead) % 7] !== code) continue;
+      if (ahead === 0 && c.minutes > start + LESSON_LEN_MIN) continue;
+      return c.midnight + ahead * DAY_MS_LC + start * 60000;
+    }
+    return null;
+  }
+  // The teacher's lesson list's starting pick: the lesson on now (the page's
+  // own guess, when it is on the list), else the nearest lesson on the list,
+  // running or still to come. Never the list's first entry by accident (that
+  // was how Monday's lesson got opened on a Wednesday).
+  function defaultSlot(ids, guess, nowMs) {
+    var list = (Array.isArray(ids) ? ids : []).map(function (s) { return typeof s === 'string' ? s : s && s.slot; }).filter(Boolean);
+    if (guess && list.indexOf(guess) >= 0) return guess;
+    var best = '', bestAt = Infinity;
+    list.forEach(function (id) {
+      var at = slotNextStart(id, nowMs);
+      if (at !== null && at < bestAt) { best = id; bestAt = at; }
+    });
+    return best || list[0] || '';
+  }
+  // "today at 4:00pm" / "tomorrow at 8:00am" / "Fri 18 Dec at 8:00am" (Singapore).
+  function sgClockWords(minutes) {
+    var h = Math.floor(minutes / 60), m = minutes % 60;
+    return ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? 'am' : 'pm');
+  }
+  function whenWords(atMs, nowMs) {
+    var a = sgParts(atMs), n = sgParts(nowMs);
+    var days = Math.round((a.midnight - n.midnight) / DAY_MS_LC);
+    var day = days === 0 ? 'today' : days === 1 ? 'tomorrow' : DAY_SHORT[a.day] + ' ' + a.date + ' ' + MONTHS_SHORT[a.month];
+    return day + ' at ' + sgClockWords(a.minutes);
+  }
+  // The waiting screen's count down line.
+  function openingWords(leftMs, opensAtMs, nowMs) {
+    var left = Number(leftMs);
+    if (!(left > 0)) return 'Opening now';
+    if (left < 120000) return 'Opening in ' + Math.ceil(left / 1000) + ' s';
+    var mins = Math.ceil(left / 60000);
+    if (mins < 120) return 'Opening in ' + mins + ' min';
+    return 'Opening ' + whenWords(opensAtMs, nowMs);
+  }
+
   var pure = {
+    DAY_ORDER: DAY_ORDER, slotStartMin: slotStartMin, slotNextStart: slotNextStart, defaultSlot: defaultSlot, whenWords: whenWords, openingWords: openingWords,
     VERSION: VERSION, TOPIC: TOPIC, OPTION_LONG_CHARS: OPTION_LONG_CHARS, optionsLong: optionsLong, KINDS: KINDS, KIND_LABEL: KIND_LABEL, LIMITS: LIMITS,
     questionMatches: questionMatches,
     cleanQuestion: cleanQuestion, questionForStudent: questionForStudent, meantFor: meantFor,
@@ -4502,6 +4572,8 @@
         var list = Array.isArray(slots) ? slots : [];
         if (!list.length) sel.appendChild(new Option('No lesson slots on the roster yet', ''));
         var guess = st.open && st.slot ? st.slot : typeof env.guessSlot === 'function' ? env.guessSlot() : '';
+        // 📅 v1.257.0: the lesson on now, else the nearest one (never the first by accident).
+        if (!(st.open && st.slot)) guess = defaultSlot(list, guess, now());
         S.slotList = list;
         list.forEach(function (s) {
           var name = typeof s === 'string' ? s : s.slot;
@@ -4999,6 +5071,17 @@
           if (b) b.classList.toggle('vcLiveNow', open);
         }
         if (S.role === 'student' && S.mode === 'wait' && open) openStudent();
+        // 📅 v1.257.0: the server moved this running class to the lesson that is
+        // on (it had been opened for another day's lesson): the teacher's
+        // window follows, and the door is open.
+        if (isTeacher() && S.mode === 'live' && open && m.slot && S.epoch && Number(m.epoch) === Number(S.epoch) && m.slot !== S.slot && !S.demo) {
+          S.slot = String(m.slot);
+          S.slotLabel = slotLabelOf(S.slot);
+          if (S.session) { S.session.slot = S.slot; S.session.slotLabel = S.slotLabel; }
+          S.door = { open: true };
+          say('Students arrived for ' + S.slotLabel + ', so this class now uses that lesson\'s list.');
+          try { paintControls(); } catch (e) {}
+        }
         // 🎟 A trial child waiting for THEIR class: any change may be it.
         if (S.role === 'student' && S.mode === 'trialwait') openStudent();
         // The teacher pressed "Let students in now", or started another class.
@@ -5008,6 +5091,14 @@
     // 🚪 Too early for this lesson: when it starts, when the door opens, and
     // a count down to it. The door is the server's; this only waits for it.
     function paintGate(res) {
+      var g = res.gate || {};
+      // 📅 v1.257.0: a class open for another day's lesson is not this child's
+      // door. Ask for the lesson on now instead (the server moves the class to
+      // it when its waiting window is open) or count down to the next one.
+      if (g.reason === 'other_day' && !S.demoAs && !S.demo) return tryLobby(trialNow(), res);
+      paintGateCard(res);
+    }
+    function paintGateCard(res) {
       var g = res.gate || {};
       S.mode = 'gate';
       S.autoJoin = true;
@@ -5044,9 +5135,11 @@
        they go straight in and wait there for the teacher, who walks into the
        same room. Too early: a count down to when it opens, and the page lets
        them in by itself, no refresh, no tap. The server decides everything. */
-    function tryLobby(trialCode) {
+    function tryLobby(trialCode, gateRes) {
       // Just came back from the lobby and the class is still shut: wait.
       if (S.lobbyAt && now() - S.lobbyAt < 8000) return paintWait(S.lobbyNext || null);
+      // 📅 An older server answers an other-day class with no next lesson: keep its own words.
+      S.gateRes = gateRes || null;
       if (S.demoAs || S.demo) return paintWait(null);
       paintBusy('Opening the waiting room…');
       var seq = ++S.seq;
@@ -5057,7 +5150,11 @@
         if (seq !== S.seq || S.role !== 'student') return;
         S.lobbyAt = now();
         S.lobbyNext = res && res.next ? res.next : null;
-        if (res && res.open) { S.autoJoin = true; return openStudent(); }
+        if (res && res.open && !res.wrongDay) {
+          // 📅 An open class answering for another day (an older server): its own wait screen.
+          if (!res.lobbyOpened && S.gateRes && !S.lobbyNext) { var gr = S.gateRes; S.gateRes = null; return paintGateCard(gr); }
+          S.autoJoin = true; return openStudent();
+        }
         paintWait(S.lobbyNext);
       }, function () {
         if (seq !== S.seq) return;
@@ -5091,9 +5188,8 @@
           if (S.mode !== 'wait') return;
           var left = Number(n.opensAt) - (now() + skew);
           if (left <= 0) { S.lobbyAt = 0; openStudent(); return; }
-          var mins = Math.ceil(left / 60000);
-          count.textContent = left < 120000 ? 'Opening in ' + Math.ceil(left / 1000) + ' s'
-            : mins < 120 ? 'Opening in ' + mins + ' min' : 'Opening at ' + new Date(Number(n.opensAt)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          // 📅 v1.257.0: a lesson days away says the day ("Opening Sat 19 Dec at 8:00am"), in Singapore time.
+          count.textContent = openingWords(left, Number(n.opensAt), now() + skew);
           S.waitTimer = setTimeout(tick, left < 120000 ? 1000 : 20000);
         };
         tick();
