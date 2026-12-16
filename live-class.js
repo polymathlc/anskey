@@ -180,6 +180,18 @@
     if (q.revealed === true) out.revealed = true;
     // 🎯 v1.232.0: a question Chung GPT DESIGNED from a screenshot (not read as printed). Teacher's side only.
     if (q.ai === true && ['mcq', 'open', 'cloze', 'tf'].indexOf(q.design) !== -1) out.design = q.design;
+    // 🔑 v1.258.0: Chung GPT WROTE this question in class (other numbers, words
+    // or what it asks) instead of copying the printed one, so the worksheet's
+    // printed answers are not its answers: it is marked against its OWN key
+    // (options / accepted / model, and for an open question its short final
+    // answers). Teacher's side only, like the key itself.
+    if (q.ai === true && q.regen === true) {
+      out.regen = true;
+      if (kind === 'open') {
+        var fin = finalAnswers(q.final);
+        if (fin.length) out.final = fin;
+      }
+    }
     if (q.hidden === true) out.hidden = true;   // 🔒 from the hidden answers: the board covers its answer too
     // 🔮 A prediction (v1.222.0): the class guesses and says how sure they
     // are BEFORE it is taught; `again` is the second round of one, asked
@@ -1350,7 +1362,8 @@
     if (type === 'open') {
       if (!text) return null;
       var model = clean(raw.model != null ? raw.model : raw.answer, LIMITS.answer);
-      return Object.assign(base, { kind: 'open', model: model });
+      // 🔑 v1.258.0: the short final answer of THIS question, its own key.
+      return Object.assign(base, { kind: 'open', model: model, final: finalOf(raw) });
     }
     // 🔤 Fill in the blanks: the ANSWER the teacher will cut the blanks out of.
     var full = clean(raw.model != null ? raw.model : raw.answer != null ? raw.answer : raw.sentence, LIMITS.answer);
@@ -1362,6 +1375,87 @@
   // Whether a designed question goes out at once or waits in the composer.
   // A fill-in-the-blanks always waits: the teacher chooses the blanks.
   function aiSendWaits(type, review) { return aiSendTypeClean(type) === 'cloze' || review === true; }
+  /* ---------- 🔑 A question written in class is marked against its OWN key (v1.258.0) ----------
+     Zhi Kai, 16 Dec 2026: "When I regenerate a question with AI from a
+     worksheet screenshot and send it to students, correct answers are marked
+     wrong because the answer key/marker uses the old screenshot instead of the
+     new question … Generate and associate the answer key with the regenerated
+     question, and use that key for marking." (The worksheet asked for the
+     number that rounds to 91,000; Chung GPT's question asked for 74,000;
+     73,500 was marked wrong against the printed 90,500.)
+     A question is REGENERATED (`regen`) when Chung GPT designed it (every type
+     but ⚡ Auto), when ⚡ Auto's reply says it changed the printed question
+     (`changed`), or when the teacher's instruction asks for a change (other
+     numbers, harder, easier, ask why…). In doubt it counts as regenerated:
+     its own key was worked out for exactly the words the class sees, so
+     marking against it is never wrong, while the printed key can be. */
+  var AI_SEND_CHANGE_IDS = ['harder', 'easier', 'numbers', 'why'];
+  var AI_SEND_CHANGE_WORDS = /\b(chang\w*|different|new|other|another|harder|easier|simpler|tougher|rewrite|reword\w*|rephrase\w*|modify|vary|replace|instead|swap|more difficult|less difficult|challenging)\b/i;
+  // Whether the teacher's instruction asks for a question other than the printed one.
+  function aiSendChanges(note) {
+    var n = aiSendNoteClean(note);
+    if (!n) return false;
+    var rest = n;
+    // "Don't give the answer away" changes nothing the class is asked.
+    AI_SEND_PRESETS.forEach(function (p) {
+      if (AI_SEND_CHANGE_IDS.indexOf(p.id) !== -1 && aiSendNoteHas(n, p.text)) rest = 'change';
+    });
+    if (rest === 'change') return true;
+    AI_SEND_PRESETS.forEach(function (p) { if (AI_SEND_CHANGE_IDS.indexOf(p.id) === -1) rest = aiSendNoteDrop(rest, p.text); });
+    return AI_SEND_CHANGE_WORDS.test(rest);
+  }
+  function yesFlag(v) {
+    return v === true || v === 1 || /^(true|yes|1|changed|y)$/i.test(oneLine(v, 12));
+  }
+  // Whether the question that goes out is not the printed one.
+  function regenOf(raw, type, note) {
+    if (aiSendTypeClean(type) !== 'auto') return true;
+    var r = raw;
+    if (typeof r === 'string') { try { r = JSON.parse(r.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch (e) { r = null; } }
+    if (r && typeof r === 'object' && r.question && typeof r.question === 'object') r = Object.assign({}, r.question, { changed: r.changed != null ? r.changed : r.question.changed });
+    if (r && typeof r === 'object' && yesFlag(r.changed != null ? r.changed : r.regenerated)) return true;
+    return aiSendChanges(note);
+  }
+  // The short final answer(s) of a question (a number, a word): every way of
+  // writing it, one line each, capped. Its own key, beside the model answer.
+  function finalAnswers(v) {
+    var list = Array.isArray(v) ? v : v != null && v !== '' ? str(v).split(/[|\n]/) : [];
+    var seen = {};
+    return list.map(function (x) { return oneLine(x && typeof x === 'object' ? x.text : x, LIMITS.option); })
+      .filter(function (x) { if (!x || seen[x.toLowerCase()]) return false; seen[x.toLowerCase()] = true; return true; })
+      .slice(0, LIMITS.accepted);
+  }
+  function finalOf(raw) {
+    var r = raw;
+    if (typeof r === 'string') { try { r = JSON.parse(r.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch (e) { return []; } }
+    if (!r || typeof r !== 'object') return [];
+    if (r.question && typeof r.question === 'object') r = r.question;
+    return finalAnswers(r.final != null ? r.final : r.finalAnswer != null ? r.finalAnswer : r.final_answer);
+  }
+  // What Chung GPT is given to mark against: a regenerated question's own key,
+  // and the worksheet picture only when the class saw it too (a kept-back
+  // screenshot shows the PRINTED question, which is not this one).
+  function markKeyOf(q) {
+    var own = !!(q && q.regen === true);
+    return { own: own, final: own && q.final ? q.final.slice() : [], sendImg: !!(q && q.img) && !(own && q.imgHidden === true) };
+  }
+  // The key in one short line, for the teacher (✨ Sent as …).
+  function sentKeyWords(c) {
+    if (!c) return '';
+    if (c.tf) return c.answer >= 0 ? 'The key says ' + TF_OPTIONS[c.answer] + '.' : 'No answer was found — mark by hand.';
+    if (c.kind === 'mcq') return c.answer >= 0 ? 'The key says ' + letter(c.answer) + '.' : 'No answer was found — mark by hand, or tap ✓ on the right option.';
+    if (c.kind === 'blank') {
+      var acc = Array.isArray(c.accepted) ? c.accepted : str(c.accepted).split('\n').filter(Boolean);
+      return acc.length ? 'Accepted: ' + acc.join(', ') + '.' : '';
+    }
+    if (c.kind === 'open' && c.regen) {
+      var fin = finalAnswers(c.final);
+      if (fin.length) return 'Its own key: ' + fin[0] + '.';
+      var m = oneLine(c.model, 120);
+      return m ? 'Its own key: ' + m + (/[.!?]$/.test(m) ? '' : '.') : '';
+    }
+    return '';
+  }
   /* ---------- ✂ Each part of a screenshot question shown ONCE (v1.251.0) ----------
      Zhi Kai, 14 Dec 2026: "I don't want the student to see the question two
      times like the text shows once and the embedded questions show another
@@ -1793,7 +1887,9 @@
       kind: c.kind, text: c.text, options: c.options ? c.options.slice() : ['', '', '', ''], answer: c.kind === 'mcq' ? c.answer : -1,
       accepted: c.accepted ? c.accepted.join('\n') : '', model: c.model || '', photo: c.photo !== false,
       to: Array.isArray(c.to) ? 'some' : 'all', pick: Array.isArray(c.to) ? c.to.reduce(function (m, id) { m[id] = true; return m; }, {}) : {},
-      again: c.id, sure: true, ai: !!c.ai, from: c.from || ''
+      again: c.id, sure: true, ai: !!c.ai, from: c.from || '',
+      // 🔑 v1.258.0: a question written in class keeps its own key.
+      regen: c.regen === true, final: c.final ? c.final.slice() : []
     };
   }
   // Was a first-round answer right, judged by what the second round knows:
@@ -3645,6 +3741,7 @@
     permAllowedHere: permAllowedHere, choosersOf: choosersOf, questionFromAi: questionFromAi,
     AI_SEND_TYPES: AI_SEND_TYPES, AI_SEND_LABEL: AI_SEND_LABEL, aiSendTypeClean: aiSendTypeClean, aiSendNoteClean: aiSendNoteClean, aiSendAsk: aiSendAsk, AI_SEND_PRESETS: AI_SEND_PRESETS, aiSendNoteHas: aiSendNoteHas, aiSendNoteAdd: aiSendNoteAdd, aiSendNoteDrop: aiSendNoteDrop,
     privateImageRefs: privateImageRefs, studentImageRef: studentImageRef, aiSendSummary: aiSendSummary, tfIndex: tfIndex, designedQuestion: designedQuestion, aiSendWaits: aiSendWaits,
+    aiSendChanges: aiSendChanges, regenOf: regenOf, finalAnswers: finalAnswers, finalOf: finalOf, markKeyOf: markKeyOf, sentKeyWords: sentKeyWords,
     FIG: FIG, figureBox: figureBox, figureBoxes: figureBoxes, figurePlan: figurePlan, figureMode: figureMode, textBlocks: textBlocks, joinView: joinView,
     feedbackParts: feedbackParts, feedbackDetail: feedbackDetail, feedbackPrompt: feedbackPrompt, feedbackPictures: feedbackPictures,
     participation: participation, participationLine: participationLine, reportText: reportText, reportHtml: reportHtml,
@@ -10614,7 +10711,7 @@
 
     /* ---------- ❓ Ask: build a question and push it ---------- */
     function blankCompose(kind) {
-      return { kind: kind || 'mcq', text: '', options: ['', '', '', ''], answer: -1, accepted: '', model: '', photo: true, img: '', imgHidden: false, to: 'all', pick: {}, gapPick: {}, hideModel: false, keyFrom: '',
+      return { kind: kind || 'mcq', text: '', options: ['', '', '', ''], answer: -1, accepted: '', model: '', photo: true, img: '', imgHidden: false, to: 'all', pick: {}, gapPick: {}, hideModel: false, keyFrom: '', regen: false, final: [],
         predict: false, again: '', from: '' };
     }
     /* ---------- ✨ AI send: drag over a question, Chung GPT reads and pushes it ----------
@@ -10668,6 +10765,10 @@
             // helps Chung GPT mark) and the words carry the question.
             // ✂ v1.251.0: 'words' keeps it on this device the same way.
             var c = Object.assign(blankCompose(got.kind), got, { img: how === 'figures' ? figs : img, imgHidden: how === 'kept' || how === 'words', to: to, pick: pick, ai: true, photo: true });
+            // 🔑 v1.258.0: a question Chung GPT wrote (not the printed one) is
+            // marked against the key it made for it, never the worksheet's.
+            c.regen = regenOf(raw, type, note);
+            c.final = c.regen && c.kind === 'open' ? (got.final && got.final.length ? got.final.slice() : finalOf(raw)) : [];
             if (!shot && !oneLine(c.text, 10) && c.kind !== 'cloze') {
               throw new Error(aiName() + ' did not write the question out in words, and the class will not see the screenshot. Try again, or let the class see it.');
             }
@@ -10686,9 +10787,8 @@
               return null;
             }
             sendQuestion(c, false);
-            var key = c.tf ? (c.answer >= 0 ? ' The key says ' + TF_OPTIONS[c.answer] + '.' : ' No answer was found — mark by hand.')
-              : c.kind === 'mcq' ? (c.answer >= 0 ? ' The key says ' + letter(c.answer) + '.' : ' No answer was found — mark by hand, or tap ✓ on the right option.')
-              : c.kind === 'blank' ? (c.accepted ? ' Accepted: ' + c.accepted.split('\n').join(', ') + '.' : '') : '';
+            var key = sentKeyWords(c);
+            key = key ? ' ' + key : '';
             var n = how === 'figures' ? found.boxes.length : 0;
             say('✨ Sent as ' + label + (how === 'kept' ? ', without the screenshot'
               : how === 'figures' ? ', typed out with just its ' + (n === 1 ? 'picture' : n + ' pictures')
@@ -10918,7 +11018,7 @@
         if (q.img && !validImage(image)) throw new Error('This picture could not be loaded. Try again.');
         // sendQuestion issues a fresh ID, a new timer and an empty answer set.
         var c = Object.assign(learnQuestion(q), { from: 'book', img: image, imgHidden: q.imgHidden,
-          keyFrom: q.hidden, predict: q.predict, ai: q.ai, design: q.design, to: who ? 'some' : 'all', pick: {} });
+          keyFrom: q.hidden, predict: q.predict, ai: q.ai, design: q.design, regen: q.regen, final: q.final || [], to: who ? 'some' : 'all', pick: {} });
         if (who) who.forEach(function (id) { c.pick[id] = true; });
         sendQuestion(c, false);
       } catch (err) { say(err.message); }
@@ -11566,6 +11666,8 @@
         accepted: c.accepted, model: c.model, photo: c.photo, img: img, imgHidden: !!img && c.imgHidden === true, to: to, at: now(), n: S.session.questions.length + 1, open: true,
         ai: c.ai === true, parts: cz ? cz.parts : null, keys: cz ? cz.keys : null, hidden: !!c.keyFrom,
         predict: c.predict === true && c.kind !== 'cloze', again: c.again || '', from: c.from || '', design: c.design || '',
+        // 🔑 v1.258.0: written in class → marked against its own key.
+        regen: c.ai === true && c.regen === true, final: c.final || [],
         // 🔒 v1.228.0: how long a sent answer may still be changed.
         lock: cleanLockSecs(S.prefs.lockSecs)
       });
@@ -11743,10 +11845,14 @@
       S.aiBusy++;
       S.aiMarking[qid] = (S.aiMarking[qid] || 0) + batch.length;
       paintSide(true);
+      // 🔑 v1.258.0: a question written in class is marked against its OWN
+      // key (`own`), never the worksheet's printed answers.
+      var mk = markKeyOf(q);
       var ask = {
         question: { n: q.n, kind: q.kind, text: q.text, accepted: q.accepted || [], model: q.model || '',
-          gaps: q.kind === 'cloze' ? clozeText(q.parts, []) : '', keys: q.kind === 'cloze' ? (q.keys || []) : [] },
-        img: q.img && validImage(S.images[q.img.ref]) ? S.images[q.img.ref] : '',
+          gaps: q.kind === 'cloze' ? clozeText(q.parts, []) : '', keys: q.kind === 'cloze' ? (q.keys || []) : [],
+          own: mk.own, final: mk.final },
+        img: mk.sendImg && validImage(S.images[q.img.ref]) ? S.images[q.img.ref] : '',
         // Students are numbered, never named, for the model: a name is no
         // help in marking and stays on the teacher's device.
         answers: batch.map(function (a, i) { return { id: 's' + (i + 1), text: a.text, photo: a.photo }; })
@@ -12004,7 +12110,9 @@
         (st.right ? ' · ✓ ' + st.right : '') + (st.partial ? ' · ◐ ' + st.partial : '') + (st.wrong ? ' · ✗ ' + st.wrong : '') +
         (st.unmarked ? ' · ' + st.unmarked + ' to mark' : '') + (st.toConfirm ? ' · ' + st.toConfirm + ' to confirm' : '');
       head.appendChild(stats);
-      if (q.ai && !q.from) head.appendChild(el('p', 'vcHint', q.design ? '✨ Designed by ' + aiName() + ' from the worksheet' + (q.design === 'tf' ? ' (true or false)' : '') + '.' : '✨ Read off the worksheet by Chung GPT.'));
+      if (q.ai && !q.from) head.appendChild(el('p', 'vcHint', q.design ? '✨ Designed by ' + aiName() + ' from the worksheet' + (q.design === 'tf' ? ' (true or false)' : '') + '.' : q.regen ? '✨ Rewritten by ' + aiName() + ' from the worksheet.' : '✨ Read off the worksheet by Chung GPT.'));
+      // 🔑 v1.258.0: say which key marks it, and what that key is.
+      if (q.regen) head.appendChild(el('p', 'vcHint vcOwnKey', '🔑 Marked with its own answer key, not the worksheet’s' + (q.final && q.final.length ? ': ' + q.final[0] : '') + '.'));
       else if (q.ai) head.appendChild(caption('p', 'vcHint', '✨ Written by ' + aiName() + ' — check the answer before you show it.'));
       // 🔮 How sure the class was.
       if (q.predict || q.again) {

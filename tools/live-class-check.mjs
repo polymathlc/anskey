@@ -317,6 +317,9 @@ window.lc = LiveClass.create({
     return new Promise(function (r) { setTimeout(function () {
       r({ by: 'openai', results: ask.answers.map(function (a) {
         var t = String(a.text || '').toLowerCase();
+        // 🔑 v1.258.0: a question written in class is marked by its OWN key.
+        var q = ask.question || {}, bare = function (x) { return String(x || '').toLowerCase().replace(/[,\s]/g, ''); };
+        if (q.own && (q.final || []).some(function (f) { return bare(f) === bare(t); })) return { id: a.id, verdict: 'correct', why: 'Matches its own key ' + q.final[0] + '.' };
         return /sunlight/.test(t) ? { id: a.id, verdict: 'correct', why: 'Sunlight is the light energy the plant uses.' }
           : /hundred|100/.test(t) ? { id: a.id, verdict: 'correct', why: 'One hundred is the same as 100.' }
           : /heat/.test(t) ? { id: a.id, verdict: 'partial', why: 'Says heat moves in but not that metal is a good conductor.' }
@@ -1177,6 +1180,41 @@ try {
   await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
   await T.evaluate(() => { window.readExtra = null; });
 
+  /* ---------- 3b4. 🔑 a question written in class is marked by its OWN key (v1.258.0) ---------- */
+  console.log('Regenerated question: its own answer key');
+  ok('🔑 every answer marked so far (printed or the teacher\'s own questions) was marked without "own key"', await T.evaluate(() => (window.aiAsks || []).length > 0 && (window.aiAsks || []).every(a => a.question && a.question.own === false)),
+    await T.evaluate(() => JSON.stringify((window.aiAsks || []).map(a => a.question && a.question.own))));
+  const asksBefore = await T.evaluate(() => (window.aiAsks || []).length);
+  // Zhi Kai's example: the worksheet asks for the number that rounds to 91,000;
+  // Chung GPT's question asks for 74,000, so 73,500 is right.
+  await T.evaluate(() => { window.readExtra = { text: 'What is the smallest whole number that rounds off to 74,000 when rounded to the nearest thousand?', model: 'The smallest whole number is 73,500.', final: ['73,500', '73500'], figures: [] }; });
+  await T.locator('.vcAiType[data-ai-type="open"]').click();
+  await T.locator('.vcAiPreset[data-preset="numbers"]').click();
+  const rxRegen = await S1.evaluate(() => (window.rx || []).length);
+  await T.locator('.vcAiSendBtn').click();
+  ok('…the glue is asked for an open-ended question with other numbers', await until(() => T.evaluate(() => (window.readTypes || []).slice(-1)[0] === 'open' && /Use different numbers/.test(window.readNote)), 15000));
+  ok('…Amy gets the NEW question', await until(() => S1.evaluate(() => /rounds off to 74,000/.test((document.querySelector('.vcQ') || {}).textContent || '')), 30000),
+    await S1.evaluate(() => (document.querySelector('.vcQ') || {}).textContent));
+  ok('…its key never reaches her device', await S1.evaluate(n => { const got = (window.rx || []).slice(n).join('\n'); return /74,000/.test(got) && !/73,?500/.test(got) && !/"regen"|"final"/.test(got); }, rxRegen));
+  ok('…the teacher is told its own key', await until(() => T.evaluate(() => (window.toasts || []).concat([document.querySelector('#vcWin') ? document.querySelector('#vcWin').textContent : '']).some(m => /Its own key: 73,500/.test(m))), 10000));
+  ok('…and the board says it is marked with its own key, not the worksheet\'s', await until(() => T.locator('.vcOwnKey', { hasText: '73,500' }).isVisible(), 10000));
+  await S1.fill('.vcQ textarea', '73,500');
+  await S1.locator('.vcQ .vcPrimary', { hasText: 'Send' }).click();
+  ok('🔑 Chung GPT is asked to mark it against ITS key (73,500), with no worksheet picture', await until(() => T.evaluate(n => {
+    const a = (window.aiAsks || []).slice(n).find(x => x.question && /74,000/.test(x.question.text));
+    return !!(a && a.question.own === true && a.question.final.includes('73,500') && /73,500/.test(a.question.model) && a.img === '');
+  }, asksBefore), 30000), await T.evaluate(n => JSON.stringify((window.aiAsks || []).slice(n).map(x => [x.question, x.img ? 'img' : ''])), asksBefore));
+  ok('…and her 73,500 is marked right', await until(() => T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return !!(a && a.classList.contains('ok') && /73,500/.test(a.textContent)); }), 30000),
+    await T.evaluate(() => { var a = [...document.querySelectorAll('.vcAns')].find(x => /Amy Tan/.test(x.textContent)); return a ? a.className + ' ' + a.textContent : 'no answer row'; }));
+  await shot(T, '07i-regenerated-own-key');
+  if (await T.locator('.vcConfirmAll').isVisible()) await T.locator('.vcConfirmAll').click();
+  await T.locator('.vcAnsHead button', { hasText: 'Close' }).click();
+  for (const S of [S1, S2, S3]) { const done = S.locator('.vcQ .vcDone'); if (await done.isVisible()) await done.click(); }
+  await T.locator('.vcSide .vcTab', { hasText: 'Ask' }).click();
+  await T.evaluate(() => { window.readExtra = null; });
+  await T.locator('.vcAiType[data-ai-type="auto"]').click();
+  await T.fill('.vcAiNoteInput', '');
+
   /* ---------- 3c. 👀 leaving the lesson screen (v1.217.0) ---------- */
   console.log('Leaving the lesson screen');
   ok('a student in front of the lesson is not counted as away', !(await T.evaluate(() => (window.toasts || []).some(m => /left the lesson screen/.test(m)))), JSON.stringify(await T.evaluate(() => window.toasts.slice(-5))));
@@ -1463,10 +1501,10 @@ try {
   ok('the teacher sees the reports', await until(() => T.locator('.vcEndedTop').isVisible(), 15000));
   ok('every student who came has a report (Ethan too, who came by his link and left)', await T.locator('.vcRep').count() === 4);
   ok('students are told the class ended', await until(() => S1.locator('.vcEnded').isVisible(), 15000));
-  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(11\), getting 10 of 11 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
+  ok('Amy\'s summary line is factual', /Amy Tan answered every question asked in class \(12\), getting 11 of 12 marked answers right and 1 partly right/.test(await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepLine').textContent()));
   await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcRepHead').click();
   const reportText = await T.locator('.vcRepText').inputValue();
-  ok('the report lists her answers and time', /Questions answered: 11 of 11/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
+  ok('the report lists her answers and time', /Questions answered: 12 of 12/.test(reportText) && /“A\. Iron” ✓/.test(reportText) && /Time in class: \d+ minute/.test(reportText), reportText.slice(0, 400));
   await until(async () => (await T.locator('.vcRepBody input').nth(1).inputValue()) !== '');
   ok('the family\'s email is filled in', /^parent-famA_sA1@example\.com$/.test(await T.locator('.vcRepBody input').nth(1).inputValue()));
   await T.fill('.vcRepBody input >> nth=0', 'Great focus today.');
@@ -1476,7 +1514,7 @@ try {
   const mail = await T.evaluate(() => window.sentMail[0]);
   ok('the email has a subject, text and escaped HTML', /Live lesson report — Amy Tan/.test(mail.subject) && /Dear Parent/.test(mail.text) && /<div style=/.test(mail.html));
   ok('the report row says it was sent', await T.locator('.vcRep', { hasText: 'Amy Tan' }).locator('.vcTag.ok').isVisible());
-  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 12 && Object.keys(s.answers).length === 12 && s.sent); }));
+  ok('the lesson record was saved with every answer', await T.evaluate(() => { var s = Object.values(window.saved)[0]; return !!(s && s.questions.length === 13 && Object.keys(s.answers).length === 13 && s.sent); }));
   await shot(T, '08-teacher-reports');
   ok('the mirror says the class is over', await until(() => !(store.get('liveClassRooms/main') || {}).open, 5000));
   await until(() => T.evaluate(() => window.recSaved[0]), 60000);
