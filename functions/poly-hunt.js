@@ -95,7 +95,10 @@ function huntService(db,fail) {
       }
       h.pending={id:q.id,signature:signature(q),order,token,mode,fruit:i,move:j,
         target:mode==='hunt'?target:0,epoch:room?.epoch||0,round:room?.round||0};
-      return {question:{token,mode,move:j,topic:q.topic,stem:q.stem,options:order.map(n=>q.options[n])}};
+      // A /cer bank question also carries its diagrams, tables and picture
+      // options (poly-cer-rich.js); stem and options stay plain for older pages.
+      return {question:{token,mode,move:j,topic:q.topic,stem:q.stem,options:order.map(n=>q.options[n]),
+        ...(q.rich?{rich:{parts:q.rich.parts,options:order.map(n=>q.rich.options[n]),...(q.rich.grid?{grid:{head:q.rich.grid.head,rows:order.map(n=>q.rich.grid.rows[n])}}:{})}}:{})}};
     }
     const {choice}=body.index;
     if (!Number.isInteger(choice) || choice<0 || choice>=q.options.length)
@@ -103,7 +106,11 @@ function huntService(db,fail) {
     delete h.pending;
     h.recent=[...h.recent.filter(id=>id!==q.id),q.id].slice(-20);
     const correct=p.order[choice]===q.answer;
-    const result={mode,correct,solution:q.options[q.answer],explain:q.explain||'',hits:[],drops:[]};
+    // After the answer the page may mark the right choice: key is its place on
+    // screen. A bank answer is named by its number too, since it can be a picture.
+    const key=p.order.indexOf(q.answer);
+    const solution=q.rich?'Option '+(key+1)+(q.options[q.answer]&&q.options[q.answer]!=='('+(q.answer+1)+')'?': '+q.options[q.answer]:''):q.options[q.answer];
+    const result={mode,correct,solution,key,explain:q.explain||'',hits:[],drops:[]};
     if (mode==='refresh') {
       if (++h.extra===10) {
         h.set++; h.kills=h.extra=h.turn=0;

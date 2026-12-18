@@ -10,6 +10,15 @@
 - Ans Key **v1.263.0** (#310 shipped under the v1.262.0 that #309 also used).
 - **No odds, prices, power or indices changed** (server `functions/poly-fruits.js` untouched), so no student loses a fruit. Cache stamps: anskey `hero-api.js` loads with `?v=4`; cer `poly-hub.js` loads with `?v=4`, `tour.js` loads `poly-hub.*?v=3`.
 
+## 🧪 Poly Fruits shows /cer bank questions whole (v1.264.0, 18 Dec 2026)
+
+- Zhi Kai: "In Poly Fruits, the CER system must be synced with https://polymathlc.github.io/cer. That is my system for generating questions from the question bank. The questions must include images and other content from that system, not just random text questions."
+- **Source**: unchanged and live: `users/{teacher}/questions` in mathgen--app (the /cer bank), read by the server with the Admin SDK (`functions/poly-science.js`). A new or edited bank question shows with no copying; no Firestore rules change. Who gets bank questions is unchanged (`access()`): office students with Science, families with an approved Science child, the teacher. Guests and accounts without Science still get the built-in deck.
+- **Projection**: `functions/poly-cer-rich.js` turns a bank question into data, never editor HTML: text/part blocks → lines of runs `{x,f}` (`f` = b i u sub sup) or `{img}`; image blocks → `{t:'img',src,w,caption}` (https on an allow-list of hosts, CER's Dropbox/Drive link rewrites, or inline `data:image`); tables → `{t:'table',rows:[[{lines,rs,cs,bg,fg,al,b}]]}` (merges, cell colours, legacy `headers`); commonMistake/studentAnswer → `{t:'box'}`; options → runs (+ option image), bare "(3)" markers kept, `grid` from `option-table.js` (identical copy of the page `option-table.js`, a test checks). Refused (stays in CER practice): written answer blocks, unknown block types, script/iframe/svg tags, an image that is missing or off the allow-list, words pointing at a diagram the question lacks, too-big tables or text. Explanations and answer keys never leave the server.
+- **Wire**: question `{token,mode,move,topic,stem,options,rich?:{parts,options,grid?}}`; `stem`/`options` stay plain (old cached pages). Result adds `key` (the right choice's place on screen); a bank `solution` reads "Option N: text".
+- **Page**: `poly-game.js/css` (same files in cer/student) draw `rich` with every word escaped, only https/data:image sources, plain colour values; diagrams tap to enlarge; tables scroll sideways on a phone; table options get a heading row. Loaded `?v=5` (anskey `hero-api.js`, cer `student/poly-hub.js`).
+- Run `npm --prefix functions test` (`test/poly-hunt.test.js`) and `node tools/poly-cer-browser-check.mjs` (desktop + phone, real server code with an in-memory bank).
+
 ## 🏆 Daily top scorer, Lucky draw and the classroom leaderboard (18 Dec 2026)
 
 - Zhi Kai: keep track of the students' scores for the week; the highest score at the end of the day gets a free fruit gacha with twice the normal rate of rare fruits; a leaderboard he can keep showing the students.
