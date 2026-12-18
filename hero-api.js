@@ -33,3 +33,39 @@
   }
   return Object.assign(create(),{create:create,ENDPOINT:ENDPOINT});
 });
+
+// The live class and the ordinary hero panel share this script. Keep the
+// lesson extension out of other pages, demos and server-side consumers.
+(function () {
+  if (typeof window === 'undefined' || !window.document || !document.currentScript) return;
+  const base = new URL('./', document.currentScript.src);
+  function load(file) {
+    return new Promise((resolve,reject) => {
+      const style = file.endsWith('.css');
+      const node = document.createElement(style ? 'link' : 'script');
+      if (style) node.rel = 'stylesheet';
+      node[style ? 'href' : 'src'] = new URL(file + '?v=1', base).href;
+      node.onload = resolve;
+      node.onerror = () => { node.remove(); reject(new Error('Please reconnect and try again.')); };
+      document.head.appendChild(node);
+    });
+  }
+  let bundle;
+  window.loadPolyGame = () => {
+    if (!bundle) bundle = Promise.all([
+      load('poly-game.css'), load('poly-art.js').then(() => load('poly-game.js'))
+    ]).catch(error => { bundle = null; throw error; });
+    return bundle;
+  };
+  function start() {
+    if (typeof window.liveClassCall !== 'function') return;
+    let loading = false;
+    const timer = setInterval(() => {
+      if (loading || !window.liveClass?.isLive() || window.liveClass.isDemo()) return;
+      loading = true;
+      load('poly-live.css').then(() => load('poly-live.js')).then(() => clearInterval(timer))
+        .catch(() => { setTimeout(() => { loading = false; }, 20000); });
+    }, 1200);
+  }
+  document.addEventListener('DOMContentLoaded', start, { once:true });
+})();
