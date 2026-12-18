@@ -5,6 +5,12 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🎡 v1.261.0 — The name wheel's points count towards the class mission, Quick fight on or off
+
+- With **Quick fight off**, points given from the name wheel in a Lesson slot now go through the same saved award as Quick fight: the marks, the award history, the school boss damage **and the class mission** (the 7-in-a-row streak and its +5 class prize) are saved together, once. Before, a correct answer with Quick fight off never moved the mission.
+- Each spin is one question: extra points for the same answer still save, but the streak only moves once per spin. An **incorrect** reset applies only to the question it was asked on, so a late reply can never wipe a newer streak, and a retried award never counts twice.
+- The question a tab was asking survives a reload, and the marks on screen are reconciled with the server when another award landed meanwhile.
+
 ## 🎯 v1.260.0 — The class link opens only the live class, full screen
 
 - A child who comes by the class link (polymathlc.com.sg/live → Join, a personal link, a PIN or a trial link) now sees **only the class**, filling the screen, from "Opening your live class…" through the waiting room, "Who are you?", the lesson and the end. Ans Key behind it is hidden and cannot be pressed.

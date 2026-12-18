@@ -80,6 +80,7 @@ jobs:
           node tools/quest-stage-browser-check.mjs
           node tools/treasure-chests-browser-check.mjs
           node tools/battle-pets-browser-check.mjs
+          node tools/ordinary-wheel-mission-browser-check.mjs
           node tools/lesson-guests-browser-check.mjs
           node tools/team-battle-browser-check.mjs
           node tools/quest-browser-check.mjs
