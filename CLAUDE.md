@@ -7,6 +7,7 @@
 - **Auras**: canvas `aura()` behind every fruit and avatar in `paint()` (glow, turning rays from Legendary up, flame tongues and a rainbow ring for Mythical, orbiting sparks); HTML `PolyArt.badge(i)` wraps `icon(i)` in `.pf-aura[data-rarity]` with CSS that poly-art injects once (`#pf-aura-css`, transform/opacity only, still under reduced motion). Use `badge` wherever a fruit is shown (market cards, current fruit, loot, the reveal card, the cer hub cargo).
 - **Nidhogg (22)** full form is `wyvern()`: four legs, bat wings, horns, hinged jaw, spade tail. Dragon (25) keeps the Eastern `dragon()`. Nidhogg's second move is now "Wing Tempest" (client label only).
 - **UI** (`poly-game.js/css`): rarity legend above the atlas, rarity-bordered cards with stars, coloured rarity pills, and a one-time `revealCard()` for a fruit just gained by buy, Random draw, Lucky draw or hunt drop (`fresh`).
+- Ans Key **v1.263.0** (#310 shipped under the v1.262.0 that #309 also used).
 - **No odds, prices, power or indices changed** (server `functions/poly-fruits.js` untouched), so no student loses a fruit. Cache stamps: anskey `hero-api.js` loads with `?v=4`; cer `poly-hub.js` loads with `?v=4`, `tour.js` loads `poly-hub.*?v=3`.
 
 ## 🏆 Daily top scorer, Lucky draw and the classroom leaderboard (18 Dec 2026)
