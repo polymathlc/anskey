@@ -30,11 +30,12 @@
     return strip.map(function (f) {return '<span class="mmFace' + (f.rare ? ' mmFaceRare' : '') + '">' + esc(f.name) + '</span>';}).join('');
   }
   function mount(host, options) {
-    var spin=null, spinFrame=0, data=null, pending=null, busy=false, loading=true, dead=false, error='', readError='', readVersion=0, payout='', timer=null;
+    var spin=null, spinFrame=0, data=null, pending=null, questionContext=null, questionRead=null, questionReadFailed=false, busy=false, loading=true, dead=false, error='', readError='', readVersion=0, payout='', timer=null;
     var key='polymath.classMission.'+options.teacherId+'.'+encodeURIComponent(options.classId);
     try {var saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved&&/^[a-zA-Z0-9_-]{8,100}$/.test(saved.id||''))pending=saved;}catch(_){}
-    function blocked() {return busy||!!pending;}
-    function canAct() {return !loading&&!busy&&!pending&&!spin&&options.canAct();}
+    try {var savedQuestion=JSON.parse(sessionStorage.getItem(key+'.question')||'null');if(savedQuestion&&/^[a-zA-Z0-9_-]{8,100}$/.test(savedQuestion.spinId||'')&&Number.isSafeInteger(savedQuestion.missionRevision)&&savedQuestion.missionRevision>=0)questionContext=savedQuestion;}catch(_){}
+    function blocked() {return loading||!data||busy||!!pending;}
+    function canAct() {return !!data&&!loading&&!busy&&!pending&&!spin&&options.canAct();}
     function startSpin(id) {
       stopSpin();
       var faces=reelFaces();if(reducedMotion()||!faces[0].length||!faces[1].length)return;
@@ -76,22 +77,61 @@
       }
       spinFrame=requestAnimationFrame(spinTick);
     }
+    function saveQuestion() {try {sessionStorage.setItem(key+'.question',JSON.stringify(questionContext));}catch(_) {}}
+    function getAnswerContext(spinId) {return questionContext&&questionContext.spinId===spinId?{missionId:questionContext.missionId,missionRevision:questionContext.missionRevision}:null;}
+    function question(spinId) {
+      if(!dead&&getAnswerContext(spinId))return getAnswerContext(spinId);
+      if(dead||loading||questionReadFailed||!data||!/^[a-zA-Z0-9_-]{8,100}$/.test(spinId||''))return null;
+      if(!questionContext||questionContext.spinId!==spinId) {
+        questionContext={spinId:spinId,missionId:data&&data.current&&data.current.status==='active'?data.current.id:null,missionRevision:data?data.revision:0};
+        saveQuestion();
+      }
+      return getAnswerContext(spinId);
+    }
+    function applyBalances(awards) {
+      (awards||[]).forEach(function (entry) {var student=(root.rwStudents||[]).find(function (s) {return s.id===entry.studentId;});if(student&&Number.isSafeInteger(entry.marks))student.marks=entry.marks;});
+    }
     function accept(result, initial, notify, applyMarks) {
       if(dead)return;
-      if(result.mission&&(!data||result.mission.revision>=data.revision))data=result.mission;
+      var accepted=result.mission&&(!data||result.mission.revision>=data.revision);
+      if(accepted)data=result.mission;
+      var answer=result.answer;
+      if(answer&&questionContext&&answer.spinId===questionContext.spinId&&answer.missionId===questionContext.missionId&&Number.isSafeInteger(answer.revision)) {
+        questionContext.missionRevision=Math.max(questionContext.missionRevision,answer.revision);saveQuestion();
+      }
       var award=data&&data.lastPayout;
       if(award&&award.id!==payout) {
-        if(!initial && applyMarks) (award.awards||[]).forEach(function (entry) {var student=(root.rwStudents||[]).find(function (s) {return s.id===entry.studentId;});if(student)student.marks=entry.marks;});
+        // Historical payout balances are not current marks, particularly after
+        // a lost reply or another legitimate award. Canonical balances win.
+        if(!initial&&applyMarks&&accepted&&!result.duplicate&&!Array.isArray(result.balances))applyBalances(award.awards);
         payout=award.id;
       }
+      if(!initial&&applyMarks&&accepted&&Array.isArray(result.balances))applyBalances(result.balances);
+      if(!initial&&applyMarks&&result.award)applyBalances([result.award]);
       if(options.onChange&&notify)options.onChange(result);
     }
-    async function refresh() {
-      if(dead||busy)return;
+    function refresh(fresh) {
+      if(dead||busy)return Promise.resolve(false);
+      // A new wheel question needs one fresh server read. Snapshot refreshes
+      // must not supersede that request while its wheel animation is running.
+      if(questionRead)return questionRead;
       var version=++readVersion,initial=!data;
-      try {var result=await options.store.mission({command:'get'});if(dead||version!==readVersion)return;accept(result,initial,false);readError='';}
-      catch(e){if(!dead&&version===readVersion&&!pending)readError=e.message||'Could not load the class mission.';}
-      finally{if(!dead&&version===readVersion){loading=false;render();}}
+      if(fresh===true){loading=true;render();if(options.onBusy)options.onBusy();}
+      var read=Promise.resolve().then(async function () {
+        try {
+          var result=await options.store.mission({command:'get'});
+          if(dead||version!==readVersion)return false;
+          accept(result,initial,false);readError='';if(fresh===true)questionReadFailed=false;return true;
+        } catch(e) {
+          if(!dead&&version===readVersion){readError=e.message||'Could not load the class mission.';if(fresh===true)questionReadFailed=true;}
+          return false;
+        } finally {
+          if(questionRead===read)questionRead=null;
+          if(!dead&&version===readVersion){loading=false;render();if(options.onBusy)options.onBusy();}
+        }
+      });
+      if(fresh===true)questionRead=read;
+      return read;
     }
     function render() {
       if(dead)return;
@@ -106,14 +146,19 @@
       var status=host.querySelector('.mmStatus');status.textContent=busy?'Saving class mission…':spin?'The reels are stopping on the saved mission…':pending?(error?error+' ':'')+'A save needs confirmation. Retry keeps the same roll or prize.':error||readError|| (loading?'Loading saved class mission…':current&&current.status==='complete'?'Mission complete! The class prize is saved.':'Progress and prizes save for this Lesson slot.');
       // A rebuilt panel gets its reels placed at once, so the strip never flashes its first face.
       if(spin){if(spinFrame)cancelAnimationFrame(spinFrame);spinTick(performance.now());}
+      if(readError&&!data&&!loading) {var retryLoad=document.createElement('button');retryLoad.type='button';retryLoad.dataset.mm='load';retryLoad.textContent='Retry loading mission';host.querySelector('.mmPanel').appendChild(retryLoad);}
     }
     async function send(command, extra, retry) {
-      if(dead||busy||loading||!options.canAct())return;
+      if(dead||busy||loading||!data||!options.canAct())return;
       if(!retry&&pending)return;
       if(!retry) {
         var current=data&&data.current;
         pending=Object.assign({command:command,id:'mission-'+(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)),expectedRevision:data?data.revision:0},current?{missionId:current.id}:{},extra||{});
-        if(command==='incorrect')pending.spinId=options.getSpinId();
+        if(command==='incorrect') {
+          var spinId=options.getSpinId(),answer=getAnswerContext(spinId);
+          if(!answer||!answer.missionId||!current||answer.missionId!==current.id){pending=null;error='Spin a new question for the current mission before resetting its streak.';render();return;}
+          pending.spinId=spinId;pending.missionId=answer.missionId;pending.expectedRevision=answer.missionRevision;
+        }
         if(command==='summon') {var encounter=options.getState();pending.encounterId=encounter&&encounter.encounterId;pending.expectedRevision=encounter&&encounter.revision;}
       }
       if(!pending)return;
@@ -136,10 +181,10 @@
         if(['focus_not_ready','invalid_summon','summon_unavailable','teacher_required','invalid_balance','encounter_active','invalid_action','invalid_mission','invalid_slot','mission_changed','mission_active','mission_missing','mission_not_ready','invalid_prize','prize_unavailable','no_summon','battle_changed','encounter_inactive','pending_answer','roster_changed','invalid_command'].includes(e.code)) {pending=null;sessionStorage.removeItem(key);}
       } finally {if(!dead){busy=false;render();if(options.onBusy)options.onBusy();if(!pending)refresh();if(summonEvent&&options.onSummon)options.onSummon(summonEvent,result.state.encounterId);}}
     }
-    function click(event) {var button=event.target.closest('[data-mm]');if(!button||button.disabled)return;var command=button.dataset.mm;send(command,command==='summon'?{source:button.dataset.source}:command==='redeem'?{prizeId:button.dataset.prize}:{},command==='retry');}
+    function click(event) {var button=event.target.closest('[data-mm]');if(!button||button.disabled)return;var command=button.dataset.mm;if(command==='load'){loading=true;readError='';render();refresh();return;}send(command,command==='summon'?{source:button.dataset.source}:command==='redeem'?{prizeId:button.dataset.prize}:{},command==='retry');}
     host.addEventListener('click',click);timer=setInterval(function(){if(data&&data.current&&data.current.objectiveId==='focus')render();},15000);
     render();refresh();
-    return {receive:function(result){accept(result,false,false,true);render();},refresh:refresh,render:render,blocked:blocked,destroy:function(){dead=true;stopSpin();readVersion++;clearInterval(timer);host.removeEventListener('click',click);host.innerHTML='';}};
+    return {receive:function(result){accept(result,false,false,true);render();},question:question,getAnswerContext:getAnswerContext,refresh:refresh,render:render,blocked:blocked,destroy:function(){dead=true;stopSpin();readVersion++;clearInterval(timer);host.removeEventListener('click',click);host.innerHTML='';}};
   }
   root.ClassroomMissionMachine={mount:mount};
 })(typeof window!=='undefined'?window:globalThis);

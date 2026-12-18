@@ -6194,7 +6194,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.260.0';
+var APP_VERSION = 'v1.261.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -40406,10 +40406,12 @@ function wheelClean(raw, today) {
     out.round = r > 0 ? r : 1;
     // Who was called last, kept so closing the window does not lose the
     // chance to award them marks. Only for the same lesson day.
+    // The spin id is the question's identity for the class mission, so it is
+    // kept for the day even without a remembered name (v1.261.0).
+    if (typeof raw.lastSpinId === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(raw.lastSpinId)) out.lastSpinId = raw.lastSpinId;
     if (raw.last && typeof raw.last === 'object' && typeof raw.last.n === 'string') {
       out.last = { id: typeof raw.last.id === 'string' ? raw.last.id : '', n: raw.last.n.trim().slice(0, WHEEL_NAME_MAX) };
-      if (typeof raw.lastSpinId === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(raw.lastSpinId)) out.lastSpinId = raw.lastSpinId;
-      if (!out.last.n) { delete out.last; delete out.lastSpinId; }
+      if (!out.last.n) delete out.last;
     }
   } else {
     out.names.forEach(function (n) { n.done = false; });
@@ -40846,14 +40848,14 @@ async function wheelGive(delta) {
   var student = wheelStudent(entry);
   if (!student) return;
   var reason = 'Name wheel' + (docName && pdfDoc ? ' — ' + docName : '');
-  if (window.QuickBattle && QuickBattle.enabled() && !(window.ClassroomBattle && ClassroomBattle.isOpen())) {
+  if (window.QuickBattle && wheelClass && !(window.ClassroomBattle && ClassroomBattle.isOpen())) {
     if (QuickBattle.blocksAward()) return;
     try { await QuickBattle.award(entry, delta, reason); }
     catch (e) { toast(e.message || 'Could not confirm the points award. Use Retry in Quick fight.'); }
   } else {
     var before = student.marks || 0;
     await rwAwardMarks(student, delta, reason);
-    // Ordinary wheel/manual battle awards retain the reward system's behavior.
+    // Free-list wheel and manual battle marks keep the reward system's behavior.
     if ((student.marks || 0) !== before) wheelGiven += (student.marks || 0) - before;
   }
   wheelRender();

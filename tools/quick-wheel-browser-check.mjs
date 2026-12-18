@@ -90,6 +90,13 @@ async function setup(delayProfiles = 0, pendingAward = false) {
         if (__failAward) throw new Error('Award save failed for test');
         if (__awardErrorCode) throw Object.assign(new Error('Roster changed before this award.'), {code:__awardErrorCode});
       }
+      if (type === 'wheelAward' && request.mode === 'ordinary') {
+        // Quick fight off: marks and the class mission only, never a battle turn.
+        const student = rwStudents.find(s => s.id === studentId);
+        if (action.type !== 'award' || !student) throw new Error('Invalid ordinary award.');
+        const marks = (student.marks || 0) + delta;
+        return {mission:ClassroomMissionContent.empty(),award:{id:action.id,studentId,delta,marks},answer:null,balances:[{studentId,marks}]};
+      }
       const ref = db.collection('classroomBattles').doc(currentUser.uid).collection('classes').doc(ClassroomBattleStore.classKey(classId));
       const result = await db.runTransaction(async tx => {
         if (type === 'assist') {
@@ -479,10 +486,9 @@ try {
   await page.click('#wheelQuickToggle'); await page.click('#wheelMinBtn');
   await page.click('#cwSpin'); await page.waitForFunction(() => !wheelSpinning);
   check('with Quick fight off the compact reel still selects names and explains the empty battle panel', await page.evaluate(() => !document.getElementById('cwBattleEmpty').hidden && document.getElementById('cwBattleEmpty').textContent.includes('Quick fight is off') && document.querySelector('.cwFace').textContent === wheelState.last.n));
-  await page.evaluate(() => { window.__ordinaryAwards=[];window.__ordinaryAward=rwAwardMarks;rwAwardMarks=async(student,points)=>{student.marks+=points;__ordinaryAwards.push(points);}; });
-  await page.click('#cwGive');await page.waitForFunction(() => __ordinaryAwards.length===1);
-  check('the remembered + amount also reaches ordinary rewards when Quick fight is off',await page.evaluate(() => __ordinaryAwards[0]===5 && document.getElementById('cwPoints').value==='5' && wheelGiven===5));
-  await page.evaluate(() => {rwAwardMarks=__ordinaryAward;});
+  const ordinaryFrom = await page.evaluate(() => { window.__battleBeforeOrdinary=JSON.stringify(__battleState()); return __awardCalls.length; });
+  await page.click('#cwGive');await page.waitForFunction(n => __awardCalls.length===n+1 && !document.getElementById('cwSpin').disabled, ordinaryFrom);
+  check('the remembered + amount saves as an ordinary award (marks and mission, no battle turn) when Quick fight is off',await page.evaluate(() => __awardCalls.at(-1).mode==='ordinary' && __awardCalls.at(-1).action.type==='award' && __awardCalls.at(-1).delta===5 && document.getElementById('cwPoints').value==='5' && wheelGiven===5 && JSON.stringify(__battleState())===__battleBeforeOrdinary));
   await page.click('#cwSpin');
   const interruptedPick = await page.evaluate(() => wheelState.lastSpinId);
   await page.click('#wheelCloseBtn');

@@ -29,7 +29,7 @@ function fixture(){
       }
     })},
     ClassroomBattleDisplay:{enemyArt:b=>'<span>'+b.name+'</span>',rotation:()=>'',log:()=>'',treasure:()=>'<p>saved loot</p>',heroTeam:()=>'<div>team</div>',enemyTeam:s=>Core.enemiesFor(s).map(e=>'<i data-boss-id="'+e.bossId+'"></i>').join('')},
-    db:{},rwStudents:students,wheelClass:'P5',wheelState:{names:students.map(s=>({id:s.id,n:s.name})),lastSpinId:''},
+    db:{},rwStudents:students,wheelClass:'P5',wheelState:{names:students.map(s=>({id:s.id,n:s.name})),lastSpinId:''},wheelWinnerIdx:0,
     currentUser:{uid:'teacher'},wheelTeacher:()=>true,rwStudentsInClass:()=>students,rwStudentClasses:()=>['P5'],wheelStudent:e=>e&&students.find(s=>s.id===e.id),addEventListener(){},wheelGiven:0
   };
   const document={getElementById:element,querySelectorAll:()=>[]};
