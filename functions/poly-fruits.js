@@ -1,6 +1,6 @@
 'use strict';
 
-const { huntService, dropOnly, summary } = require('./poly-hunt');
+const { huntService, dropOnly, summary, dayOf } = require('./poly-hunt');
 const { randomInt } = require('node:crypto');
 
 // Stable indices shared with student/poly-game.js. Append only.
@@ -12,6 +12,44 @@ const ids = [
 ];
 const prices = ids.map((_, i) => dropOnly.includes(i) ? null : i===25 ? 180 : i ? [30, 50, 80, 120][Math.floor(i / 6)] : 0);
 const reward = 10, drawCost = 50;
+const DAY = 86400000;
+// Rare, Epic and Legendary market fruits. Commons are 0 to 5.
+const rareFrom = 6;
+
+// The market fruits a draw can give: not owned and not a mythical.
+function marketPool(owned) {
+  return ids.map((_, i) => i).filter(i => !dropOnly.includes(i) && !owned.includes(i));
+}
+// Chance that a draw gives a Rare or better. A normal draw is even across the
+// pool; the daily top scorer's lucky draw doubles that chance (capped at 100%).
+function drawOdds(owned) {
+  const pool = marketPool(owned);
+  const normal = pool.length ? pool.filter(i => i >= rareFrom).length / pool.length : 0;
+  return { normal, lucky: Math.min(1, normal * 2) };
+}
+function luckyPick(pool, roll = randomInt) {
+  const rares = pool.filter(i => i >= rareFrom), commons = pool.filter(i => i < rareFrom);
+  const chance = Math.min(1, 2 * rares.length / pool.length);
+  const fromRare = !commons.length || (rares.length > 0 && roll(1000000) < Math.round(chance * 1000000));
+  const list = fromRare ? rares : commons;
+  return list[roll(list.length)];
+}
+// A name as the teacher's lesson list gives it, kept short and plain.
+function cleanBoardName(name) {
+  return String(name || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Student';
+}
+// Monday to Sunday, Singapore time, as YYYY-MM-DD.
+function weekOf(now) {
+  const today = dayOf(now);
+  const midnight = Date.parse(today + 'T00:00:00Z');
+  const monday = midnight - ((new Date(midnight).getUTCDay() + 6) % 7) * DAY;
+  return Array.from({ length: 7 }, (_, k) => new Date(monday + k * DAY).toISOString().slice(0, 10));
+}
+// The top score of a day and everyone who reached it (ties share the win).
+function leadersOf(scores) {
+  const top = Math.max(0, ...Object.values(scores || {}).map(Number).filter(Number.isFinite));
+  return { top, uids: top > 0 ? Object.keys(scores).filter(uid => scores[uid] === top) : [] };
+}
 
 // Same private, server-only collection as the class state. No lesson content,
 // answers, names or email addresses in the wallet or lesson receipts.
@@ -22,6 +60,10 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
   const seatRef = (uid,epoch) => docs.doc('poly-seat-' + epoch + '-' + uid);
   const roomRef = epoch => docs.doc('poly-room-' + epoch);
   const main = docs.doc('main');
+  // One document per Singapore day: { scores:{uid:points}, names:{uid:name} }.
+  // A point is one live-lesson answer the teacher confirmed correct.
+  const dayRef = day => docs.doc('poly-day-' + day);
+  const lessonDay = epoch => dayOf(epoch > 1e12 ? epoch : clock());
   const read = snap => snap.exists ? snap.data() : { net: 0, owned: [0], equipped: 0, revision: 0 };
   function view(w, seat, room, now=clock()) {
     const raid = seat && room.raid;
@@ -29,6 +71,7 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
     const revision = seat ? [room.epoch,room.version,w.revision].join('/') : w.revision;
     return { balance: Math.max(0, w.net), adjustment: Math.max(0, -w.net),
       owned: w.owned, equipped: w.equipped, revision, ids, prices, reward, drawCost, dropOnly,
+      lucky: w.lucky || 0, luckyOdds: drawOdds(w.owned), luckyDays: w.luckyDays || [],
       hunt:seat ? null : summary(w,now),
       live: !!seat, hero: w.hero || 0, mastery,
       raid: raid ? { ...raid, charges: Math.max(0, (seat.earned || 0) - (seat.used || 0)),
@@ -47,7 +90,7 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
 
   // Teacher-only learn pipeline. Pin the first paid account to this seat
   // for the lesson, so a reconnect on another device cannot earn it twice.
-  async function record(uid, identity, epoch, rows) {
+  async function record(uid, identity, epoch, rows, name) {
     if (!uid || /^demo-/.test(uid)) return;
     const recordRef = docs.doc('poly-marks-' + epoch + '-' + identity);
     await db.runTransaction(async tx => {
@@ -64,6 +107,13 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
         const w = read(await tx.get(ref));
         const participant = seatRef(previous.uid,epoch);
         const seat = (await tx.get(participant)).data() || {};
+        // The day's score follows the lesson, corrections included.
+        const scoreRef = dayRef(lessonDay(epoch));
+        const board = (await tx.get(scoreRef)).data() || {};
+        const scores = { ...board.scores }, names = { ...board.names };
+        scores[previous.uid] = Math.max(0, (scores[previous.uid] || 0) + delta);
+        if (name || !names[previous.uid]) names[previous.uid] = cleanBoardName(name || names[previous.uid]);
+        tx.set(scoreRef, { scores, names });
         tx.set(participant, { ...seat, earned:(seat.earned || 0) + delta });
         // If a corrected award was spent, offset future earnings. Never
         // remove a purchased fruit or allow spending below zero.
@@ -73,6 +123,61 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
     });
   }
 
+  // Grant one lucky draw for each finished day (last 7) this student topped.
+  // Runs at most once a day per wallet, on the first game request after
+  // midnight. It does not change the revision, so nothing in flight fails.
+  async function settle(tx, uid, w, now) {
+    const yesterday = dayOf(now - DAY), checked = w.luckyChecked || '';
+    if (checked >= yesterday) return false;
+    const days = [];
+    for (let k = 7; k >= 1; k--) { const d = dayOf(now - k * DAY); if (d > checked) days.push(d); }
+    const snaps = await Promise.all(days.map(d => tx.get(dayRef(d))));
+    snaps.forEach((snap, k) => {
+      if (!snap.exists) return;
+      if (leadersOf(snap.data().scores).uids.includes(uid)) {
+        w.lucky = (w.lucky || 0) + 1;
+        w.luckyDays = [...(w.luckyDays || []), days[k]].slice(-14);
+      }
+    });
+    w.luckyChecked = yesterday;
+    return true;
+  }
+
+  // Teacher-only: this week's points for the classroom leaderboard.
+  async function board(now = clock()) {
+    const week = weekOf(now), today = dayOf(now), yesterday = dayOf(now - DAY);
+    const wanted = week.includes(yesterday) ? week : [yesterday, ...week];
+    const snaps = await Promise.all(wanted.map(d => dayRef(d).get()));
+    const byDay = new Map(wanted.map((d, k) => [d, snaps[k].exists ? snaps[k].data() : {}]));
+    const names = {};
+    for (const data of byDay.values()) Object.assign(names, data.names || {});
+    const nameOf = uid => names[uid] || 'Student';
+    const ranking = scores => Object.entries(scores || {}).filter(([, n]) => n > 0)
+      .sort((a, b) => b[1] - a[1] || nameOf(a[0]).localeCompare(nameOf(b[0])))
+      .map(([uid, points]) => ({ id: uid.slice(-6), name: nameOf(uid), points }));
+    const totals = new Map();
+    const days = week.map(day => {
+      const data = byDay.get(day), lead = leadersOf(data.scores), done = day < today;
+      for (const [uid, points] of Object.entries(data.scores || {})) {
+        if (!(points > 0)) continue;
+        const t = totals.get(uid) || { id: uid.slice(-6), name: nameOf(uid), points: 0, wins: 0, days: 0 };
+        t.points += points; t.days++;
+        if (done && lead.uids.includes(uid)) t.wins++;
+        totals.set(uid, t);
+      }
+      return { day, done, today: day === today, top: lead.top,
+        leaders: lead.uids.map(nameOf).sort(), ranking: ranking(data.scores).slice(0, 5) };
+    });
+    const last = leadersOf(byDay.get(yesterday).scores);
+    return {
+      today, week: { start: week[0], end: week[6] },
+      todayRanking: ranking(byDay.get(today).scores).slice(0, 10),
+      yesterday: { day: yesterday, top: last.top, winners: last.uids.map(nameOf).sort() },
+      days,
+      standings: [...totals.values()].sort((a, b) => b.points - a.points || b.wins - a.wins || a.name.localeCompare(b.name)),
+      updatedAt: now
+    };
+  }
 
   function mutate(w,body,seat,room) {
     const {op} = body;
@@ -80,7 +185,16 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
     const current = view(w,seat,room);
     if (body.revision !== current.revision) fail(409,'changed','Refresh your balance and try again.');
     w.revision++;
-    if (op === 'hero') {
+    if (op === 'lucky') {
+      if (!(w.lucky > 0)) fail(409,'no_lucky','Top the day\'s live lesson scores to win a lucky draw.');
+      w.lucky--;
+      const pool = marketPool(w.owned);
+      // Every market fruit already owned: the prize becomes a draw's worth of Beli.
+      if (!pool.length) { w.net += drawCost; return; }
+      const won = luckyPick(pool);
+      w.owned = w.owned.concat(won);
+      w.equipped = won;
+    } else if (op === 'hero') {
       if (!Number.isInteger(index) || index < 0 || index > 3) fail(400,'invalid_hero','Choose a crew member.');
       w.hero = index;
     } else {
@@ -105,10 +219,14 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
   async function action(actor, body) {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(actor.uid || '')) fail(403,'account_required','Sign in first.');
     const {op,epoch} = body;
+    if (op === 'board') {
+      if (!actor.isTeacher) fail(403,'teacher_only','Only the teacher can open the leaderboard.');
+      return board();
+    }
     const control = ['toggle','assign','student'].includes(op);
     const session = control || op === 'choose' || op === 'session';
     if (control && !actor.isTeacher) fail(403,'teacher_only','Only the teacher can do that.');
-    if (!session && !['view','attack','challenge','resolve','buy','draw','equip','hero'].includes(op))
+    if (!session && !['view','attack','challenge','resolve','buy','draw','equip','hero','lucky'].includes(op))
       fail(400,'invalid_op','Choose a fruit action.');
     return db.runTransaction(async tx => {
       // Read focus and permission inside the same transaction as every
@@ -164,8 +282,10 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
       }
       const ref = account(actor.uid);
       const w = read(await tx.get(ref));
-      if (op === 'choose') tx.set(member,seat);
       const now=clock();
+      // Reads first: a Firestore transaction must read before it writes.
+      const settled = !actor.isTeacher && await settle(tx, actor.uid, w, now);
+      if (op === 'choose') tx.set(member,seat);
       let outcome;
       if (!session && op !== 'view') {
         if (op==='challenge' || op==='resolve') {
@@ -183,10 +303,11 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
           tx.set(channel,room);
         }
       }
+      if (settled && (session || op === 'view')) tx.set(ref,w);
       const wallet = {...view(w,seat,room,now),...outcome};
       return session ? {...status, raid:room.raid, wallet} : wallet;
     });
   }
-  return { action, record, join };
+  return { action, record, join, board };
 }
-module.exports = { createFruits };
+module.exports = { createFruits, luckyPick, drawOdds, marketPool, weekOf, leadersOf, cleanBoardName };

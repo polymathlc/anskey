@@ -1,5 +1,13 @@
 # CLAUDE.md
 
+## 🏆 Daily top scorer, Lucky draw and the classroom leaderboard (18 Dec 2026)
+
+- Zhi Kai: keep track of the students' scores for the week; the highest score at the end of the day gets a free fruit gacha with twice the normal rate of rare fruits; a leaderboard he can keep showing the students.
+- **Score** = one point per live-lesson answer the teacher confirmed correct (the same rows that pay Poly Fruits Beli, `record()` in `functions/poly-fruits.js`). Stored per Singapore day in the server-only state collection as `poly-day-YYYY-MM-DD` `{scores:{uid:n}, names:{uid:name}}`; the day is the lesson's (`epoch`), so corrections after midnight stay on that day. Week = Monday to Sunday SGT.
+- **Prize**: `settle()` runs inside every student game transaction, at most once a day per wallet (`luckyChecked`), and grants `w.lucky++` for each finished day of the last 7 the student topped (ties all win, 0 points never wins). Does not bump the wallet revision. Op `lucky` spends one: Rare or better (index >= 6, mythicals excluded) at `min(100%, 2 x normal)`; a normal Random draw is even across the unowned pool. Owning every market fruit turns it into `drawCost` Beli. Client: `luckyPanel()` in `poly-game.js` (same file in cer/student), opens on the Fruits tab; cer `poly-hub.js` banner says it is waiting.
+- **Leaderboard**: `leaderboard.html` (single file, polymath-webapp style), also polymathlc.com.sg/leaderboard (a forward in cer). Op `board` on `ansKeyLiveClass` action `fruits`, teacher account only because it shows names; returns today's ranking, weekly standings (6-char ids only), yesterday's winners and the 7 day tiles. Refreshes every 20 s, full screen button, `?demo` shows sample data. Teacher's Poly Fruits panel has a Leaderboard button.
+- Run `npm --prefix functions test` (`test/poly-leaderboard.test.js`).
+
 ## Treasure reveals and pet companions (v1.191.0)
 
 `treasure-chests.js/css` owns per-student reveal controls. `ClassroomBattleDisplay.treasure` supplies the existing saved reward cards, grouped by hero including bonus drops. Both manual and wheel victories use it. Opening never dispatches combat or grants loot. Device storage is scoped by teacher, lesson and encounter; blocked storage falls back to memory. Chest animation uses the new native ImageGen `assets/battle-pixel/treasure/chest-sprites.png`; its full prompt, dimensions and Git blob integrity hash are recorded in `assets/battle-pixel/treasure/provenance.json`. Respect keyboard activation, hidden rewards and reduced motion.

@@ -89,7 +89,10 @@
     if (s.teacher) {
       s.panel.setAttribute('aria-label','Poly Fruits lesson controls');
       const h = node('div','pfLRow');
-      h.append(node('strong','pfLHeading','Poly Fruits'),button('Done',()=>s.panel.close()));
+      // The classroom leaderboard opens in its own window, to keep on a screen.
+      const board = button('Leaderboard',()=>root.open('leaderboard.html','polymath-leaderboard','noopener'));
+      board.title = 'Today\'s and this week\'s top scorers. The day\'s top scorer wins a free Lucky draw.';
+      h.append(node('strong','pfLHeading','Poly Fruits'),board,button('Done',()=>s.panel.close()));
       s.toggle = button('Game mode',()=>send(s,'toggle',{enabled:!s.state.enabled}),'pfLPrimary');
       s.policy = node('p','pfLPolicy');
       s.boss = node('select','');

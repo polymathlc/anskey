@@ -44,7 +44,7 @@
       const style = file.endsWith('.css');
       const node = document.createElement(style ? 'link' : 'script');
       if (style) node.rel = 'stylesheet';
-      node[style ? 'href' : 'src'] = new URL(file + '?v=2', base).href;
+      node[style ? 'href' : 'src'] = new URL(file + '?v=3', base).href;
       node.onload = resolve;
       node.onerror = () => { node.remove(); reject(new Error('Please reconnect and try again.')); };
       document.head.appendChild(node);

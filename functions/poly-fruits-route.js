@@ -23,7 +23,7 @@ function withFruits(live, db) {
       if (typeof uid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(uid)) continue;
       const rows = (Array.isArray(person.rows) ? person.rows : []).slice(0, LEARN_LIMITS.rowsIn)
         .map(r => cleanLearnRow(r, {epoch})).filter(Boolean);
-      if (rows.length) await fruits.record(uid, id, epoch, rows);
+      if (rows.length) await fruits.record(uid, id, epoch, rows, person.name);
     }
   }
   return async function route(req, res) {
