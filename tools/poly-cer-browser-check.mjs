@@ -52,9 +52,11 @@ for(const [label,viewport] of [['desktop',{width:1100,height:800}],['phone',{wid
   await page.goto(pathToFileURL(page_).href);
   await page.evaluate(({wallet,asked})=>{
     window.sent=[];
+    wallet.balance=50;
     window.PolyGame.open({wallet,request:async(op,index)=>{window.sent.push({op,index});
+      if(op==='spin')return {...wallet,owned:[0,23],equipped:23,balance:0,spin:{fruit:23,duplicate:false,refund:0}};
       return op==='challenge'?{...wallet,question:asked.question}:op==='resolve'?{...wallet,
-        result:{mode:'refresh',correct:true,solution:'Option 3: Shadow: dark; Size: small',key:2,explain:'',hits:[],drops:[]}}:wallet;}});
+        result:{mode:'refresh',correct:index.choice===2,solution:'Option 3: Shadow: dark; Size: small',key:2,explain:'',hits:[],drops:[]}}:wallet;}});
   },{wallet,asked});
   await page.click('[data-do="move-0"]');
   await page.waitForSelector('.pfg-stem');
@@ -95,6 +97,40 @@ for(const [label,viewport] of [['desktop',{width:1100,height:800}],['phone',{wid
   check(label+': answering sends the chosen option and shows the answer',await page.evaluate(()=>
     window.sent.some(s=>s.op==='resolve'&&s.index.choice===2) && !window.sent.some(s=>s.op==='view') &&
     document.querySelector('.pfg-result').textContent.includes('Option 3: Shadow: dark; Size: small')));
+  check(label+': a correct answer has a visible verdict',await page.locator('.pfg-grade').innerText().then(t=>t.includes('Correct!')));
+  await page.click('[data-do="move-0"]');
+  await page.click('[data-do="answer-1"]');
+  await page.waitForSelector('.pfg-result[data-correct="false"]');
+  check(label+': wrong shows the selected and correct options',await page.evaluate(()=>{
+    const verdict=document.querySelector('.pfg-result');
+    return verdict.textContent.includes('Wrong') && verdict.textContent.includes('option 2') &&
+      verdict.textContent.includes('Option 3') && verdict.getBoundingClientRect().top>=0;
+  }));
+  await page.screenshot({path:path.join(out,'poly-feedback-'+label+'.png')});
+  await page.click('[data-do="shop"]');
+  check(label+': five spaced rarity labels and a visible title',await page.evaluate(()=>{
+    const legend=document.querySelector('.pfg-legend');
+    return legend.children.length===5 && parseFloat(getComputedStyle(legend).columnGap)>=12 &&
+      document.querySelector('.pfg-title svg').getBoundingClientRect().width>100 &&
+      !document.querySelector('.pfg-main').scrollLeft;
+  }));
+  await page.screenshot({path:path.join(out,'poly-atlas-'+label+'.png')});
+  await page.click('[data-do="reels"]');
+  check(label+': show the price and odds before charging',await page.evaluate(()=>
+    !sent.some(s=>s.op==='spin') && document.querySelector('.pfg-machine').innerText.includes('1,000') &&
+    document.querySelector('[data-do="spin"]').innerText.includes('50 Beli')));
+  if(label==='phone')await page.emulateMedia({reducedMotion:'reduce'});
+  await page.click('[data-do="spin"]');
+  await page.waitForSelector('.pfg-prize');
+  check(label+': one charge and all three reels match the awarded mythical',await page.evaluate(()=>{
+    const imgs=Array.from(document.querySelectorAll('.pfg-strip img'));
+    const main=document.querySelector('.pfg-main');
+    return sent.filter(s=>s.op==='spin').length===1 && document.querySelector('[data-do="spin"]').disabled &&
+      document.querySelector('.pfg-prize').textContent.includes('Imu') && imgs.length===3 &&
+      imgs.every(img=>img.getAttribute('src')===document.querySelector('.pfg-strip img').getAttribute('src')) &&
+      main.scrollWidth<=main.clientWidth+1;
+  }));
+  await page.screenshot({path:path.join(out,'poly-spin-'+label+'.png')});
   check(label+': no page errors',!errors.length);
   await page.close();
 }
