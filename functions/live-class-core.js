@@ -2562,7 +2562,11 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       const lists = rosterLists(students, state.slot, schedule);
       const out = { slot: state.slot, slotLabel: label, epoch: state.epoch, gate, ...lists };
       // 🪪 v1.247.0: the name the box starts with — the account's own.
-      out.account = (await accountOf(actor)).name;
+      const account = await accountOf(actor);
+      out.account = account.name;
+      // 🔎 v1.262.0: the roster child this ACCOUNT is (its own link, never a
+      // typed guess), chosen for them on the class list to start with.
+      out.accountId = await accountRosterId(actor, account);
       // 👋 A guest-signed-in device: its own name is chosen for it (still Confirm).
       if (actor.officeId && students.some(s => s.id === actor.officeId)) out.suggest = actor.officeId;
       else if (actor.guestName) out.suggestTrial = actor.guestName;

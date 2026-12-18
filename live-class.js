@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.260.0';
+  var VERSION = '1.262.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -3747,7 +3747,173 @@
     return 'Opening ' + whenWords(opensAtMs, nowMs);
   }
 
+  /* ---------- 🔎 Find my name: pick it or type it (v1.262.0) ----------
+     Zhi Kai: "When students join the live class, they can type their name or
+     choose their name first. If they can't find their name, they type their
+     name. Our system should be able to match it to the correct student with
+     some flexibility. Use automatic fuzzy matching."
+     nameScore(typed, name) is 0..1: spelling slips ("Ethen" → Ethan), order
+     ("Tan Amy"), spacing ("ZhiQiang" / "Zhi Qiang"), case and accents, a
+     first name alone, a surname cut short ("Amy T") and common English
+     nicknames ("Bob" → Robert). rankNames picks the ONE clear best match
+     (NAME_AUTO, and NAME_GAP ahead of the next) and otherwise lists the near
+     ones for the child to tap — two Ethan Lims are never guessed between. */
+  var NAME_AUTO = 0.9;          // a typed name this close joins as that child (shown first)
+  var NAME_AUTO_STRICT = 0.97;  // the account's own name, filled in for them, must be nearer still
+  var NAME_GAP = 0.06;          // …and this far ahead of the next name
+  var NAME_SHOW = 0.72;         // nearer than this is listed as "Is this you?"
+  var NAME_ROWS = 6;
+  var NAME_NICKS = {
+    bob: ['robert'], bobby: ['robert'], rob: ['robert'], robbie: ['robert'], bill: ['william'], billy: ['william'], will: ['william'],
+    liam: ['william'], liz: ['elizabeth'], lizzie: ['elizabeth'], beth: ['elizabeth'], betty: ['elizabeth'], kate: ['katherine', 'catherine', 'kathryn'],
+    katie: ['katherine', 'catherine', 'kathryn'], kat: ['katherine', 'catherine'], cathy: ['catherine'], kathy: ['katherine'],
+    abby: ['abigail'], abbie: ['abigail'], mike: ['michael'], mikey: ['michael'], micky: ['michael'], nick: ['nicholas', 'nicole'], nicky: ['nicholas', 'nicole'],
+    zack: ['zachary'], zach: ['zachary'], zac: ['zachary'], jim: ['james'], jimmy: ['james'], jamie: ['james'], tony: ['anthony'], jenny: ['jennifer'],
+    jen: ['jennifer'], becky: ['rebecca'], becca: ['rebecca'], maddie: ['madeline', 'madison', 'madeleine'], maddy: ['madeline', 'madison', 'madeleine'],
+    ally: ['allison', 'alyssa'], ellie: ['eleanor', 'elena', 'elizabeth'], izzy: ['isabel', 'isabella', 'isabelle'], bella: ['isabella', 'isabelle'],
+    issy: ['isabel', 'isabella'], gabby: ['gabriel', 'gabriella', 'gabrielle'], teddy: ['edward', 'theodore'], ed: ['edward'], eddie: ['edward'],
+    ted: ['edward', 'theodore'], theo: ['theodore'], freddie: ['frederick'], fred: ['frederick'], harry: ['henry', 'harold'], hank: ['henry'],
+    jack: ['john', 'jackson'], johnny: ['john', 'jonathan'], jon: ['jonathan', 'john'], dave: ['david'], davy: ['david'], dan: ['daniel'], danny: ['daniel'],
+    sam: ['samuel', 'samantha'], sammy: ['samuel', 'samantha'], josh: ['joshua'], ben: ['benjamin'], benny: ['benjamin'], alex: ['alexander', 'alexandra', 'alexis'],
+    xander: ['alexander'], lexi: ['alexis', 'alexandra'], andy: ['andrew'], drew: ['andrew'], greg: ['gregory'], matt: ['matthew'], matty: ['matthew'],
+    tim: ['timothy'], timmy: ['timothy'], tom: ['thomas'], tommy: ['thomas'], vicky: ['victoria'], tori: ['victoria'], chris: ['christopher', 'christian', 'christine', 'christina'],
+    steph: ['stephanie'], steve: ['steven', 'stephen'], sophie: ['sophia'], nate: ['nathan', 'nathaniel'], manny: ['emmanuel'], meg: ['megan', 'margaret'],
+    peggy: ['margaret'], maggie: ['margaret'], rich: ['richard'], rick: ['richard'], ricky: ['richard'], dick: ['richard'], sue: ['susan'], suzy: ['susan'],
+    joe: ['joseph'], joey: ['joseph'], jo: ['joanne', 'joanna'], jojo: ['joanne', 'joanna'], pat: ['patrick', 'patricia'], penny: ['penelope']
+  };
+  function nameTokens(v) {
+    var s = str(v).toLowerCase();
+    try { s = s.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''); } catch (e) { /* an old browser: as typed */ }
+    s = s.replace(/[^a-z0-9\u00c0-\u024f\u3400-\u9fff]+/g, ' ').trim();
+    return s ? s.split(' ').slice(0, 8) : [];
+  }
+  // Jaro-Winkler: names that start the same and slip a letter or two stay close.
+  function jaroWinkler(a, b) {
+    if (a === b) return 1;
+    var la = a.length, lb = b.length;
+    if (!la || !lb) return 0;
+    var win = Math.max(0, Math.floor(Math.max(la, lb) / 2) - 1);
+    var am = [], bm = [], m = 0, i, j;
+    for (i = 0; i < la; i++) {
+      for (j = Math.max(0, i - win); j < Math.min(lb, i + win + 1); j++) {
+        if (bm[j] || a.charAt(i) !== b.charAt(j)) continue;
+        am[i] = bm[j] = true; m++; break;
+      }
+    }
+    if (!m) return 0;
+    var t = 0, k = 0;
+    for (i = 0; i < la; i++) {
+      if (!am[i]) continue;
+      while (!bm[k]) k++;
+      if (a.charAt(i) !== b.charAt(k)) t++;
+      k++;
+    }
+    var jaro = (m / la + m / lb + (m - t / 2) / m) / 3;
+    var p = 0;
+    while (p < 4 && p < la && p < lb && a.charAt(p) === b.charAt(p)) p++;
+    return jaro + p * 0.1 * (1 - jaro);
+  }
+  // Every letter of `a`, in order, inside `b`, starting with the same one ("tn" → tan).
+  function inOrder(a, b) {
+    if (!a || a.charAt(0) !== b.charAt(0)) return false;
+    var k = 0;
+    for (var i = 0; i < b.length && k < a.length; i++) if (b.charAt(i) === a.charAt(k)) k++;
+    return k === a.length;
+  }
+  // How close one typed word is to one word of a name.
+  function wordScore(t, r) {
+    if (!t || !r) return 0;
+    if (t === r) return 1;
+    if ((NAME_NICKS[t] || []).indexOf(r) >= 0 || (NAME_NICKS[r] || []).indexOf(t) >= 0) return 0.95;
+    if (r.indexOf(t) === 0) return t.length >= 3 ? 0.94 : t.length === 2 ? 0.86 : 0.76;   // "Amy T", "Jon" for Jonathan
+    var jw = t.length >= 2 ? jaroWinkler(t, r) : 0;
+    if (t.length >= 2 && t.length < r.length && inOrder(t, r)) jw = Math.max(jw, 0.85);
+    return jw;
+  }
+  // The typed words against the name's words, each word of the name used once.
+  function alignScore(tt, rt) {
+    var used = [], got = 0, weight = 0, hit = 0;
+    var order = tt.map(function (t, i) { return i; }).sort(function (a, b) { return tt[b].length - tt[a].length; });
+    order.forEach(function (i) {
+      var t = tt[i], best = 0, at = -1;
+      rt.forEach(function (r, j) {
+        if (used[j]) return;
+        // An initial after a name ("Amy T") is a surname cut short.
+        var s = t.length === 1 && tt.length > 1 && r.charAt(0) === t ? 0.92 : wordScore(t, r);
+        if (s > best) { best = s; at = j; }
+      });
+      if (at >= 0 && best >= 0.85) { used[at] = true; hit++; }
+      var w = Math.max(2, t.length);
+      got += best * w; weight += w;
+    });
+    var cover = weight ? got / weight : 0;
+    return cover * 0.9 + (rt.length ? hit / rt.length : 0) * 0.1;
+  }
+  function nameScore(typed, name) {
+    var tt = nameTokens(typed), rt = nameTokens(name);
+    if (!tt.length || !rt.length) return 0;
+    var ct = tt.join(''), cr = rt.join('');
+    if (ct === cr) return 1;   // case, spaces, accents, dots
+    var best = alignScore(tt, rt);
+    // Words run together or split differently ("ZhiQiang" / "Zhi Qiang"):
+    // the name's neighbouring words joined count as one word too.
+    var joined = [];
+    for (var i = 0; i < rt.length - 1; i++) joined.push(rt[i] + rt[i + 1]);
+    if (joined.length) {
+      var alt = rt.concat(joined);
+      best = Math.max(best, Math.min(alignScore(tt, alt), 0.99) - 0.01);
+    }
+    if (tt.length > 1) best = Math.max(best, alignScore([ct], rt.concat(joined)) - 0.03);
+    if (ct.length >= 4) best = Math.max(best, jaroWinkler(ct, cr) * 0.95);
+    return Math.max(0, Math.min(1, Math.round(best * 1000) / 1000));
+  }
+  /* people: [{id, name, label?, mine?}] (mine = this lesson's own class).
+     → { rows: the near names, nearest first (each with .score); best: the one
+     clear match or null; exact: a name typed exactly as it is on the list }. */
+  function rankNames(typed, people, opts) {
+    var o = opts || {};
+    var letters = nameTokens(typed).join('');
+    if (letters.length < 2) return { rows: [], best: null, exact: false };
+    var auto = o.strict ? NAME_AUTO_STRICT : NAME_AUTO;
+    var rows = [];
+    (Array.isArray(people) ? people : []).forEach(function (p) {
+      if (!p || !p.id || !p.name) return;
+      var s = Math.max(nameScore(typed, p.name), p.label && p.label !== p.name ? nameScore(typed, p.label) : 0);
+      if (s < NAME_SHOW) return;
+      var row = {};
+      for (var k in p) if (Object.prototype.hasOwnProperty.call(p, k)) row[k] = p[k];
+      row.score = s;
+      rows.push(row);
+    });
+    // Nearest first; on a tie this lesson's own class, then A to Z.
+    rows.sort(function (a, b) {
+      return (b.score + (b.mine ? 0.01 : 0)) - (a.score + (a.mine ? 0.01 : 0)) || str(a.name).localeCompare(str(b.name));
+    });
+    rows = rows.slice(0, o.max || NAME_ROWS);
+    var top = rows[0], next = rows[1];
+    var best = top && top.score >= auto && (!next || top.score - next.score >= NAME_GAP) ? top : null;
+    return { rows: rows, best: best, exact: !!(top && top.score === 1) };
+  }
+  // The "Who are you?" lists as one list: this lesson's class, then the rest (make-up).
+  function rosterPeople(lists) {
+    var l = lists || {}, out = [], seen = {};
+    (Array.isArray(l.students) ? l.students : []).forEach(function (s) {
+      if (!s || !s.id || seen[s.id]) return;
+      seen[s.id] = true;
+      out.push({ id: s.id, name: oneLine(s.name, LIMITS.name), label: oneLine(s.label || s.name, 80), level: oneLine(s.level, 12), mine: true, kind: 'roster', where: '' });
+    });
+    (Array.isArray(l.others) ? l.others : []).forEach(function (g) {
+      (g && Array.isArray(g.students) ? g.students : []).forEach(function (s) {
+        if (!s || !s.id || seen[s.id]) return;
+        seen[s.id] = true;
+        out.push({ id: s.id, name: oneLine(s.name, LIMITS.name), label: oneLine(s.label || s.name, 80), level: oneLine(s.level, 12), mine: false, kind: 'makeup', where: oneLine(g.label, 40) });
+      });
+    });
+    return out;
+  }
+
   var pure = {
+    NAME_AUTO: NAME_AUTO, NAME_AUTO_STRICT: NAME_AUTO_STRICT, NAME_GAP: NAME_GAP, NAME_SHOW: NAME_SHOW, nameTokens: nameTokens, jaroWinkler: jaroWinkler, wordScore: wordScore, nameScore: nameScore, rankNames: rankNames, rosterPeople: rosterPeople,
     DAY_ORDER: DAY_ORDER, slotStartMin: slotStartMin, slotNextStart: slotNextStart, defaultSlot: defaultSlot, whenWords: whenWords, openingWords: openingWords,
     VERSION: VERSION, TOPIC: TOPIC, OPTION_LONG_CHARS: OPTION_LONG_CHARS, optionsLong: optionsLong, KINDS: KINDS, KIND_LABEL: KIND_LABEL, LIMITS: LIMITS,
     questionMatches: questionMatches,
@@ -5486,6 +5652,12 @@
         // entry; a name typed here never chooses whose record it is.
         S.accountName = oneLine(res.account || res.suggestTrial || '', 60);
         if (!S.nameTyped) S.nameDraft = S.accountName;
+        // 🔎 v1.262.0: the class list is back to TAP, and a typed name is
+        // matched to it (rankNames). The account's own child (the server's
+        // link, never a guess) is chosen for them to start with.
+        S.people = rosterPeople(res);
+        S.accountId = typeof res.accountId === 'string' ? res.accountId : '';
+        S.tapped = null;
         S.pick = null;
         if (S.pickTab !== 'pin') S.pickTab = 'me';
         paintPick();
@@ -5529,30 +5701,14 @@
 
       function syncConfirm() {
         confirm.disabled = !S.pick;
-        confirm.textContent = S.pick ? 'Join as ' + S.pick.name : 'Type your name, then Join';
+        confirm.textContent = S.pick ? 'Join as ' + S.pick.name
+          : S.nameMany ? 'Tap your name above' : 'Tap or type your name';
       }
 
       if (S.pickTab === 'pin') {
         paintPinPane(pane, confirm);
       } else {
-        pane.appendChild(el('p', 'vcMuted', S.accountName
-          ? 'This is the name your teacher and class will see. Change it if it is not what you like to be called.'
-          : 'Type your name so your teacher knows who you are (first name and surname).'));
-        var nameIn = field(pane, 'Your name in class', 'e.g. Bella Koh', S.nameDraft || '');
-        nameIn.classList.add('vcNameInput');
-        nameIn.autocapitalize = 'words';
-        nameIn.maxLength = 60;
-        var syncName = function () {
-          var v = oneLine(nameIn.value, 60);
-          S.nameDraft = v;
-          S.nameTyped = v !== S.accountName;
-          S.pick = v.length >= 2 ? { kind: 'account', name: v, label: v } : null;
-          syncConfirm();
-        };
-        nameIn.addEventListener('input', syncName);
-        nameIn.addEventListener('keydown', function (e) { if (e.key === 'Enter' && S.pick) confirm.click(); });
-        syncName();
-        if (!phone() && !S.accountName) setTimeout(function () { nameIn.focus(); }, 0);
+        paintFindName(pane, confirm, syncConfirm);
       }
       var foot = el('div', 'vcPickFoot');
       if (urlZoom() && !S.prefs.answerOnly) { S.prefs.answerOnly = true; savePrefs(); }
@@ -5561,6 +5717,127 @@
       card.appendChild(foot);
       if (S.pickTab !== 'pin') syncConfirm();
       S.body.appendChild(card);
+    }
+
+    /* 🔎 v1.262.0 — "Who are you?": tap your name, or type it.
+       The box starts with the account's own name. Below it, the class list
+       (this lesson's children; typing searches every class, a make-up shows
+       its own lesson). A typed name is matched as they type: ONE clear match
+       is chosen for them and named on the Join button ("✓ Found you"), near
+       ones wait for a tap ("Is one of these you?"), and a name nowhere on
+       the list still joins, as a new student the teacher sees as Trial. */
+    function paintFindName(pane, confirm, syncConfirm) {
+      pane.appendChild(el('p', 'vcMuted', 'Tap your name, or type it. Spelling slips are fine: we will find you.'));
+      var nameIn = field(pane, 'Your name', 'Type your name', S.nameDraft || '');
+      nameIn.classList.add('vcNameInput');
+      nameIn.autocapitalize = 'words';
+      nameIn.maxLength = 60;
+      nameIn.setAttribute('enterkeyhint', 'go');
+      nameIn.setAttribute('aria-describedby', 'vcFindNote');
+      var note = el('p', 'vcFindNote');
+      note.id = 'vcFindNote';
+      note.setAttribute('aria-live', 'polite');
+      pane.appendChild(note);
+      var list = el('div', 'vcNameList');
+      list.setAttribute('role', 'group');
+      list.setAttribute('aria-label', 'Names on the class list');
+      pane.appendChild(list);
+
+      function people() { return Array.isArray(S.people) ? S.people : []; }
+      function byId(id) { var hit = null; people().forEach(function (p) { if (p.id === id) hit = p; }); return hit; }
+      // A roster child as a pick. The account's own child keeps the account's name.
+      function rosterPick(p) {
+        var own = S.accountId && p.id === S.accountId && S.accountName;
+        return { kind: p.kind === 'makeup' ? 'makeup' : 'roster', id: p.id, name: own ? S.accountName : p.name, label: own ? S.accountName : p.label || p.name };
+      }
+      function typedPick(v) { return { kind: 'account', name: v, label: v }; }
+      function whereWords(p) { return p.kind === 'makeup' ? 'Make-up' + (p.where ? ' · ' + p.where : '') : ''; }
+      function row(p, chosen, cls, text, sub, onTap) {
+        var b = btn('vcNameRow' + (cls ? ' ' + cls : '') + (chosen ? ' on' : ''), '', null, onTap);
+        b.setAttribute('aria-pressed', chosen ? 'true' : 'false');
+        b.appendChild(el('span', 'vcNameRowName', text));
+        if (sub) b.appendChild(el('span', 'vcNameRowSub', sub));
+        b.appendChild(el('span', 'vcNameRowTick', chosen ? '✓' : ''));
+        if (p) b.dataset.id = p.id;
+        list.appendChild(b);
+        return b;
+      }
+
+      function paint() {
+        var v = oneLine(nameIn.value, 60);
+        S.nameDraft = v;
+        S.nameTyped = v !== S.accountName;
+        S.nameMany = false;
+        clear(list);
+        var shown = [], pick = null, words = '', tone = '';
+        var mine = people().filter(function (p) { return p.mine; });
+        var letters = nameTokens(v).join('').length;
+        // A tap is the child's own answer: it stands until they type again.
+        var tappedNew = !!(S.tapped && S.tapped.typed && S.tapped.text === v && letters >= 2);
+        var tapped = S.tapped && !S.tapped.typed && S.tapped.text === v ? byId(S.tapped.id) : null;
+        var own = !S.nameTyped && S.accountId ? byId(S.accountId) : null;
+        if (tappedNew) {
+          pick = typedPick(v);
+          shown = rankNames(v, people()).rows;
+          words = 'You will join as "' + v + '", a new student.';
+          tone = 'new';
+        } else if (tapped) {
+          pick = rosterPick(tapped);
+          shown = letters >= 2 ? rankNames(v, people()).rows : mine;
+          if (!shown.some(function (p) { return p.id === tapped.id; })) shown = [tapped].concat(shown);
+          words = '✓ You chose ' + pick.label + (tapped.kind === 'makeup' ? ' (' + whereWords(tapped) + ')' : '') + '.';
+          tone = 'ok';
+        } else if (own) {
+          // The server's own link from this account to its child.
+          pick = rosterPick(own);
+          shown = mine.some(function (p) { return p.id === own.id; }) ? mine : [own].concat(mine);
+          words = '✓ This is you: ' + pick.label + (own.kind === 'makeup' ? ' (' + whereWords(own) + ')' : '') + '. Not you? Tap your name or type it.';
+          tone = 'ok';
+        } else if (letters < 2) {
+          shown = mine;
+          words = mine.length ? 'Tap your name below, or type it.' : 'Type your name (first name and surname).';
+        } else {
+          var r = rankNames(v, people(), { strict: !S.nameTyped });
+          shown = r.rows;
+          if (r.best) {
+            pick = rosterPick(r.best);
+            words = '✓ Found you: ' + pick.label + (r.best.kind === 'makeup' ? ' (' + whereWords(r.best) + ')' : '') + '. Not you? Tap your name below.';
+            tone = 'ok';
+          } else if (r.rows.length) {
+            S.nameMany = true;
+            words = r.rows.length > 1 ? 'Which one are you? Tap your name.' : 'Is this you? Tap your name to choose it.';
+            tone = 'ask';
+          } else {
+            pick = typedPick(v);
+            words = 'We could not find "' + v + '" on the class list. You can still join: your teacher will see you as a new student.';
+            tone = 'new';
+          }
+        }
+        note.textContent = words;
+        note.className = 'vcFindNote' + (tone ? ' ' + tone : '');
+        shown.forEach(function (p) {
+          var chosen = !!(pick && pick.kind !== 'account' && pick.id === p.id);
+          row(p, chosen, p.kind === 'makeup' ? 'other' : '', p.label || p.name, whereWords(p), function () {
+            S.tapped = { id: p.id, text: oneLine(nameIn.value, 60) };
+            paint();
+          });
+        });
+        // A name nowhere on the list can always join as typed.
+        if (letters >= 2 && shown.length && (S.nameTyped || !S.accountId)) {
+          var nb = row(null, !!(pick && pick.kind === 'account'), 'new', '➕ My name is not here: join as "' + v + '"', 'Your teacher will see you as a new student', function () {
+            S.tapped = { id: '', typed: true, text: oneLine(nameIn.value, 60) };
+            paint();
+          });
+          nb.dataset.new = '1';
+        }
+        S.pick = pick;
+        syncConfirm();
+      }
+      nameIn.addEventListener('input', function () { S.tapped = null; paint(); });
+      nameIn.addEventListener('focus', function () { if (!S.nameTyped && S.accountName && nameIn.value === S.accountName && !phone()) nameIn.select(); });
+      nameIn.addEventListener('keydown', function (e) { if (e.key === 'Enter' && S.pick) confirm.click(); });
+      paint();
+      if (!phone() && !S.accountName && !S.accountId) setTimeout(function () { nameIn.focus(); }, 0);
     }
 
     function joinAsStudent(pick, takeover) {

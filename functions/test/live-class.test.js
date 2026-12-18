@@ -362,6 +362,12 @@ test('🪪 the live name is the account\'s own student name, and the child may t
   assert.equal(linked.body.identity, 'r:famA_sA1');
   assert.equal(linked.body.kind, 'roster');
   assert.equal(linked.body.name, 'Amy Tan');
+  // 🔎 v1.262.0: the class list starts on the account's own child (its link), never a guess.
+  const amyRoster = await h.call({ action: 'roster' }, { as: amy });
+  assert.equal(amyRoster.body.accountId, 'famA_sA1');
+  assert.ok(Array.isArray(amyRoster.body.students) && amyRoster.body.students.some(x => x.id === 'famA_sA1'), 'the class list is sent to tap');
+  assert.equal(roster.body.accountId, '', 'an account with no link has no child chosen for it');
+  assert.equal((await h.call({ action: 'roster' }, { as: anonUser })).body.accountId, '');
   const nick = await h.call({ action: 'token', pick: { kind: 'account', name: 'Amy' } }, { as: amy });
   assert.equal(nick.body.identity, 'r:famA_sA1', 'a typed name changes the name, never who it is');
   assert.equal(nick.body.name, 'Amy');
