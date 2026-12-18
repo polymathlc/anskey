@@ -74,6 +74,7 @@ async function setup(delayProfiles = 0) {
     window.ClassroomHeroAPI.request = async (__body, lifecycle={}) => { const {type, classId, action, command}=__body;
       if(type==='lessonGuests'&&command==='get')return {guests:[],state:null};
       if(type==='items')return window.__itemsApi(__body);
+      if(type==='mission'&&command==='get')return {mission:ClassroomMissionContent.empty(),state:null};
       if(action?.command==='appearance' && __appearanceHold)await new Promise(resolve=>__appearanceRelease=resolve);
       if(lifecycle.canSend && !lifecycle.canSend()){__appearanceCancelled++;throw new Error('The lesson or signed-in account changed.');}
       if (type !== 'battle') throw new Error('Unexpected request in battle fixture.');
