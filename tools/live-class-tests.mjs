@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.260.0');
+  assert.equal(P.VERSION, '1.262.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.260\.0/);
+  assert.match(html, /live-class\.js\?v=1\.262\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -406,13 +406,69 @@ test('the stylesheet: phone-sized inputs, reduced motion, hidden in print', () =
   assert.match(css, /@media print \{ \.vcWin \{ display: none !important; \} \}/);
 });
 
-test('🪪 the live name is a box filled in from the account, never a list to pick from', () => {
+test('🪪🔎 the live name: a box filled in from the account, and the class list to tap (v1.262.0)', () => {
   assert.match(src, /'Join as ' \+ S\.pick\.name/, 'the button names the name they will join as');
   assert.match(src, /S\.accountName = oneLine\(res\.account \|\| res\.suggestTrial \|\| '', 60\)/, 'filled in from the account');
-  assert.match(src, /kind: 'account', name: v/, 'the pick is the account, with the name typed');
-  assert.doesNotMatch(src, /btn\('vcName/, 'no list of other children\'s names to tap');
+  assert.match(src, /function typedPick\(v\) \{ return \{ kind: 'account', name: v, label: v \}; \}/, 'a name not on the list joins as typed');
+  assert.match(src, /btn\('vcNameRow'/, 'the class list is there to tap');
+  assert.match(src, /S\.people = rosterPeople\(res\)/);
+  assert.match(src, /var r = rankNames\(v, people\(\), \{ strict: !S\.nameTyped \}\)/, 'the account\'s own filled-in name needs a nearer match');
+  assert.match(src, /S\.accountId = typeof res\.accountId === 'string'/, 'the account\'s own child comes from the server');
   assert.doesNotMatch(src, /res\.suggest \|\| \(last && last\.epoch/, 'never preselected from the device\'s last pick');
   assert.match(src, /strangerPass\(res\.account, res\.me\.listName \|\| res\.me\.name\)/, 'a remembered link for another child is forgotten');
+  for (const c of ['vcNameList', 'vcNameRow', 'vcFindNote', 'vcNameRowSub', 'vcNameRowTick']) assert.match(css, new RegExp('\\.' + c + '\\b'), c + ' is styled');
+});
+
+test('🔎 nameScore: spelling slips, order, spacing, accents, first names, initials and nicknames', () => {
+  const S = P.nameScore;
+  assert.equal(S('amy tan', 'Amy Tan'), 1);
+  assert.equal(S('AMYTAN', 'Amy Tan'), 1, 'spaces and case');
+  assert.equal(S('Tan Amy', 'Amy Tan'), 1, 'order');
+  assert.equal(S('chloe wong', 'Chloé Wong'), 1, 'accents');
+  assert.ok(S('Amy', 'Amy Tan') >= P.NAME_AUTO, 'a first name alone');
+  assert.ok(S('amy tn', 'Amy Tan') >= P.NAME_AUTO, 'a letter left out');
+  assert.ok(S('Amy T', 'Amy Tan') >= P.NAME_AUTO, 'a surname cut to its first letter');
+  assert.ok(S('jayvin lim', 'Jayven Lim Zhi Qiang') >= P.NAME_AUTO, 'a misspelt first name with the surname');
+  assert.ok(S('Marcus Tan', 'Tan Zhi Qiang Marcus') >= P.NAME_AUTO, 'English name and surname of a long Chinese name');
+  assert.ok(S('zhiqiang', 'Tan Zhi Qiang') >= P.NAME_AUTO, 'words run together');
+  assert.ok(S('Bob Koh', 'Robert Koh') >= P.NAME_AUTO, 'a nickname');
+  assert.ok(S('Bella Koh', 'Ethan Lim') < P.NAME_SHOW, 'another name is not near');
+  assert.ok(S('xyz', 'Amy Tan') < P.NAME_SHOW);
+  assert.equal(S('', 'Amy Tan'), 0);
+  assert.equal(S('Amy', ''), 0);
+});
+
+test('🔎 rankNames: one clear match is chosen; near ones and two of a name wait for a tap', () => {
+  const people = [
+    { id: 'famA_sA1', name: 'Amy Tan', mine: true },
+    { id: 'famB_sB1', name: 'Ethan Lim', label: 'Ethan Lim (P5)', mine: true },
+    { id: 'famC_sC1', name: 'Ethan Lim', label: 'Ethan Lim (P6)', mine: false },
+    { id: 'famC_sC2', name: 'Zoe Ng', mine: false },
+    { id: 'famD_sD1', name: 'Jayven Lim Zhi Qiang', mine: true }
+  ];
+  const R = (t, o) => plain(P.rankNames(t, people, o));
+  assert.equal(R('amy tn').best.id, 'famA_sA1');
+  assert.equal(R('Zoe').best.id, 'famC_sC2', 'another lesson\'s child is found too (a make-up)');
+  const two = R('ethan lim');
+  assert.equal(two.best, null, 'two Ethan Lims are never guessed between');
+  assert.deepEqual(two.rows.slice(0, 2).map(r => r.id), ['famB_sB1', 'famC_sC1'], 'this lesson\'s Ethan first');
+  const near = R('Javen');
+  assert.equal(near.best, null, 'a different name that only looks alike is asked, not chosen');
+  assert.equal(near.rows[0].id, 'famD_sD1');
+  assert.deepEqual(R('Bella Koh').rows, [], 'a name nowhere on the list');
+  assert.equal(R('a').rows.length, 0, 'one letter is too little to search');
+  assert.equal(R('Amy', { strict: true }).best, null, 'a filled-in account name must be nearer still');
+  assert.equal(R('Amy Tan', { strict: true }).best.id, 'famA_sA1');
+  assert.ok(R('Amy Tan').exact);
+});
+
+test('🔎 rosterPeople: this lesson\'s class first, then the rest as make-ups', () => {
+  const lists = { students: [{ id: 'famA_sA1', name: 'Amy Tan', label: 'Amy Tan', level: 'P5' }],
+    others: [{ slot: 'FRI-2', label: 'Fri 5:00pm', students: [{ id: 'famC_sC2', name: 'Zoe Ng', label: 'Zoe Ng', level: 'P6' }, { id: 'famA_sA1', name: 'Amy Tan' }] }] };
+  const out = plain(P.rosterPeople(lists));
+  assert.equal(out.length, 2, 'a child is listed once');
+  assert.deepEqual(out.map(p => [p.id, p.kind, p.mine, p.where]), [['famA_sA1', 'roster', true, ''], ['famC_sC2', 'makeup', false, 'Fri 5:00pm']]);
+  assert.deepEqual(plain(P.rosterPeople(null)), []);
 });
 
 test('sending a report is always behind a confirm naming the addresses', () => {
@@ -425,9 +481,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.260.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.262.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.260\.0">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.262\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 

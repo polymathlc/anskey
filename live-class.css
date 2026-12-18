@@ -1911,3 +1911,37 @@ html.vcFocusBoot:not(.vcFocusOn) body::after {
 :root[data-theme="dark"] .vcChatRules { background: #222220; }
 :root[data-theme="dark"] .vcChatOffNote, :root[data-theme="dark"] .vcChatRuleMute.off { background: #3a1f1f; color: #ffcdd2 !important; }
 :root[data-theme="dark"] .vcChatRulePeers.on { background: #1f3a22; color: #c8e6c9; }
+
+/* ---------- 🔎 "Who are you?": tap your name or type it (v1.262.0) ---------- */
+.vcFindNote { margin: -4px 0 0; font-size: 13.5px; line-height: 1.4; color: var(--ink-soft, #55554f); min-height: 19px; }
+.vcFindNote.ok { color: #1e7a46; font-weight: 600; }
+.vcFindNote.ask { color: #8a5a00; font-weight: 600; }
+.vcFindNote.new { color: var(--ink, #1a1a1a); }
+.vcNameList { display: flex; flex-direction: column; gap: 6px; max-height: min(42vh, 330px); overflow-y: auto; overscroll-behavior: contain; padding: 2px; margin: 0 -2px; }
+.vcNameRow.vcBtn {
+  display: grid; grid-template-columns: 1fr auto 22px; align-items: center; gap: 10px;
+  width: 100%; min-height: 46px; padding: 8px 12px; text-align: left; white-space: normal;
+  border-radius: 12px; border: 1.5px solid var(--line, #e4e2de); background: var(--bg, #fff); color: var(--ink, #1a1a1a);
+  font-weight: 600; font-size: 15px; cursor: pointer; box-shadow: none;
+}
+.vcNameRow.vcBtn:hover { border-color: var(--ink-soft, #8a8a84); }
+.vcNameRow.vcBtn.on { border-color: #1e7a46; background: #e8f5ec; }
+.vcNameRow.other .vcNameRowSub { color: #8a5a00; }
+.vcNameRow.new { font-weight: 500; border-style: dashed; }
+.vcNameRowName { min-width: 0; overflow-wrap: anywhere; }
+.vcNameRowSub { font-size: 12px; font-weight: 600; color: var(--ink-soft, #55554f); white-space: nowrap; }
+.vcNameRow.new .vcNameRowSub { white-space: normal; text-align: right; font-weight: 500; }
+.vcNameRowTick { font-size: 17px; color: #1e7a46; text-align: center; }
+@media (max-width: 480px) {
+  .vcNameRow.vcBtn { grid-template-columns: 1fr 22px; }
+  .vcNameRowSub { grid-column: 1; grid-row: 2; white-space: normal; }
+  .vcNameRowTick { grid-column: 2; grid-row: 1 / span 2; }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .vcFindNote.ok, :root:not([data-theme="light"]) .vcNameRowTick { color: #7fd6a0; }
+  :root:not([data-theme="light"]) .vcFindNote.ask, :root:not([data-theme="light"]) .vcNameRow.other .vcNameRowSub { color: #f0c36a; }
+  :root:not([data-theme="light"]) .vcNameRow.vcBtn.on { background: rgba(127, 214, 160, .14); border-color: #7fd6a0; }
+}
+:root[data-theme="dark"] .vcFindNote.ok, :root[data-theme="dark"] .vcNameRowTick { color: #7fd6a0; }
+:root[data-theme="dark"] .vcFindNote.ask, :root[data-theme="dark"] .vcNameRow.other .vcNameRowSub { color: #f0c36a; }
+:root[data-theme="dark"] .vcNameRow.vcBtn.on { background: rgba(127, 214, 160, .14); border-color: #7fd6a0; }

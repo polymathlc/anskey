@@ -564,7 +564,10 @@ try {
   ok('the 🎥 button glows for a student while a class is on', await S1.evaluate(() => document.getElementById('liveClassBtn').classList.contains('vcLiveNow')));
   await S1.click('#liveClassBtn');
   await until(() => S1.locator('.vcPick').isVisible());
-  ok('🪪 there is no list of names to choose from', (await S1.locator('.vcPick .vcName').count()) === 0 && !(await S1.locator('.vcTab', { hasText: 'Make-up' }).count()));
+  // 🔎 v1.262.0: the class list is there to tap, and the account's own child is chosen on it.
+  ok('🔎 the class list is there to tap (this lesson\'s children)', await until(async () => (await S1.locator('.vcPick .vcNameRow:not(.new)').count()) === 2, 10000), String(await S1.locator('.vcPick .vcNameRow').count()));
+  ok('🔎 Amy\'s own name is chosen on the list for her', await until(async () => /Amy Tan/.test(await S1.locator('.vcPick .vcNameRow.on').first().textContent().catch(() => '')), 10000));
+  ok('…and there are no Make-up or Trial tabs', !(await S1.locator('.vcTab', { hasText: 'Make-up' }).count()));
   ok('the picker names the lesson in words', /Wed 5:00pm/.test(await S1.locator('.vcPick .vcMuted').first().textContent()));
   ok('🪪 the name box is filled in with the account\'s student name', await until(async () => (await S1.locator('.vcPick .vcNameInput').inputValue()) === 'Amy Tan', 10000), await S1.locator('.vcPick .vcNameInput').inputValue());
   const confirmText = await S1.locator('.vcConfirm').textContent();
@@ -703,7 +706,20 @@ try {
   await S3.click('#liveClassBtn');
   await until(() => S3.locator('.vcPick').isVisible());
   ok('a device with no account name starts with an empty box and waits for a name', (await S3.locator('.vcPick .vcNameInput').inputValue()) === '' && await S3.locator('.vcConfirm').isDisabled());
+  // 🔎 v1.262.0: a typed name is matched to the class list as they type.
+  await S3.fill('.vcPick .vcNameInput', 'amy tn');
+  ok('🔎 a misspelt name finds the child: "Found you: Amy Tan"', /Found you: Amy Tan/.test(await S3.locator('.vcFindNote').textContent()) && /^Join as Amy Tan$/.test(await S3.locator('.vcConfirm').textContent()),
+    await S3.locator('.vcFindNote').textContent());
+  await S3.fill('.vcPick .vcNameInput', 'ethan lim');
+  ok('🔎 two children with one name wait for a tap (Join is off until then)', await S3.locator('.vcConfirm').isDisabled() && (await S3.locator('.vcPick .vcNameRow:not(.new)').count()) === 2 && /Which one are you/.test(await S3.locator('.vcFindNote').textContent()));
+  ok('…the other lesson\'s Ethan says it is a make-up', /Make-up/.test(await S3.locator('.vcPick .vcNameRow.other').first().textContent()));
+  await S3.locator('.vcPick .vcNameRow:not(.new)').first().tap();
+  ok('…a tap chooses that Ethan', /^Join as Ethan Lim$/.test(await S3.locator('.vcConfirm').textContent()) && (await S3.locator('.vcPick .vcNameRow.on').count()) === 1);
+  await S3.locator('.vcPick .vcNameRow.new').tap();
+  ok('…and "My name is not here" joins as typed', /^Join as ethan lim$/.test(await S3.locator('.vcConfirm').textContent()));
+  await shot(S3, '02b-student-find-name');
   await S3.fill('.vcPick .vcNameInput', 'Bella Koh');
+  ok('🔎 a name nowhere on the list can still join, as a new student', /could not find "Bella Koh"/.test(await S3.locator('.vcFindNote').textContent()));
   ok('the typed name is the one used', /^Join as Bella Koh$/.test(await S3.locator('.vcConfirm').textContent()));
   await S3.click('.vcConfirm');
   ok('Bella joins as a trial student on a phone', await until(async () => (await mode(S3)) === 'live', 20000));
