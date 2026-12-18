@@ -118,3 +118,11 @@ exports.ansKeyLiveClass = onRequest({
   region: 'us-central1', secrets: [openaiKey], timeoutSeconds: 30, maxInstances: 5,
   concurrency: 40, memory: '256MiB', invoker: 'public'
 }, liveClass.handler);
+
+// Robot Arena shares the Live identity check, without access to class actions,
+// model providers or secrets. A single instance advances one hosted battle.
+const { createService: createArena } = require('./arena/service');
+exports.robotArena = onRequest({
+  region: 'asia-southeast1', invoker: 'public', minInstances: 0, maxInstances: 1,
+  cpu: 1, memory: '512MiB', concurrency: 160, timeoutSeconds: 60
+}, createArena({ identify: liveClass.identify, db: getFirestore() }));
