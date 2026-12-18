@@ -16,6 +16,19 @@ const DAY = 86400000;
 // Rare, Epic and Legendary market fruits. Commons are 0 to 5.
 const rareFrom = 6;
 
+// One slot in a thousand per unowned mythical. Finishing the market must
+// never turn a spin into a guaranteed mythical. Old clients retain their
+// advertised market-only draw, and the top scorer's prize stays separate.
+const spinRules = { denominator: 1000, refund: 15 };
+function spinPick(owned, roll = randomInt) {
+  const slot = roll(spinRules.denominator);
+  const mythical = dropOnly[slot];
+  if (mythical != null && !owned.includes(mythical)) return mythical;
+  const pool = marketPool(owned);
+  const choices = pool.length ? pool : marketPool([]);
+  return choices[roll(choices.length)];
+}
+
 // The market fruits a draw can give: not owned and not a mythical.
 function marketPool(owned) {
   return ids.map((_, i) => i).filter(i => !dropOnly.includes(i) && !owned.includes(i));
@@ -53,7 +66,7 @@ function leadersOf(scores) {
 
 // Same private, server-only collection as the class state. No lesson content,
 // answers, names or email addresses in the wallet or lesson receipts.
-function createFruits(db, collection, fail, stale = () => false, clock = Date.now) {
+function createFruits(db, collection, fail, stale = () => false, clock = Date.now, spinRoll = randomInt) {
   const play=huntService(db,fail);
   const docs = db.collection(collection);
   const account = uid => docs.doc('poly-wallet-' + uid);
@@ -70,7 +83,7 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
     const mastery = ids.map((_,i)=>w.mastery?.[i]||0);
     const revision = seat ? [room.epoch,room.version,w.revision].join('/') : w.revision;
     return { balance: Math.max(0, w.net), adjustment: Math.max(0, -w.net),
-      owned: w.owned, equipped: w.equipped, revision, ids, prices, reward, drawCost, dropOnly,
+      owned: w.owned, equipped: w.equipped, revision, ids, prices, reward, drawCost, dropOnly, spinRules,
       lucky: w.lucky || 0, luckyOdds: drawOdds(w.owned), luckyDays: w.luckyDays || [],
       hunt:seat ? null : summary(w,now),
       live: !!seat, hero: w.hero || 0, mastery,
@@ -185,7 +198,19 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
     const current = view(w,seat,room);
     if (body.revision !== current.revision) fail(409,'changed','Refresh your balance and try again.');
     w.revision++;
-    if (op === 'lucky') {
+    if (op === 'spin') {
+      if (ids.every((_, i) => w.owned.includes(i))) fail(409, 'complete', 'You have every fruit.');
+      if (w.net < drawCost) fail(409, 'balance', 'Earn more Beli before spinning.');
+      const fruit = spinPick(w.owned, spinRoll);
+      const duplicate = w.owned.includes(fruit);
+      const refund = duplicate ? spinRules.refund : 0;
+      w.net -= drawCost - refund;
+      if (!duplicate) {
+        w.owned = w.owned.concat(fruit);
+        w.equipped = fruit;
+      }
+      return { spin: { fruit, duplicate, refund } };
+    } else if (op === 'lucky') {
       if (!(w.lucky > 0)) fail(409,'no_lucky','Top the day\'s live lesson scores to win a lucky draw.');
       w.lucky--;
       const pool = marketPool(w.owned);
@@ -206,7 +231,7 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
       if (!Number.isInteger(index) || index < 0 || index >= ids.length)
         fail(400, 'invalid_fruit', 'Choose a fruit.');
       const equip = op === 'equip';
-      if (!equip && dropOnly.includes(index)) fail(409,'drop_only','Mythicals only drop in battle.');
+      if (!equip && dropOnly.includes(index)) fail(409,'drop_only','Find mythical fruits in hunts or Beli spins.');
       if (equip !== w.owned.includes(index)) fail(409, 'ownership', 'Check your collection.');
       const cost = equip ? 0 : op === 'draw' ? drawCost : prices[index];
       if (cost > Math.max(0, w.net)) fail(409, 'balance', 'Earn more Beli in your live lesson.');
@@ -226,7 +251,7 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
     const control = ['toggle','assign','student'].includes(op);
     const session = control || op === 'choose' || op === 'session';
     if (control && !actor.isTeacher) fail(403,'teacher_only','Only the teacher can do that.');
-    if (!session && !['view','attack','challenge','resolve','buy','draw','equip','hero','lucky'].includes(op))
+    if (!session && !['view','attack','challenge','resolve','buy','draw','spin','equip','hero','lucky'].includes(op))
       fail(400,'invalid_op','Choose a fruit action.');
     return db.runTransaction(async tx => {
       // Read focus and permission inside the same transaction as every
@@ -295,7 +320,7 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
           w.revision++;
         } else {
           if (op==='attack') fail(409,'question_required','Choose a technique first.');
-          mutate(w,body,seat,room);
+          outcome=mutate(w,body,seat,room);
         }
         tx.set(ref,w);
         if (outcome?.result?.mode==='raid') {
@@ -310,4 +335,4 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
   }
   return { action, record, join, board };
 }
-module.exports = { createFruits, luckyPick, drawOdds, marketPool, weekOf, leadersOf, cleanBoardName };
+module.exports = { createFruits, spinPick, luckyPick, drawOdds, marketPool, weekOf, leadersOf, cleanBoardName };

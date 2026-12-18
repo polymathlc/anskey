@@ -1,9 +1,9 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createFruits } = require('../poly-fruits');
+const { createFruits, spinPick } = require('../poly-fruits');
 
-function makeShop() {
+function makeShop(spinRoll) {
   const docs = new Map();
   let queue = Promise.resolve();
   const db = {
@@ -18,7 +18,7 @@ function makeShop() {
       return result;
     }
   };
-  const fruits = createFruits(db, 'test', (_,code) => { throw Error(code); });
+  const fruits = createFruits(db, 'test', (_,code) => { throw Error(code); }, undefined, undefined, spinRoll);
   return {
     db, docs, fruits, mark: (rows, uid='student1') => fruits.record(uid, 'seat', 1, rows),
     run: (op='view', args={}, actor={uid:'student1'}) => fruits.action(actor, { op, ...args })
@@ -155,7 +155,7 @@ test('focus locks dashboard and class including stale purchases, keeps rewards a
   const {revision} = await run();
   await teacher('toggle',{enabled:false});
   await mark([right(4)]);
-  for (const op of ['view','buy','equip','hero','attack','draw']) {
+  for (const op of ['view','buy','equip','hero','attack','draw','spin']) {
     assert.deepEqual(await run(op,{index:1,revision}),{locked:true,reason:'focus'});
   }
   assert.equal((await student('session')).wallet,undefined);
@@ -243,4 +243,49 @@ test('per-student focus survives rejoin and class changes, never exposes the ros
   await teacher('student',pause);
   await teacher('student',{...pause,enabled:true});
   assert.equal((await run()).reason,'focus');
+});
+
+test('one slot per missing mythical, fixed even after collecting the market', () => {
+  const market = [...Array(22).keys(),25];
+  for (const owned of [[0], market, market.concat(23)]) {
+    const counts = [0,0,0];
+    for (let slot=0; slot<1000; slot++) {
+      const id = spinPick(owned, n => n===1000 ? slot : n-1);
+      if ([22,23,24].includes(id)) counts[id-22]++;
+      else assert.equal(id,25);
+    }
+    assert.deepEqual(counts, [1,owned.includes(23)?0:1,1]);
+  }
+});
+
+test('a spin charges only once, ignores the posted reward and does not consume lucky draws', async () => {
+  const {docs,run} = makeShop(() => 1);
+  await assert.rejects(run('spin',{revision:0, balance:999}),/balance/);
+  docs.set('poly-wallet-student1',{net:100,owned:[0],revision:2,equipped:0,lucky:1});
+  const req = {revision:2,index:24,cost:0};
+  const results = await Promise.allSettled([run('spin',req),run('spin',req)]);
+  const next=results[0].value;
+  assert.match(results[1].reason.message,/changed/);
+  assert.deepEqual(next.spin, {fruit:23,duplicate:false,refund:0});
+  assert.equal(next.equipped,23);
+  assert.equal(next.balance,50);
+  assert.equal(next.lucky,1);
+  const second=await run('spin',{revision:next.revision});
+  assert.deepEqual(second.owned,[0,23,2]);
+  assert.equal(second.balance,0);
+  assert.equal((await run()).equipped,2);
+});
+
+test('a full market converts duplicates and a full atlas prevents spending', async () => {
+  const {docs,run} = makeShop(n=>n-1);
+  const owned = [...Array(22).keys(),25];
+  docs.set('poly-wallet-student1',{net:100,owned,revision:1,equipped:4});
+  const r = await run('spin',{revision:1});
+  assert.deepEqual(r.spin,{fruit:25,duplicate:true,refund:15});
+  assert.equal(r.equipped,4);
+  assert.equal(r.balance,65);
+  const key='poly-wallet-student1';
+  docs.get(key).owned.push(22,23,24);
+  await assert.rejects(run('spin',{revision:r.revision}),/complete/);
+  assert.equal((await run()).balance,65);
 });
