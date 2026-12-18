@@ -66,14 +66,19 @@ test('a draw adds one unowned fruit until the collection is complete', async () 
   const {mark,run} = makeShop();
   await mark(Array.from({length:120},(_,i)=>right(i)));
   let w = await run();
-  while (w.owned.length < w.ids.length) {
+  while (w.owned.length < w.ids.length - w.dropOnly.length) {
     const next = await run('draw',{revision:w.revision});
     assert.equal(next.balance,w.balance-50);
     assert.equal(next.owned.length,w.owned.length+1);
     assert.ok(!w.owned.includes(next.equipped));
     w = next;
   }
-  assert.equal(new Set(w.owned).size,24);
+  assert.equal(new Set(w.owned).size,23);
+  for (const index of [22,23,24]) {
+    assert.ok(!w.owned.includes(index));
+    assert.equal(w.prices[index],null);
+    await assert.rejects(run('buy',{revision:w.revision,index}),/drop_only/);
+  }
   await assert.rejects(run('draw',{revision:w.revision}),/complete/);
 });
 
@@ -171,34 +176,43 @@ test('shared boss uses real damage, one hit per charge and mastery per fruit',as
   await student('choose',{mode:'poly'});
   await other('choose',{mode:'poly'});
   await assert.rejects(teacher('assign',{index:7,hp:-1}),/invalid_boss/);
-  await teacher('assign',{index:7,hp:55});
-  await assert.rejects(student('attack',{index:0,revision:(await run()).revision}),/not_ready/);
+  await teacher('assign',{index:7,hp:165});
+  const move={move:0,target:0};
+  await assert.rejects(student('challenge',{index:move,revision:(await run()).revision}),/not_ready/);
   await mark([1,2,3,4].map(right));
   await fruits.record('student2','seat2',1,[right(1)]);
   const w = await run();
-  await assert.rejects(student('attack',{index:1,revision:w.revision}),/locked_move/);
-  const first = await student('attack',{index:0,revision:w.revision});
-  await assert.rejects(student('attack',{index:0,revision:w.revision}),/changed/);
-  const second = await student('attack',{index:0,revision:first.revision});
-  assert.equal(second.mastery[0],30);
-  const hit = await other('attack',{index:0,revision:(await other('view')).revision});
-  assert.equal(hit.raid.hp,10);
-  assert.equal(hit.raid.charges,0);
-  const last = await student('attack',{index:1,revision:second.revision});
-  assert.equal(last.mastery[0],40);
+  await assert.rejects(student('attack',{index:0,revision:w.revision}),/question_required/);
+  await assert.rejects(student('challenge',{index:{move:1},revision:w.revision}),/locked_move/);
+  const hit=async (call,revision,j=0)=>{
+    const ask=await call('challenge',{index:{move:j},revision});
+    const {token,stem}=ask.question;
+    const q=require('../poly-cer-quiz.json').find(q=>q.stem===stem);
+    const choice=ask.question.options.indexOf(q.options[q.answer]);
+    return call('resolve',{revision:ask.revision,index:{token,choice}});
+  };
+  const first = await hit(student,w.revision);
+  await assert.rejects(hit(student,w.revision),/changed/);
+  const second = await hit(student,first.revision);
+  assert.equal(second.mastery[0],90);
+  const otherHit = await hit(other,(await other('view')).revision);
+  assert.equal(otherHit.raid.hp,30);
+  assert.equal(otherHit.raid.charges,0);
+  const last = await hit(student,second.revision,1);
+  assert.equal(last.mastery[0],120);
   assert.equal(last.raid.hp,0);
-  assert.equal(last.raid.damage,40);
+  assert.equal(last.raid.damage,120);
   assert.equal((await teacher('session')).raid.hp,0);
   await teacher('assign',{index:4,hp:200});
-  await assert.rejects(student('attack',{index:0,revision:last.revision}),/changed/);
+  await assert.rejects(hit(student,last.revision,1),/changed/);
   const next = await student('buy',{index:1,revision:(await run()).revision});
   assert.equal(next.mastery[1],0);
   assert.equal(next.raid.charges,1);
   assert.equal(next.raid.damage,0);
-  await assert.rejects(student('attack',{index:1,revision:next.revision}),/locked_move/);
+  await assert.rejects(hit(student,next.revision,1),/locked_move/);
   docs.set('main',{open:false,epoch:1});
   assert.equal((await run()).raid,null);
-  assert.equal((await run()).mastery[0],40);
+  assert.equal((await run()).mastery[0],120);
 });
 
 test('per-student focus survives rejoin and class changes, never exposes the roster', async () => {
