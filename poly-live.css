@@ -76,3 +76,4 @@
 #vcWin .pfLPerson .pfLAction { flex:none; min-width:82px; min-height:44px; }
 #vcWin .pfLPerson.pfLPaused .pfLAction { background:#e0f8f3; border-color:#78c3b4; color:#0e564c; }
 #vcWin .pfLPanel [hidden], #vcWin .pfLRoster:empty { display:none; }
+#vcWin .pfLPanel .pfLRow { gap:8px } #vcWin .pfLPanel .pfLRow .pfLHeading { margin-right:auto }
