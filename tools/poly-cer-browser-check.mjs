@@ -53,7 +53,8 @@ for(const [label,viewport] of [['desktop',{width:1100,height:800}],['phone',{wid
   await page.evaluate(({wallet,asked})=>{
     window.sent=[];
     window.PolyGame.open({wallet,request:async(op,index)=>{window.sent.push({op,index});
-      return op==='challenge'?{...wallet,question:asked.question}:wallet;}});
+      return op==='challenge'?{...wallet,question:asked.question}:op==='resolve'?{...wallet,
+        result:{mode:'refresh',correct:true,solution:'Option 3: Shadow: dark; Size: small',key:2,explain:'',hits:[],drops:[]}}:wallet;}});
   },{wallet,asked});
   await page.click('[data-do="move-0"]');
   await page.waitForSelector('.pfg-stem');
@@ -90,7 +91,10 @@ for(const [label,viewport] of [['desktop',{width:1100,height:800}],['phone',{wid
   }));
   await page.screenshot({path:path.join(out,'poly-cer-'+label+'.png'),fullPage:false});
   await page.click('[data-do="answer-2"]');
-  check(label+': answering sends the chosen option',await page.evaluate(()=>window.sent.at(-1).op==='resolve'&&window.sent.at(-1).index.choice===2));
+  await page.waitForSelector('.pfg-result');
+  check(label+': answering sends the chosen option and shows the answer',await page.evaluate(()=>
+    window.sent.some(s=>s.op==='resolve'&&s.index.choice===2) && !window.sent.some(s=>s.op==='view') &&
+    document.querySelector('.pfg-result').textContent.includes('Option 3: Shadow: dark; Size: small')));
   check(label+': no page errors',!errors.length);
   await page.close();
 }
