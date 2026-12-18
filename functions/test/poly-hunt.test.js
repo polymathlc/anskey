@@ -69,11 +69,72 @@ test('CER projection keeps the key private and rejects broken, held, scheduled a
     assert.equal(read({...sample,...patch}),null);
   }
 });
+const IMG='https://firebasestorage.googleapis.com/v0/b/mathgen--app.firebasestorage.app/o/cer-images%2Fab.png?alt=media&token=t';
+test('CER projection carries diagrams, data tables, picture and table options, never editor HTML or the key',()=>{
+  const read=q=>extract('a',q,'2026-12-18',6);
+  const mcq={type:'mcq',correctId:'c',options:[
+    {id:'a',text:'Shape: round; Colour: red'},{id:'b',text:'Shape: flat; Colour: red'},
+    {id:'c',text:'Shape: round; Colour: blue'},{id:'d',text:'Shape: flat; Colour: blue'}]};
+  const q=read({topic:'Light',blocks:[
+    {type:'text',content:'<div>Study the set-up in the diagram below.</div><div>H<sub>2</sub>O is <i>water</i>.</div>'},
+    {type:'image',url:IMG,scale:0.6,caption:'Fig. 1'},
+    {type:'table',rows:2,cols:2,data:{0:{0:'Bulb',1:'Lit?'},1:{0:'A',1:'<b>Yes</b>'}},
+      merges:[],cellStyles:{'0_0':{backgroundColor:'#eef',fontWeight:'bold'},'0_1':{backgroundColor:'url(x)'}}},
+    {type:'part',label:'(a)',content:'Which is correct?'},
+    mcq,{type:'explanation',content:'secret'},{type:'answerKey',content:'secret'}]});
+  assert.equal(q.answer,2);
+  const [text,img,table,part]=q.rich.parts;
+  assert.deepEqual(text.lines,[[{x:'Study the set-up in the diagram below.'}],[{x:'H'},{x:'2',f:'sub'},{x:'O is '},{x:'water',f:'i'},{x:'.'}]]);
+  assert.deepEqual(img,{t:'img',src:IMG,w:0.6,caption:'Fig. 1'});
+  assert.deepEqual(table.rows[0][0],{lines:[[{x:'Bulb'}]],bg:'#eef',b:1});
+  assert.deepEqual(table.rows[0][1],{lines:[[{x:'Lit?'}]]});
+  assert.deepEqual(table.rows[1][1],{lines:[[{x:'Yes',f:'b'}]]});
+  assert.deepEqual(part.lines[0][0],{x:'(a) ',f:'b'});
+  assert.deepEqual(q.rich.grid,{head:['Shape','Colour'],rows:[['round','red'],['flat','red'],['round','blue'],['flat','blue']]});
+  assert.match(q.stem,/\[diagram\] Fig\. 1/);
+  assert.ok(!/secret|<|correctId/.test(JSON.stringify(q.rich)));
+  // Picture options and bare "(n)" markers that point at a labelled diagram.
+  const pics=read({topic:'Light',blocks:[{type:'text',content:'Which one?'},{type:'image',url:IMG},
+    {type:'mcq',correctId:'b',options:[{id:'a',text:'',image:IMG},{id:'b',text:'Moon',url:IMG.replace('ab','cd')}]}]});
+  assert.deepEqual(pics.rich.options[0],[[{img:IMG}]]);
+  assert.equal(pics.rich.grid,undefined);
+  const marks=read({topic:'Light',blocks:[{type:'image',url:IMG},
+    {type:'mcq',correctId:'k2',options:['(1)','( 2 )','(3)'].map((text,n)=>({id:'k'+n,text}))}]});
+  assert.deepEqual(marks.options,['(1)','(2)','(3)']);
+  // Shared links are turned into picture links, as CER does.
+  assert.equal(read({topic:'Light',blocks:[{type:'image',url:'https://www.dropbox.com/s/x/a.png?dl=0'},mcq]}).rich.parts[0].src,
+    'https://dl.dropboxusercontent.com/s/x/a.png');
+});
+test('CER projection refuses what it cannot show whole or safely',()=>{
+  const read=q=>extract('a',q,'2026-12-18',6);
+  const mcq={type:'mcq',correctId:'a',options:[{id:'a',text:'Yes'},{id:'b',text:'No'}]};
+  const ok={topic:'Light',blocks:[{type:'text',content:'Is light a form of energy?'},mcq]};
+  assert.ok(read(ok));
+  for(const blocks of [
+    [{type:'text',content:'Look at the diagram below.'},mcq],                       // diagram missing
+    [{type:'image',url:'https://evil.example.com/a.png'},mcq],                         // unknown host
+    [{type:'image',url:'http://firebasestorage.googleapis.com/a.png'},mcq],            // not https
+    [{type:'image',url:'javascript:alert(1)'},mcq],
+    [{type:'text',content:'<script>alert(1)</script>Hi'},mcq],
+    [{type:'text',content:'<img src="https://evil.example.com/x.png" onerror="x()">'},mcq],
+    [{type:'text',content:'<iframe src="https://polymathlc.github.io"></iframe>'},mcq],
+    [{type:'text',content:'Hi'},{type:'fillblank'},mcq],                              // written part
+    [{type:'text',content:'Hi'},{type:'brandNewBlock'},mcq],                          // unknown type
+    [{type:'text',content:'Hi'},{type:'table',rows:40,cols:2,data:[]},mcq],           // too big
+    [{type:'text',content:'Hi'},{type:'mcq',correctId:'a',options:[{id:'a',text:'Yes'},{id:'b',text:'Yes'}]}],
+    [{type:'text',content:'Hi'},{type:'mcq',correctId:'a',options:[{id:'a',text:'Yes',image:'https://evil.example.com/a.png'},{id:'b',text:'No'}]}],
+    [{type:'text',content:'x'.repeat(3000)},mcq]]){
+    assert.equal(read({topic:'Light',blocks}),null,JSON.stringify(blocks[0]).slice(0,60));
+  }
+});
 test('bank questions rechecked on settlement, account and class restrictions are never cached',async()=>{
   const {call,ask,answer,docs}=setup(true);
   const a=await ask();
   assert.equal(a.question.stem,'Which one & why?');
-  assert.deepEqual(Object.keys(a.question).sort(),['mode','move','options','stem','token','topic']);
+  assert.deepEqual(Object.keys(a.question).sort(),['mode','move','options','rich','stem','token','topic']);
+  assert.deepEqual(a.question.rich,{parts:[{t:'text',lines:[[{x:'Which '},{x:'one',f:'b'},{x:' & why?'}]]}],
+    options:[[[{x:'Left'}]],[[{x:'Right'}]]]});
+  assert.ok(!JSON.stringify(a).includes('Never forward'));
   assert.equal((await call()).question,undefined);
   const row=docs.get('users/owner/questions/'+a.question.topic);
   row.holdBack=true;
@@ -83,7 +144,11 @@ test('bank questions rechecked on settlement, account and class restrictions are
   docs.get('studentAccess/student').status='revoked';
   await assert.rejects(answer(a),/paused/);
   docs.get('studentAccess/student').status='approved';
-  assert.equal((await answer(a)).result.correct,true);
+  const done=await answer(a);
+  assert.equal(done.result.correct,true);
+  assert.equal(done.result.key,1);
+  assert.equal(done.result.solution,'Option 2: Right');
+  assert.equal(done.result.explain,'');
 });
 test('stale, forged, replayed or overlapping requests cannot double settle a hit',async()=>{
   const {call,ask,answer}=setup();
@@ -177,4 +242,9 @@ test('existing owners keep their mythical and old 24-entry mastery arrays extend
   const b=await call('buy',8,25);
   assert.equal(b.mastery[25],0);
   assert.equal(b.equipped,25);
+});
+test('the server copy of option-table.js matches the page copy',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  assert.equal(fs.readFileSync(path.join(__dirname,'../option-table.js'),'utf8'),
+    fs.readFileSync(path.join(__dirname,'../../option-table.js'),'utf8'));
 });

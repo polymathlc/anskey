@@ -4,6 +4,7 @@ const { randomInt, createHash } = require('node:crypto');
 // CER app.js (b18b645), TCG_QUIZ + SCIENCE_TCG_TOPICS. Omit the flagged
 // exhaled-air item and retired secondary topics, as in _scienceTcgSources.
 const training = require('./poly-cer-quiz.json');
+const rich = require('./poly-cer-rich');
 const levels = {
   'Living and non-living things':3, Materials:3, 'Life Cycles':3, Magnets:3,
   'Plant Systems':4, 'Human Body Systems':4, 'Matter and its 3 States':4, Light:4, Heat:4,
@@ -13,17 +14,12 @@ const levels = {
   'Food Chains and Webs':6, 'Humans and the Environment':6
 };
 const grade = value => /^P[3-6]$/.test(value) ? Number(value[1]) : /^S[1-5]$/.test(value) ? 6 : 0;
-const entities = {amp:'&',nbsp:' ',lt:'<',gt:'>',quot:'"',apos:"'",rsquo:'’',lsquo:'‘',deg:'°',times:'×'};
-function plain(value) {
-  if (typeof value !== 'string' || /<(?!\/?(?:p|b|strong|i|u|em|span|br|div)\b)[a-z!/]/i.test(value)) return '';
-  return value.replace(/<\/?(?:p|b|strong|i|u|em|span|br|div)\b[^>]*>/gi, s=>/^<\/?(p|div|br)\b/i.test(s)?'\n':'')
-    .replace(/&(#\d{1,6}|#x[\da-f]{1,5}|\w+);/gi,(s,k)=>k[0]==='#' ?
-      String.fromCodePoint(Number(k.slice(1))||32) : entities[k]||s)
-    .replace(/[ \t]+/g,' ').replace(/\n+/g,'\n').trim();
-}
-
-// Whitelist complete, single-part text MCQs. Never send editor HTML, signed
-// image URLs, teacher notes, grading fields or future paper content.
+// One /cer bank question as Poly Fruits shows it: the words, diagrams, data
+// tables and picture options exactly as the author laid them out
+// (poly-cer-rich.js). Only the question side ever leaves: never the editor
+// HTML, the explanation, teacher notes, grading fields or the answer key until
+// the student has answered. A question that is more than one multiple-choice
+// answer, or that cannot be shown whole, stays in CER practice.
 function extract(id,q,day,cap) {
   if (!q || !Object.hasOwn(levels,q.topic) || levels[q.topic]>cap ||
       (q.topic2 && (!Object.hasOwn(levels,q.topic2) || levels[q.topic2]>cap)) ||
@@ -31,19 +27,20 @@ function extract(id,q,day,cap) {
       q.holdBack || (q.releaseOn && q.releaseOn>day) || q.notInSyllabus ||
       q.deleted || q.archived || q.disabled || q.flagged || q.hidden ||
       (q.status && !['approved','published','active'].includes(q.status)) ||
-      ['red','amber','error'].includes(q.autoCheck?.state) || !Array.isArray(q.blocks) ||
-      q.blocks.some(b=>!['text','mcq','explanation','commonMistake','app','video'].includes(b?.type))) return null;
-  const rows = q.blocks.filter(b=>b.type==='mcq'), mcq=rows[0];
+      ['red','amber','error'].includes(q.autoCheck?.state) || !Array.isArray(q.blocks)) return null;
+  const rows = q.blocks.filter(b=>b?.type==='mcq'), mcq=rows[0];
   if (rows.length!==1 || mcq.correctId==null || !Array.isArray(mcq.options) ||
-      mcq.options.length<2 || mcq.options.length>6 || mcq.table || mcq.options.some(o=>o?.id==null || o.image || o.url)) return null;
-  const parts = q.blocks.filter(b=>b.type==='text' && b.content).map(b=>plain(b.content));
-  const stem = parts.join('\n');
-  const options = mcq.options.map(o=>plain(o.text));
+      mcq.options.length<2 || mcq.options.length>6 || mcq.options.some(o=>!o || typeof o!=='object' || o.id==null)) return null;
   const ids = mcq.options.map(o=>o.id), answer = ids.indexOf(mcq.correctId);
-  if (answer<0 || !stem || stem.length>850 || parts.includes('') || /\b(diagram|figure|graph|table|picture|illustration)\s*(below|above|shows|\d|[a-z]\b)/i.test(stem) ||
-      new Set(ids).size!==ids.length || new Set(options).size!==options.length ||
-      options.some(s=>!s || s.length>320 || /^\(?[A-D1-6]\)?\.?$/i.test(s))) return null;
-  return { id:'bank:'+id, topic:q.topic, stem, options, answer };
+  if (answer<0 || new Set(ids).size!==ids.length) return null;
+  const body = rich.stem(q), picks = body && rich.choices(mcq);
+  if (!picks || !body.parts.length || !body.plain || body.plain.length>rich.LIMITS.textChars) return null;
+  // Words that point at a diagram or table the question does not carry: the
+  // picture is missing, so the question cannot be answered here.
+  if (!body.media && /\b(diagram|figure|graph|table|picture|illustration|chart)\s*(below|above|shows|\d|[a-z]\b)/i.test(body.words)) return null;
+  const out = { id:'bank:'+id, topic:q.topic, stem:body.plain, options:picks.plain, answer,
+    rich:{parts:body.parts, options:picks.options, ...(picks.grid?{grid:picks.grid}:{})} };
+  return JSON.stringify(out).length<=rich.LIMITS.totalChars ? out : null;
 }
 
 const signature = q => createHash('sha256').update(JSON.stringify(q)).digest('hex');
@@ -68,6 +65,7 @@ async function access(tx,db,actor,fail,now) {
 
 // Cache candidate IDs only. Re-read the selected document within the wallet
 // transaction on issue AND settlement so a hold or an edit takes effect at once.
+const PAGE=40;
 function science(db,fail) {
   const cache=new Map();
   async function candidates(bank,owner,topic,day) {
@@ -77,9 +75,9 @@ function science(db,fail) {
     const promise=(async()=>{
       let query=bank.where('topic','==',topic);
       if (old?.last) query=query.startAfter(old.last);
-      const result=await query.limit(24).get();
+      const result=await query.limit(PAGE).get();
       const entry=cache.get(key);
-      if (entry) entry.last=result.size===24?result.docs.at(-1):null;
+      if (entry) entry.last=result.size===PAGE?result.docs.at(-1):null;
       return result.docs.filter(doc=>extract(doc.id,doc.data(),day,6)).map(doc=>doc.id);
     })();
     // Don't cache a rejected query. The next pick can retry immediately.
