@@ -257,7 +257,8 @@
   }
   /* The recordings of a record that go on a worksheet at all. */
   function fileableIds(videos) {
-    return videoIds(videos).filter(function (k) { return videoRelease(videos[k]) !== 'skip'; });
+    // 🧩 v1.265.0: a part of a joined lesson is filed only as the joined video.
+    return videoIds(videos).filter(function (k) { return videoRelease(videos[k]) !== 'skip' && !joinedInto(videos[k]); });
   }
   /* The approval request Polymath Online lists (`liveClassApprovals/{job}`),
      plain data. `docs` = the worksheets the pill is on. */
@@ -271,15 +272,198 @@
       slotLabel: str(rec && rec.slotLabel).slice(0, 80),
       epoch: Math.max(0, Math.floor(Number(rec && rec.epoch) || 0)),
       docs: (Array.isArray(docs) ? docs : []).map(str).filter(function (x) { return DOC_ID_RE.test(x); }).slice(0, DOCS_MAX),
+      // 🧩 v1.265.0: how many recordings the video was joined from (1 = one recording).
+      parts: isJoin(v) ? v.joinOf.length : 1,
       at: Number(now) || Date.now()
     };
   }
   /* What the teacher's Recordings list says about a video's release. */
   function releaseWords(v) {
+    // 🧩 v1.265.0: the parts of a split lesson, and the one video made of them.
+    if (joinedInto(v)) return 'Part of a split lesson · joined into one video';
+    if (isJoin(v)) {
+      var n = v.joinOf.length + ' parts joined into one video';
+      var w = releaseWordsOf(v);
+      return w ? n + ' · ' + w : n;
+    }
+    return releaseWordsOf(v);
+  }
+  function releaseWordsOf(v) {
     var r = videoRelease(v);
     if (r === 'skip') return 'Under 30 min · not sent to students';
     if (r === 'approve') return v && v.approvedAt ? '30–60 min · approved, sent to students' : '30–60 min · waits for your ✓ Approve in Polymath Online';
     return '';
+  }
+
+  /* ---- 🧩 Split recordings joined into one video (v1.265.0) ----
+     Zhi Kai, 19 Dec 2026: "today's P5 Science recording split into two
+     because the internet connection was bad … The system should be smart
+     enough to combine split recordings and post them as one" and "make sure
+     this applies automatically to all future split lesson recordings too …
+     Keep the existing approval workflow."
+
+     When the connection drops, the recorder starts a NEW recording of the
+     same class. Every recording of one lesson time (the record's `slot`,
+     e.g. 'FRI-2') on one class day is a part of that lesson, whichever live
+     class record (epoch) it landed in. Two or more parts are joined in the
+     cloud (functions/lesson-join.js) into ONE video, filed like any other
+     recording of its whole length:
+       - the joined video sits in the first part's record, `joinOf: [ids]`;
+       - each part (and an older join it replaces) gets `joinedInto: <id>`
+         and leaves every worksheet;
+       - its release is the length rule on the WHOLE lesson (releaseFor), so a
+         59 + 50 minute lesson is sent like any lesson over an hour, and a
+         joined 40 minutes waits for ✓ Approve in Polymath Online, unless
+         every part of it was already approved (or long enough to be sent) —
+         then that approval carries over and nothing is asked twice.
+     A blip under JOIN.minPartMs (a reconnect that recorded a few seconds) is
+     left out; parts further apart than JOIN.maxGapMs are not one lesson. */
+  var JOIN = { minPartMs: 2 * 60 * 1000, maxGapMs: 90 * 60 * 1000, maxParts: 8 };
+  var JOIN_ID_RE = /^j[A-Za-z0-9_-]{1,63}$/;
+  var LIVE_PATH_RE = /^pdf-annotator\/lesson-liveclass-([A-Za-z0-9_-]{1,64})\.(webm|mp4)$/;
+
+  /* The joined video's id: 'j' + the first part's id + 'n' + how many. */
+  function joinId(partIds) {
+    var ids = (Array.isArray(partIds) ? partIds : []).map(str);
+    if (ids.length < 2 || !ids.every(function (x) { return JOB_ID_RE.test(x) && !JOIN_ID_RE.test(x); })) return '';
+    var tail = 'n' + ids.length;
+    return 'j' + ids[0].slice(0, 63 - tail.length) + tail;
+  }
+  function isJoin(v) {
+    return !!(v && typeof v === 'object' && Array.isArray(v.joinOf) && v.joinOf.length >= 2);
+  }
+  function joinedInto(v) {
+    var j = v && typeof v === 'object' ? str(v.joinedInto) : '';
+    return JOIN_ID_RE.test(j) ? j : '';
+  }
+  /* A recording's file in the bucket: { ext } when it is a live class file
+     named after this very recording, else null. */
+  function partFile(id, v) {
+    var m = LIVE_PATH_RE.exec(str(v && v.path));
+    return m && m[1] === str(id) ? { ext: m[2] } : null;
+  }
+  function endOf(v) {
+    var s = Number(v.startedAt) || 0, e = Number(v.endedAt) || 0, d = Number(v.durationMs) || 0;
+    return Math.max(e, s + d);
+  }
+
+  /* The lessons whose recording is in parts, from the teacher's recent live
+     class records ([{ epoch, slot, slotLabel, startedAt, demo, videos }]).
+     Each: { id, slot, slotLabel, day, host (epoch of the first part), ext,
+     contentType, parts: [{ id, epoch, v }], durationMs (their sum),
+     startedAt, endedAt, docs (every worksheet the parts saw), older (joins
+     of fewer parts this one replaces), done (already joined and filed as
+     such) } — oldest lesson first. */
+  function joinGroups(records, now) {
+    var t = Number(now) || Date.now();
+    var byLesson = {};
+    var joins = {};
+    (Array.isArray(records) ? records : []).forEach(function (rec) {
+      if (!rec || rec.demo || !slotParts(rec.slot)) return;
+      var epoch = Math.floor(Number(rec.epoch) || 0);
+      var videos = rec.videos && typeof rec.videos === 'object' ? rec.videos : {};
+      videoIds(videos).forEach(function (id) {
+        var v = videos[id];
+        if (isJoin(v)) { joins[id] = { id: id, epoch: epoch, v: v }; return; }
+        var started = Number(v.startedAt) || Number(rec.startedAt) || epoch;
+        if (!(started >= AT_MIN) || t - started > SWEEP_DAYS * 86400000) return;
+        if (!(Number(v.durationMs) >= JOIN.minPartMs)) return;
+        var file = partFile(id, v);
+        if (!file) return;
+        var key = str(rec.slot).toUpperCase() + '|' + classDay(started);
+        (byLesson[key] = byLesson[key] || { slot: str(rec.slot).toUpperCase(), slotLabel: str(rec.slotLabel), day: classDay(started), list: [] })
+          .list.push({ id: id, epoch: epoch, v: v, ext: file.ext, at: started });
+      });
+    });
+    var out = [];
+    Object.keys(byLesson).forEach(function (key) {
+      var L = byLesson[key];
+      var list = L.list.sort(function (a, b) { return a.at - b.at || (a.id < b.id ? -1 : 1); });
+      // Runs of parts no further apart than maxGapMs are one lesson.
+      var runs = [], run = [];
+      list.forEach(function (p) {
+        if (run.length && p.at - endOf(run[run.length - 1].v) > JOIN.maxGapMs) { runs.push(run); run = []; }
+        run.push(p);
+      });
+      if (run.length) runs.push(run);
+      runs.forEach(function (parts) {
+        if (parts.length < 2 || parts.length > JOIN.maxParts) return;
+        var ext = parts[0].ext;
+        if (!parts.every(function (p) { return p.ext === ext; })) return;   // a Chrome part and a Safari part cannot be one file
+        var ids = parts.map(function (p) { return p.id; });
+        var id = joinId(ids);
+        if (!id) return;
+        var docs = [];
+        parts.forEach(function (p) {
+          (Array.isArray(p.v.docs) ? p.v.docs : []).forEach(function (x) {
+            var d = str(x && typeof x === 'object' ? x.id : x);
+            if (DOC_ID_RE.test(d) && docs.indexOf(d) < 0) docs.push(d);
+          });
+        });
+        // Joins of some of these parts made earlier (part 3 arrived after 1 + 2 were joined).
+        var older = Object.keys(joins).filter(function (k) {
+          if (k === id) return false;
+          var of = joins[k].v.joinOf.map(str);
+          return of.some(function (x) { return ids.indexOf(x) >= 0; });
+        }).sort();
+        var made = joins[id];
+        var done = !!(made && made.v.url && made.v.joinOf.map(str).join(',') === ids.join(',') &&
+          parts.every(function (p) { return joinedInto(p.v) === id; }) &&
+          older.every(function (k) { return joinedInto(joins[k].v) === id; }));
+        out.push({
+          id: id, slot: L.slot, slotLabel: L.slotLabel, day: L.day, host: parts[0].epoch, ext: ext,
+          contentType: str(parts[0].v.type) || (ext === 'mp4' ? 'video/mp4' : 'video/webm'),
+          parts: parts.map(function (p) { return { id: p.id, epoch: p.epoch, v: p.v }; }),
+          durationMs: parts.reduce(function (n, p) { return n + Math.max(0, Math.floor(Number(p.v.durationMs) || 0)); }, 0),
+          startedAt: Number(parts[0].v.startedAt) || parts[0].at,
+          endedAt: endOf(parts[parts.length - 1].v),
+          docs: docs.slice(0, 20),
+          older: older.map(function (k) { return { id: k, epoch: joins[k].epoch }; }),
+          made: made ? { epoch: made.epoch, url: str(made.v.url) } : null,
+          done: done
+        });
+      });
+    });
+    return out.sort(function (a, b) { return a.startedAt - b.startedAt; });
+  }
+
+  /* The joined video's release under the existing rules, from the WHOLE
+     lesson's length; `approvals` = { <part id>: { state, approvedAt } } (the
+     parts' `liveClassApprovals` documents). Returns { release, approvedAt }:
+     approvedAt > 0 only for an 'approve' join whose every part was already
+     cleared for students (approved, or over an hour on its own). */
+  function joinRelease(group, approvals) {
+    var parts = group && Array.isArray(group.parts) ? group.parts : [];
+    var total = parts.reduce(function (n, p) { return n + Math.max(0, Number(p.v && p.v.durationMs) || 0); }, 0);
+    var release = releaseFor(total);
+    if (release !== 'approve') return { release: release, approvedAt: 0 };
+    var a = approvals && typeof approvals === 'object' ? approvals : {};
+    var at = 0;
+    var cleared = parts.length > 0 && parts.every(function (p) {
+      var r = videoRelease(p.v);
+      if (r === 'auto') return true;
+      var x = a[p.id];
+      if (r === 'approve' && x && x.state === 'approved') { at = Math.max(at, Number(x.approvedAt) || 1); return true; }
+      return false;
+    });
+    return { release: release, approvedAt: cleared ? (at || 1) : 0 };
+  }
+
+  /* The joined video's entry in its record's `videos` map, plain data. */
+  function joinedVideo(group, result, rel, now) {
+    if (!group || !result || typeof result.url !== 'string' || !/^https:\/\//.test(result.url)) return null;
+    var d = Math.floor(Number(result.durationMs) || 0);
+    // ffmpeg's own clock when it is near the parts' sum; the sum otherwise.
+    if (!(d > 0) || Math.abs(d - group.durationMs) > Math.max(60000, group.durationMs * 0.05)) d = group.durationMs;
+    var v = {
+      id: group.id, url: str(result.url), path: str(result.path), bytes: Math.max(0, Math.floor(Number(result.bytes) || 0)),
+      durationMs: d, startedAt: group.startedAt, endedAt: group.endedAt, type: group.contentType,
+      docs: group.docs.slice(0, 20), joinOf: group.parts.map(function (p) { return p.id; }),
+      release: rel && RELEASES.indexOf(rel.release) >= 0 ? rel.release : releaseFor(d),
+      joinedAt: Number(now) || Date.now()
+    };
+    if (rel && rel.approvedAt) v.approvedAt = rel.approvedAt;
+    return v;
   }
 
   /* The ids of a record's recordings that have a link, in a fixed order. */
@@ -398,6 +582,8 @@
       needsFiling: needsFiling, filedRecord: filedRecord, videoIds: videoIds, openDocsOf: openDocsOf,
       HOLD: HOLD, releaseFor: releaseFor, videoRelease: videoRelease, jobOf: jobOf, isHeld: isHeld, withoutHeld: withoutHeld,
       fileableIds: fileableIds, approvalRequest: approvalRequest, releaseWords: releaseWords,
+      JOIN: JOIN, joinId: joinId, isJoin: isJoin, joinedInto: joinedInto, partFile: partFile, joinGroups: joinGroups,
+      joinRelease: joinRelease, joinedVideo: joinedVideo,
       LESSON_KEY_DAYS: LESSON_KEY_DAYS, LESSON_KEYS_MAX: LESSON_KEYS_MAX, lessonKeyPlan: lessonKeyPlan, taughtToday: taughtToday
     }
   };

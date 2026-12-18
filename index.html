@@ -6194,7 +6194,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.264.0';
+var APP_VERSION = 'v1.265.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -35636,6 +35636,10 @@ async function liveClassRecSaved(job, result) {
     var field = {}; field[job.id] = video;
     await ref.set({ epoch: Number(job.epoch), slotLabel: job.slotLabel || '', videos: field }, { merge: true });
   }
+  // 🧩 v1.265.0: a recording that is another part of the same lesson (the
+  // connection dropped and the recorder started again) is joined with the
+  // earlier part(s) into one video before anything is filed.
+  try { await liveClassJoinRun({ why: 'recording' }); } catch (e) { console.warn('Split recordings could not be joined', e); }
   // 📮 v1.230.0: the CLASS decides which worksheet gets the video (its
   // lesson time → its class list on Polymath Online), not whichever
   // worksheet was on the screen. Only when that cannot be worked out (no
@@ -36033,10 +36037,26 @@ async function lcfFileNow(epoch, opts) {
   var problems = 0;
   var held = 0, skipped = 0;
   // 🎥 The videos: on the class's worksheets, off every other one they were put on.
+  var joined = 0;
   for (var i = 0; i < vids.length; i++) {
     var v = videos[vids[i]];
     var job = { id: vids[i], startedAt: Number(v.startedAt) || startedAt };
     var release = L.videoRelease(v);
+    // 🧩 v1.265.0: a part of a split lesson is on no worksheet: the ONE
+    // video joined from its parts is (filed below like any recording).
+    var into = L.joinedInto(v);
+    if (into) {
+      joined++;
+      var anywhere = plan.docs.concat((Array.isArray(v.docs) ? v.docs : []).map(function (x) { return String(x && typeof x === 'object' ? x.id : x); }));
+      for (var j1 = 0; j1 < anywhere.length; j1++) {
+        if (anywhere.indexOf(anywhere[j1]) !== j1) continue;
+        try { await liveClassDetachVideo(anywhere[j1], vids[i]); }
+        catch (e) { problems++; console.warn('A part of a joined lesson could not be taken off a worksheet', e); }
+      }
+      try { await ljApprovalJoined(vids[i], into); }
+      catch (e) { console.warn('A joined part’s approval request could not be closed', e); }
+      continue;
+    }
     // ⏳ v1.256.0: under 30 min — on no worksheet at all (taken off any).
     if (release === 'skip') {
       skipped++;
@@ -36086,7 +36106,7 @@ async function lcfFileNow(epoch, opts) {
   try { await ref.set({ filed: L.filedRecord(plan, keys, Date.now(), L.fileableIds(videos)) }, { merge: true }); }
   catch (e) { console.warn('The live class could not be marked filed', e); }
   var put = Object.keys(keys).filter(function (id) { return /^filed:/.test(keys[id]); }).length;
-  var sent = vids.length - skipped - held;
+  var sent = vids.length - skipped - held - joined;
   if (!opts.quiet && (sent || put)) {
     toast('📮 ' + (rec.slotLabel || 'The live class') + ': ' + (sent ? 'the video' + (put ? ' and the answer key are' : ' is') : 'the answer key is') +
       ' on Polymath Online under the class’s worksheet.', 5200);
@@ -36125,6 +36145,8 @@ async function liveClassFileSweep() {
   // A lesson being recorded keeps the machine to itself; try again later.
   if (typeof lessonBusy === 'function' && lessonBusy()) { lcfSweepTimer = setTimeout(liveClassFileSweep, 120000); return 0; }
   var L = window.LiveClassFiling.pure;
+  // 🧩 v1.265.0: a lesson whose recording split is joined into one video first.
+  try { await liveClassJoinRun({ why: 'sweep' }); } catch (e) { console.warn('Split recordings could not be joined', e); }
   var snap;
   try { snap = await db.collection('users').doc(currentUser.uid).collection('liveClass').orderBy('epoch', 'desc').limit(20).get(); }
   catch (e) { console.warn('Recent live classes could not be read', e); return 0; }
@@ -36138,6 +36160,161 @@ async function liveClassFileSweep() {
     catch (e) { console.warn('A past live class could not be filed', e); }
   }
   return n;
+}
+
+/* 🧩 SPLIT RECORDINGS — glue (v1.265.0). Zhi Kai, 19 Dec 2026: "today's
+   P5 Science recording split into two because the internet connection was
+   bad … The system should be smart enough to combine split recordings and
+   post them as one" — automatically, for every future split too, with the
+   approval workflow kept.
+
+   live-class-filing.js decides which recordings are parts of one lesson
+   (joinGroups: same lesson time, same day, close together) and the joined
+   video's release (joinRelease: the length rule on the whole lesson; an
+   approval of every part carries over). The cloud (ansKeyLessonJoin, see
+   functions/lesson-join.js) remuxes the parts into ONE file without
+   re-encoding. Here: ask for the join, write the joined video into the
+   first part's record and `joinedInto` on every part, close the parts'
+   approval requests, and file the records again, so every worksheet of the
+   class shows one video and Polymath Online lists one recording.
+   Teacher only; one join at a time; a failure leaves the parts exactly as
+   they were (each still on the worksheet) and is tried again on the next
+   visit or the next recording. */
+var LESSON_JOIN_ENDPOINT = 'https://us-central1-mathgen--app.cloudfunctions.net/ansKeyLessonJoin';
+var ljChain = Promise.resolve();
+var ljFailedAt = {};               // join id → when it last failed (not asked again for 10 minutes)
+var LJ_RETRY_MS = 10 * 60 * 1000;
+async function ljCall(request) {
+  var user = currentUser, appCheck = window.liveAppCheckToken;
+  if (!user || !lcfTeacher() || typeof appCheck !== 'function') throw new Error('Sign in as the teacher to join the recordings.');
+  var tokens = await Promise.all([user.getIdToken(), appCheck()]);
+  var res;
+  try {
+    res = await fetch(LESSON_JOIN_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tokens[0], 'X-Firebase-AppCheck': tokens[1] },
+      body: JSON.stringify(request)
+    });
+  } catch (e) { throw new Error('No connection to the cloud just now.'); }
+  var data = await res.json().catch(function () { return null; });
+  if (!res.ok || !data || !data.url || !data.path) throw new Error((data && data.error && data.error.message) || 'The recordings could not be joined in the cloud.');
+  return { url: lessonAssetUrl(data.url) || data.url, path: String(data.path), bytes: Number(data.bytes) || 0, durationMs: Number(data.durationMs) || 0 };
+}
+// The teacher's recent live class records, as joinGroups reads them.
+async function ljRecentRecords() {
+  var snap = await db.collection('users').doc(currentUser.uid).collection('liveClass').orderBy('epoch', 'desc').limit(20).get();
+  var out = [];
+  snap.forEach(function (doc) {
+    var x = doc.data() || {};
+    out.push({ epoch: Number(x.epoch) || Number(doc.id) || 0, slot: String(x.slot || ''), slotLabel: String(x.slotLabel || ''),
+      startedAt: Number(x.startedAt) || 0, demo: !!x.demo, videos: x.videos && typeof x.videos === 'object' ? x.videos : {} });
+  });
+  return out;
+}
+// The parts' approval requests ({ <part>: { state, approvedAt } }), for the
+// ones that waited for ✓ Approve.
+async function ljApprovals(group) {
+  var L = window.LiveClassFiling.pure;
+  var out = {};
+  for (var i = 0; i < group.parts.length; i++) {
+    var p = group.parts[i];
+    if (L.videoRelease(p.v) !== 'approve') continue;
+    try {
+      var snap = await db.collection(LCA_COLLECTION).doc(p.id).get();
+      if (snap.exists) out[p.id] = snap.data() || {};
+    } catch (e) { /* unreadable: treated as not approved, so the join is asked about */ }
+  }
+  return out;
+}
+// A part's request leaves "Recordings waiting for approval": the joined
+// video is what gets approved (or is sent) now. An approved one stays approved.
+async function ljApprovalJoined(partId, into) {
+  if (!lcfTeacher() || !/^[A-Za-z0-9_-]{1,80}$/.test(String(partId || ''))) return false;
+  var ref = db.collection(LCA_COLLECTION).doc(partId);
+  var snap = await ref.get();
+  if (!snap.exists) return false;
+  var d = snap.data() || {};
+  if (d.state !== 'waiting') return false;
+  await ref.set({ state: 'joined', joinedInto: String(into), joinedAt: Date.now() }, { merge: true });
+  return true;
+}
+async function ljJoinOne(group) {
+  var L = window.LiveClassFiling.pure;
+  var ids = group.parts.map(function (p) { return p.id; });
+  var result = group.made && group.made.url ? null : await ljCall({ type: 'join', id: group.id, ext: group.ext, contentType: group.contentType, parts: ids });
+  var host = liveClassDoc(group.host);
+  if (!host) throw new Error('The lesson’s record could not be found.');
+  if (result) {
+    var rel = L.joinRelease(group, await ljApprovals(group));
+    var v = L.joinedVideo(group, result, rel, Date.now());
+    if (!v) throw new Error('The cloud gave no usable link for the joined video.');
+    // Every part was already cleared for students: so is the whole lesson.
+    if (v.release === 'approve' && v.approvedAt) {
+      var req = L.approvalRequest(group.id, v, [], { slotLabel: group.slotLabel, epoch: group.host }, Date.now());
+      if (req) {
+        req.state = 'approved'; req.approvedAt = v.approvedAt; req.approvedBy = 'every part approved';
+        req.teacherUid = currentUser.uid;
+        await db.collection(LCA_COLLECTION).doc(group.id).set(req, { merge: true });
+      }
+    }
+    var field = {}; field[group.id] = v;
+    await host.set({ videos: field }, { merge: true });
+  }
+  // The parts, and any join of fewer of them, now belong to this video.
+  var moved = group.parts.concat(group.older);
+  var epochs = [group.host];
+  for (var i = 0; i < moved.length; i++) {
+    var ref = liveClassDoc(moved[i].epoch);
+    if (!ref) continue;
+    var mark = {}; mark[moved[i].id] = { joinedInto: group.id };
+    await ref.set({ videos: mark }, { merge: true });
+    if (epochs.indexOf(moved[i].epoch) < 0) epochs.push(moved[i].epoch);
+  }
+  // Filed again: the parts off every worksheet, the one video on the class's.
+  var ok = true;
+  for (var k = 0; k < epochs.length; k++) {
+    try { var r = await liveClassFile(epochs[k], { force: true, why: 'joined', quiet: true }); if (!r || !r.done) ok = false; }
+    catch (e) { ok = false; console.warn('A joined lesson could not be filed', e); }
+  }
+  return { ok: ok, made: !!result };
+}
+async function liveClassJoinSweep(opts) {
+  opts = opts || {};
+  if (!lcfReady() || !lcfTeacher() || !currentUser) return 0;
+  var L = window.LiveClassFiling.pure;
+  var groups;
+  try { groups = L.joinGroups(await ljRecentRecords(), Date.now()); }
+  catch (e) { console.warn('Recent live classes could not be read for joining', e); return 0; }
+  var n = 0;
+  for (var i = 0; i < groups.length; i++) {
+    var g = groups[i];
+    if (g.done) continue;
+    if (ljFailedAt[g.id] && Date.now() - ljFailedAt[g.id] < LJ_RETRY_MS) continue;
+    try {
+      if (!opts.quiet) toast('🧩 ' + (g.slotLabel || 'The live class') + ': the recording split into ' + g.parts.length + ' parts. Joining them into one video…', 5200);
+      var r = await ljJoinOne(g);
+      delete ljFailedAt[g.id];
+      n++;
+      if (!opts.quiet) {
+        var rel = L.joinRelease(g, await ljApprovals(g));
+        var mins = Math.round(g.durationMs / 60000);
+        var tail = rel.release === 'approve' && !rel.approvedAt ? ' It waits for your ✓ Approve in Polymath Online.' :
+          rel.release === 'skip' ? ' It is under 30 minutes, so it is not sent to students.' : ' Students see one video.';
+        toast('🧩 ' + (g.slotLabel || 'The live class') + ': ' + g.parts.length + ' parts joined into one ' + mins + '-minute video.' + tail + (r.ok ? '' : ' (Filing finishes on your next visit.)'), 7000);
+      }
+    } catch (e) {
+      ljFailedAt[g.id] = Date.now();
+      console.warn('The split recording could not be joined', e);
+      if (!opts.quiet) toast('🧩 ' + (g.slotLabel || 'The live class') + ': the parts could not be joined just now (' + (e && e.message || 'error') + '). They stay as separate videos; Ans Key tries again later.', 7000);
+    }
+  }
+  return n;
+}
+// One join run at a time (the sweep and a just-saved recording can meet).
+function liveClassJoinRun(opts) {
+  var run = ljChain.then(function () { return liveClassJoinSweep(opts); });
+  ljChain = run.catch(function () {});
+  return run;
 }
 
 /* 📄 EVERY LESSON LEAVES AN ANSWER KEY (v1.231.0). A live class files its
