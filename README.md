@@ -5,6 +5,13 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🧩 v1.265.0 — A lesson whose recording split is posted as one video
+
+- When the connection drops in a live class, the recorder starts a new recording, so the lesson used to reach students as two (or more) videos. Now Ans Key spots the parts of one lesson (same lesson time, same day, close together, each over 2 minutes) and the cloud joins them into **one video** (`ansKeyLessonJoin`, `functions/lesson-join.js`: ffmpeg remux, no re-encoding, so an hour joins in seconds; the clock runs on through every part and the file can be scrubbed).
+- The joined video replaces the parts on the class's worksheet, in Polymath Online and on the video list. The parts stay in 🎥 Live class → Recordings, marked as joined.
+- The approval rules are unchanged and apply to the **whole lesson's** length: over an hour is sent, 30 minutes to an hour waits for ✓ Approve in Polymath Online (unless every part was already approved, then that approval carries over), under 30 minutes is not sent. A part's own waiting request leaves the approval list.
+- It happens on its own: right after a part finishes uploading, and on every teacher visit for the last fortnight's classes (so recordings made before this version are joined too). If the join fails, the parts stay as they were and it is tried again later.
+
 ## 🎡 v1.261.0 — The name wheel's points count towards the class mission, Quick fight on or off
 
 - With **Quick fight off**, points given from the name wheel in a Lesson slot now go through the same saved award as Quick fight: the marks, the award history, the school boss damage **and the class mission** (the 7-in-a-row streak and its +5 class prize) are saved together, once. Before, a correct answer with Quick fight off never moved the mission.

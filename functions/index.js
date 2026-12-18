@@ -18,6 +18,7 @@ const { createJevService, createJevRepository } = require('./jev-service');
 const { createHeroService } = require('./hero-service');
 const { createHeroRepository } = require('./hero-repository');
 const { createLessonComposeService } = require('./lesson-compose');
+const { createLessonJoinService } = require('./lesson-join');
 const { createAccountEmailService, createFirebaseMailer } = require('./account-email');
 const { createLiveClassService } = require('./live-class');
 
@@ -78,6 +79,21 @@ exports.ansKeyLessonCompose = onRequest({
   region: 'us-central1', timeoutSeconds: 120, maxInstances: 3,
   concurrency: 10, memory: '256MiB', invoker: 'public'
 }, lessonCompose.handler);
+
+// 🧩 A live class whose recording split in two (the connection dropped and the
+// recorder started again) is joined here into ONE video: ffmpeg remuxes the
+// parts in order without re-encoding (see lesson-join.js). The parts are
+// downloaded to /tmp, which is memory, so the instance is large; it runs a
+// few times a month for a minute or two and scales to zero.
+const lessonJoin = createLessonJoinService({
+  identify: req => lessonCompose.identify(req),
+  bucket: getStorage().bucket('mathgen--app.firebasestorage.app'),
+  report: (code, error) => logger.warn(code, { message: String(error?.message || error || '').slice(0, 300), detail: String(error?.stderr || '').slice(-1200) })
+});
+exports.ansKeyLessonJoin = onRequest({
+  region: 'us-central1', timeoutSeconds: 1800, maxInstances: 1,
+  concurrency: 1, memory: '16GiB', cpu: 4, invoker: 'public'
+}, lessonJoin.handler);
 
 // ✉ A student's account email, changed by the teacher and verified by the
 // student (v1.194.0). The verification email is sent by Firebase Auth's own

@@ -326,7 +326,7 @@ test('⏳ the approval request Polymath Online lists is plain, checked data', ()
   const req = L.approvalRequest('job_1', { url: 'https://v/b', durationMs: 42 * MIN + 0.5, startedAt: 5 },
     ['ws1', 'bad id!', 'ws2'], { slotLabel: 'Sat 10:00am · P6 Math', epoch: 7 }, 99);
   assert.deepEqual(req, { v: 1, job: 'job_1', url: 'https://v/b', durationMs: 42 * MIN, startedAt: 5,
-    slotLabel: 'Sat 10:00am · P6 Math', epoch: 7, docs: ['ws1', 'ws2'], at: 99 });
+    slotLabel: 'Sat 10:00am · P6 Math', epoch: 7, docs: ['ws1', 'ws2'], parts: 1, at: 99 });
   assert.equal(L.approvalRequest('bad job!', { url: 'u' }, [], {}, 1), null);
   assert.equal(L.approvalRequest('job_1', { url: '' }, [], {}, 1), null);
   assert.match(L.releaseWords({ release: 'skip' }), /not sent to students/);
@@ -351,4 +351,149 @@ test('⏳ the glue: decided when saved, held pills hidden from students everywhe
   assert.match(html, /lcaReadDoc\(d\);/, 'the approvals are read with the worksheet');
   assert.match(html, /if \(lcaApprovedChanged && !kwGuessActive && !editingId\) \{ lcaApprovedChanged = false; renderAllOverlays\(\); \}/,
     'an approval alone redraws the open worksheet');
+});
+
+// ---- 🧩 v1.265.0: a lesson whose recording split is joined into ONE video ----
+// Zhi Kai, 19 Dec 2026: "today's P5 Science recording split into two because the internet
+// connection was bad. The parts are 59:24 and 49:58, and both have been approved for students.
+// The system should be smart enough to combine split recordings and post them as one" — "make sure
+// this applies automatically to all future split lesson recordings too … Keep the existing
+// approval workflow."
+const JNOW = sg('2026-12-19T02:00:00');
+const part = (epoch, startedAt, mins, extra = {}) => {
+  const id = 'e' + epoch + 'p' + startedAt.toString(36);
+  return [id, { id, url: 'https://firebasestorage.googleapis.com/v0/b/x/o/' + id, path: 'pdf-annotator/lesson-liveclass-' + id + '.webm',
+    durationMs: mins * MIN, startedAt, endedAt: startedAt + mins * MIN, type: 'video/webm;codecs=vp8,opus', docs: ['p5Ws7'],
+    release: L.releaseFor(mins * MIN), ...extra }];
+};
+const record = (epoch, slot, videos, extra = {}) => ({ epoch, slot, slotLabel: 'Fri 7:00pm · P5 Science', startedAt: epoch, videos: Object.fromEntries(videos), ...extra });
+const T0 = sg('2026-12-18T19:00:00');
+const A = part(T0, T0 + 30000, 59.4);                       // 59:24
+const B = part(T0, T0 + 61 * MIN, 49 + 58 / 60);            // 49:58, after the connection came back
+
+test('🧩 today\'s P5 Science: two parts of one lesson are one join, in order', () => {
+  const groups = L.joinGroups([record(T0, 'FRI-3', [B, A])], JNOW);
+  assert.equal(groups.length, 1);
+  const g = groups[0];
+  assert.deepEqual(g.parts.map((p) => p.id), [A[0], B[0]], 'the first part first');
+  assert.equal(g.id, 'j' + A[0] + 'n2');
+  assert.equal(g.host, T0);
+  assert.equal(g.ext, 'webm');
+  assert.equal(g.contentType, 'video/webm;codecs=vp8,opus');
+  assert.equal(Math.round(g.durationMs / 1000), 59 * 60 + 24 + 49 * 60 + 58);
+  assert.deepEqual(g.docs, ['p5Ws7']);
+  assert.equal(g.done, false);
+  // The whole lesson is 1 h 49 min: sent like any lesson over an hour. Both parts were approved anyway.
+  assert.deepEqual(L.joinRelease(g, { [A[0]]: { state: 'approved', approvedAt: 5 }, [B[0]]: { state: 'approved', approvedAt: 6 } }), { release: 'auto', approvedAt: 0 });
+});
+
+test('🧩 parts in two records of the same lesson time and day (the class was opened again) are one lesson', () => {
+  const T1 = T0 + 62 * MIN;
+  const B2 = part(T1, T1 + 20000, 45);
+  const groups = L.joinGroups([record(T1, 'FRI-3', [B2]), record(T0, 'FRI-3', [A])], JNOW);
+  assert.equal(groups.length, 1);
+  assert.deepEqual(groups[0].parts.map((p) => [p.id, p.epoch]), [[A[0], T0], [B2[0], T1]]);
+  assert.equal(groups[0].host, T0, 'the joined video lives with the first part');
+});
+
+test('🧩 what is NOT joined: one recording, another lesson, another day, a blip, far apart, a demo, mixed kinds', () => {
+  assert.deepEqual(L.joinGroups([record(T0, 'FRI-3', [A])], JNOW), [], 'one recording is just a recording');
+  const other = part(T0 + 1, T0 + 70 * MIN, 50);
+  assert.deepEqual(L.joinGroups([record(T0, 'FRI-3', [A]), record(T0 + 1, 'FRI-2', [other])], JNOW), [], 'another lesson time');
+  const nextWeek = part(T0 + 7 * 86400000, T0 + 7 * 86400000 + 1000, 50);
+  assert.deepEqual(L.joinGroups([record(T0, 'FRI-3', [A]), record(T0 + 7 * 86400000, 'FRI-3', [nextWeek])], JNOW + 7 * 86400000), [], 'another day');
+  const blip = part(T0, T0 + 60 * MIN, 1.5);
+  assert.deepEqual(L.joinGroups([record(T0, 'FRI-3', [A, blip])], JNOW), [], 'a reconnect that recorded seconds is left out');
+  const three = L.joinGroups([record(T0, 'FRI-3', [A, blip, B])], JNOW);
+  assert.deepEqual(three[0].parts.map((p) => p.id), [A[0], B[0]], 'and the real parts still join around it');
+  const late = part(T0, T0 + 60 * MIN + L.JOIN.maxGapMs + MIN, 40);
+  assert.deepEqual(L.joinGroups([record(T0, 'FRI-3', [A, late])], JNOW), [], 'hours apart is not one lesson');
+  assert.deepEqual(L.joinGroups([record(T0, 'FRI-3', [A, B], { demo: true })], JNOW), [], 'never a demo');
+  assert.deepEqual(L.joinGroups([record(T0, '', [A, B])], JNOW), [], 'never without a lesson time');
+  const safari = part(T0, T0 + 61 * MIN, 50);
+  safari[1].path = safari[1].path.replace('.webm', '.mp4');
+  assert.deepEqual(L.joinGroups([record(T0, 'FRI-3', [A, safari])], JNOW), [], 'a Chrome part and a Safari part cannot be one file');
+  const foreign = part(T0, T0 + 61 * MIN, 50);
+  foreign[1].path = 'pdf-annotator/lesson-liveclass-someoneElse.webm';
+  assert.deepEqual(L.joinGroups([record(T0, 'FRI-3', [A, foreign])], JNOW), [], 'only a file named after the recording itself');
+  assert.deepEqual(L.joinGroups([record(T0, 'FRI-3', [A, B])], T0 + (L.SWEEP_DAYS + 1) * 86400000), [], 'not looked at after the sweep window');
+});
+
+test('🧩 joined once: done; a third part later makes a new join that replaces the first', () => {
+  const g = L.joinGroups([record(T0, 'FRI-3', [A, B])], JNOW)[0];
+  const v = L.joinedVideo(g, { url: 'https://firebasestorage.googleapis.com/v0/b/x/o/j', path: 'pdf-annotator/lesson-liveclass-' + g.id + '.webm', bytes: 9, durationMs: g.durationMs + 800 }, { release: 'auto', approvedAt: 0 }, 77);
+  assert.deepEqual(v.joinOf, [A[0], B[0]]);
+  assert.equal(v.release, 'auto');
+  assert.equal(v.durationMs, g.durationMs + 800, 'ffmpeg\'s clock when it is close to the parts\' sum');
+  assert.equal(L.joinedVideo(g, { url: 'https://x/y', durationMs: 5 }, null, 1).durationMs, g.durationMs, 'the sum when it is not');
+  assert.equal(L.joinedVideo(g, { url: 'javascript:alert(1)' }, null, 1), null);
+  assert.ok(L.isJoin(v));
+  const joinedA = [A[0], { ...A[1], joinedInto: g.id }], joinedB = [B[0], { ...B[1], joinedInto: g.id }];
+  const after = L.joinGroups([record(T0, 'FRI-3', [joinedA, joinedB, [g.id, v]])], JNOW);
+  assert.equal(after.length, 1);
+  assert.equal(after[0].done, true, 'nothing more to do');
+  // The connection dropped once more: part 3.
+  const C = part(T0, T0 + 112 * MIN, 8);
+  const again = L.joinGroups([record(T0, 'FRI-3', [joinedA, joinedB, [g.id, v], C])], JNOW)[0];
+  assert.equal(again.id, 'j' + A[0] + 'n3');
+  assert.equal(again.done, false);
+  assert.deepEqual(again.parts.map((p) => p.id), [A[0], B[0], C[0]], 'always joined from the original recordings');
+  assert.deepEqual(again.older, [{ id: g.id, epoch: T0 }], 'the two-part join is replaced');
+  // Filing: a part (or an older join) is never on a worksheet on its own.
+  const vids = Object.fromEntries([joinedA, joinedB, [g.id, v]]);
+  assert.deepEqual(L.fileableIds(vids), [g.id]);
+  assert.match(L.releaseWords(joinedA[1]), /joined into one video/);
+  assert.match(L.releaseWords(v), /^2 parts joined into one video/);
+  assert.equal(L.approvalRequest(g.id, v, ['p5Ws7'], { slotLabel: 'x', epoch: T0 }, 1).parts, 2, 'Polymath Online can say it was joined');
+});
+
+test('🧩 the approval workflow is kept: the length rule on the whole lesson, an approval of every part carries over', () => {
+  const short1 = part(T0, T0 + 1000, 20), short2 = part(T0, T0 + 22 * MIN, 25);   // 45 min in all
+  const g = L.joinGroups([record(T0, 'FRI-3', [short1, short2])], JNOW)[0];
+  assert.deepEqual(L.joinRelease(g, {}), { release: 'approve', approvedAt: 0 }, '45 minutes waits for ✓ Approve, though each part alone was never sent');
+  const half1 = part(T0, T0 + 1000, 35), half2 = part(T0, T0 + 36 * MIN, 20);       // 55 min: one approved part, one short part
+  const h = L.joinGroups([record(T0, 'FRI-3', [half1, half2])], JNOW)[0];
+  assert.deepEqual(L.joinRelease(h, { [half1[0]]: { state: 'approved', approvedAt: 9 } }), { release: 'approve', approvedAt: 0 },
+    'a part nobody checked: the joined video is asked about');
+  const ok1 = part(T0, T0 + 1000, 31), ok2 = part(T0, T0 + 33 * MIN, 32);          // 63 min, both approved → auto anyway
+  assert.equal(L.joinRelease(L.joinGroups([record(T0, 'FRI-3', [ok1, ok2])], JNOW)[0], {}).release, 'auto', 'over an hour in all: sent');
+  // Two approved parts of a 50-minute lesson: approved, nothing asked twice.
+  const fake = { parts: [{ id: 'a', v: { durationMs: 31 * MIN, release: 'approve' } }, { id: 'b', v: { durationMs: 19 * MIN, release: 'skip' } }] };
+  assert.deepEqual(L.joinRelease(fake, { a: { state: 'approved', approvedAt: 4 } }), { release: 'approve', approvedAt: 0 }, 'a short unchecked part still asks');
+  const both = { parts: [{ id: 'a', v: { durationMs: 31 * MIN, release: 'approve' } }, { id: 'b', v: { durationMs: 25 * MIN, release: 'approve' } }] };
+  assert.deepEqual(L.joinRelease(both, { a: { state: 'approved', approvedAt: 4 }, b: { state: 'approved', approvedAt: 8 } }), { release: 'approve', approvedAt: 8 });
+  assert.deepEqual(L.joinRelease(both, { a: { state: 'approved', approvedAt: 4 }, b: { state: 'waiting' } }), { release: 'approve', approvedAt: 0 });
+});
+
+test('🧩 the join id is the first part\'s, never a recording\'s, always short enough', () => {
+  assert.equal(L.joinId(['e1p2', 'e1p3']), 'je1p2n2');
+  assert.equal(L.joinId(['e1p2']), '', 'one part is no join');
+  assert.equal(L.joinId(['je1p2n2', 'e1p3']), '', 'never a join of a join');
+  assert.ok(L.joinId(['e' + '9'.repeat(70), 'e1']).length <= 64);
+  assert.equal(L.joinedInto({ joinedInto: 'je1p2n2' }), 'je1p2n2');
+  assert.equal(L.joinedInto({ joinedInto: '../x' }), '');
+  assert.deepEqual(L.partFile('e1p2', { path: 'pdf-annotator/lesson-liveclass-e1p2.webm' }), { ext: 'webm' });
+  assert.equal(L.partFile('e1p2', { path: 'pdf-annotator/lesson-ws1-e1p2.webm' }), null, 'only live class recordings');
+});
+
+test('🧩 the glue: joined before filing, parts off every worksheet, their requests closed, one join at a time', () => {
+  const g = section('/* 🧩 SPLIT RECORDINGS — glue', '/* 📄 EVERY LESSON LEAVES AN ANSWER KEY');
+  assert.match(g, /var LESSON_JOIN_ENDPOINT = 'https:\/\/us-central1-mathgen--app\.cloudfunctions\.net\/ansKeyLessonJoin';/);
+  assert.match(g, /type: 'join', id: group\.id, ext: group\.ext, contentType: group\.contentType, parts: ids/);
+  assert.match(g, /L\.joinRelease\(group, await ljApprovals\(group\)\)/, 'the approval rules decide the release');
+  assert.match(g, /req\.state = 'approved'/, 'an approval of every part carries over');
+  assert.match(g, /mark\[moved\[i\]\.id\] = \{ joinedInto: group\.id \}/);
+  assert.match(g, /liveClassFile\(epochs\[k\], \{ force: true, why: 'joined', quiet: true \}\)/, 'every record involved is filed again');
+  assert.match(g, /state: 'joined', joinedInto: String\(into\)/, 'a part leaves Recordings waiting for approval');
+  assert.match(g, /if \(d\.state !== 'waiting'\) return false;/, 'an approved request is never touched');
+  assert.match(g, /ljChain = run\.catch/, 'one join at a time');
+  assert.match(g, /ljFailedAt\[g\.id\] = Date\.now\(\)/, 'a failure leaves the parts as they are and is tried later');
+  const file = section('async function lcfFileNow(', '/* A class has just ended');
+  assert.match(file, /var into = L\.joinedInto\(v\);[\s\S]*?liveClassDetachVideo\(anywhere\[j1\], vids\[i\]\)[\s\S]*?continue;/, 'a part is taken off every worksheet');
+  assert.ok(file.indexOf('L.joinedInto(v)') < file.indexOf("release === 'skip'"), 'before the length rules');
+  const sweep = section('async function liveClassFileSweep(', '/* 🧩 SPLIT RECORDINGS');
+  assert.match(sweep, /await liveClassJoinRun\(\{ why: 'sweep' \}\)/, 'every visit: joined first (today\'s video included)');
+  const saved = section('async function liveClassRecSaved(', 'async function liveClassRecordings(');
+  assert.ok(saved.indexOf("liveClassJoinRun({ why: 'recording' })") > 0 && saved.indexOf("liveClassJoinRun({ why: 'recording' })") < saved.indexOf('liveClassFile(job.epoch'),
+    'a new part is joined before it is filed');
 });

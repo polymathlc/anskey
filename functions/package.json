@@ -13,6 +13,7 @@
     "gaxios@6.7.1": { "uuid": "11.1.1" }
   },
   "dependencies": {
+    "@ffmpeg-installer/ffmpeg": "1.1.0",
     "firebase-admin": "14.4.0",
     "firebase-functions": "7.4.0",
     "ws": "8.21.3"

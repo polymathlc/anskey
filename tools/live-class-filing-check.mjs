@@ -346,6 +346,120 @@ ok('★ a page still to be done takes the mark off again', done.unmark.join() ==
 ok('half answered: nothing written', done.half === 0);
 ok('the teacher is told in words', done.toasts.length === 2 && /moves on to worksheet 5/.test(done.toasts[0]), JSON.stringify(done.toasts));
 
+/* ---- 🧩 v1.265.0: a lesson whose recording split is posted as ONE video ----
+   Zhi Kai, 19 Dec 2026: "today's P5 Science recording split into two because
+   the internet connection was bad. The parts are 59:24 and 49:58, and both
+   have been approved for students. The system should be smart enough to
+   combine split recordings and post them as one" — for every future split too,
+   with the approval workflow kept. The cloud join is faked (its real ffmpeg is
+   checked in functions/test/lesson-join.test.js); everything else is the app's. */
+const split = await page.evaluate(async () => {
+  const fsd = window.__fs;
+  const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  const NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const started = Date.now() - 5 * 3600000;                    // a lesson earlier today
+  const wd = new Date(started).getDay();
+  const slot = DAYS[wd] + '-3';
+  const MIN = 60000;
+  const mkPdf = async () => { const d = await PDFLib.PDFDocument.create(); d.addPage([595, 842]); return d.save(); };
+  window.__files.set('pdf-annotator/p5-ws7.pdf', await mkPdf());
+  window.__files.set('pdf-annotator/p5-ws8.pdf', await mkPdf());
+  const course = { id: 'p5sci', title: 'P5 Science', level: 'P5', subject: 'science', day: NAMES[wd], slot: 2, worksheetIds: ['p5Ws7', 'p5Ws8'], currentIndex: 0, clockAt: Date.now() };
+  fsd.set('onlineCourses/p5sci', course);
+  onlineCoursesRaw = Object.assign({}, onlineCoursesRaw, { p5sci: JSON.parse(JSON.stringify(course)) });
+  onlineCoursesRecompute();
+  // Both parts on the worksheet already, each held (30–60 min) and each ✓ Approved in Polymath Online.
+  const part = (id, at, ms) => ({ id, url: window.__urlOf('pdf-annotator/lesson-liveclass-' + id + '.webm'), path: 'pdf-annotator/lesson-liveclass-' + id + '.webm',
+    durationMs: ms, startedAt: at, endedAt: at + ms, type: 'video/webm;codecs=vp8,opus', docs: ['p5Ws7'], release: 'approve' });
+  const epoch = started;
+  const A = 'e' + epoch + 'p' + (started + 4000).toString(36), B = 'e' + epoch + 'p' + (started + 61 * MIN).toString(36);
+  const pa = part(A, started + 4000, (59 * 60 + 24) * 1000), pb = part(B, started + 61 * MIN, (49 * 60 + 58) * 1000);
+  const pill = (v, y) => ({ id: 'pill' + y, page: 1, type: 'video', x: 8, y, w: 150, h: 32, url: v.url, label: '🎥 Live class', liveClassVideo: 'lc:' + v.id, ts: v.startedAt, liveClassHold: 'approve', durationMs: v.durationMs });
+  fsd.set('pdfAnnotator/p5Ws7', { name: 'P5 Dec WS 7', storagePath: 'pdf-annotator/p5-ws7.pdf', ownerUid: 'teacher', onlineCourseId: 'p5sci',
+    annotations: JSON.stringify([pill(pa, 8), pill(pb, 48), { id: 'w1', page: 1, type: 'pen', points: [{ x: 10, y: 10 }, { x: 50, y: 50 }], color: '#c00', width: 2 }]),
+    liveClassApproved: { [A]: { at: 1, by: 'admin' }, [B]: { at: 2, by: 'admin' } } });
+  fsd.set('pdfAnnotator/p5Ws8', { name: 'P5 Dec WS 8', storagePath: 'pdf-annotator/p5-ws8.pdf', ownerUid: 'teacher', onlineCourseId: 'p5sci', annotations: '[]' });
+  fsd.set('liveClassApprovals/' + A, { v: 1, job: A, url: pa.url, docs: ['p5Ws7'], state: 'approved', approvedAt: 11 });
+  fsd.set('liveClassApprovals/' + B, { v: 1, job: B, url: pb.url, docs: ['p5Ws7'], state: 'approved', approvedAt: 12 });
+  fsd.set('users/teacher/liveClass/' + epoch, { v: 2, epoch, slot, slotLabel: 'P5 Science', startedAt: started, endedAt: started + 112 * MIN,
+    videos: { [A]: pa, [B]: pb }, filed: { v: 1, at: 1, videos: [A, B], why: 'class-current', courses: ['p5sci'], docs: ['p5Ws7'], keys: {} } });
+
+  // The cloud join, faked at the network: it gets the parts and answers with one file.
+  const calls = [];
+  window.__realFetch = window.__realFetch || window.fetch;
+  window.fetch = async (url, init) => {
+    if (String(url) !== LESSON_JOIN_ENDPOINT) return window.__realFetch(url, init);
+    const body = JSON.parse(init.body);
+    calls.push({ body, auth: init.headers.Authorization, app: init.headers['X-Firebase-AppCheck'] });
+    const out = 'pdf-annotator/lesson-liveclass-' + body.id + '.webm';
+    window.__files.set(out, new Uint8Array([26, 69, 223, 163]));
+    return new Response(JSON.stringify({ path: out, url: window.__urlOf(out), bytes: 4, durationMs: (59 * 60 + 24 + 49 * 60 + 58) * 1000 + 700 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  currentUser = { uid: 'teacher', email: ADMIN_EMAIL, isAnonymous: false, getIdToken: async () => 'id-token' };
+  window.liveAppCheckToken = async () => 'app-token';
+  lcfSweptFor = '';
+  const toastsBefore = (window.__toasts || []).length;
+
+  const swept = await liveClassFileSweep();                     // the teacher's next visit
+  const rec = fsd.get('users/teacher/liveClass/' + epoch);
+  const joinId = 'j' + A + 'n2';
+  const anns = JSON.parse(fsd.get('pdfAnnotator/p5Ws7').annotations);
+  const vids = anns.filter((a) => a.type === 'video');
+  const shown = lcaShown(anns, fsd.get('pdfAnnotator/p5Ws7').liveClassApproved || {});
+  const callsAfterFirst = calls.length;
+  await liveClassJoinRun({});                                   // and once more: nothing to do
+  return {
+    swept, calls, callsAfterFirst, callsAfterSecond: calls.length, joinId, A, B,
+    joined: rec.videos[joinId] || null, partA: rec.videos[A], partB: rec.videos[B], filed: rec.filed,
+    pills: vids.map((a) => ({ job: a.liveClassVideo, url: a.url, hold: a.liveClassHold || '', dur: a.durationMs })),
+    shown: shown.filter((a) => a.type === 'video').length, pen: anns.some((a) => a.id === 'w1'),
+    lcaA: fsd.get('liveClassApprovals/' + A).state, lcaB: fsd.get('liveClassApprovals/' + B).state, lcaJoin: fsd.get('liveClassApprovals/' + joinId) || null,
+    other: JSON.parse(fsd.get('pdfAnnotator/p5Ws8').annotations).length,
+    toasts: (window.__toasts || []).slice(toastsBefore), epoch, started, slot
+  };
+});
+ok('🧩 the split lesson goes to the cloud once, both parts in order, as the teacher', split.callsAfterFirst === 1 && JSON.stringify(split.calls[0].body.parts) === JSON.stringify([split.A, split.B]) &&
+  split.calls[0].body.type === 'join' && split.calls[0].body.id === split.joinId && split.calls[0].body.ext === 'webm' && split.calls[0].auth === 'Bearer id-token' && split.calls[0].app === 'app-token', JSON.stringify(split.calls));
+ok('🧩 the joined video is in the lesson\'s record: both parts, the whole length, sent like any lesson over an hour',
+  !!split.joined && JSON.stringify(split.joined.joinOf) === JSON.stringify([split.A, split.B]) && split.joined.release === 'auto' &&
+  Math.abs(split.joined.durationMs - (109 * 60 + 22) * 1000) < 2000 && /lesson-liveclass-j/.test(decodeURIComponent(split.joined.url)), JSON.stringify(split.joined));
+ok('🧩 each part says it was joined into it', split.partA.joinedInto === split.joinId && split.partB.joinedInto === split.joinId, JSON.stringify([split.partA.joinedInto, split.partB.joinedInto]));
+ok('🧩 the worksheet now has ONE video — the joined one, not held — and its own writing stays',
+  split.pills.length === 1 && split.pills[0].job === 'lc:' + split.joinId && split.pills[0].hold === '' && split.shown === 1 && split.pen &&
+  Math.abs(split.pills[0].dur - (109 * 60 + 22) * 1000) < 2000, JSON.stringify(split.pills));
+ok('🧩 the parts\' approvals stay as they were (approved), nothing is asked again', split.lcaA === 'approved' && split.lcaB === 'approved' && split.lcaJoin === null, JSON.stringify([split.lcaA, split.lcaB, split.lcaJoin]));
+ok('🧩 the record is filed with the joined video, and the next worksheet is untouched', split.filed && split.filed.videos.join() === split.joinId && split.other === 0, JSON.stringify(split.filed));
+ok('🧩 the teacher is told, and a second run does not join again', split.callsAfterSecond === 1 && split.toasts.some((t) => /2 parts joined into one 109-minute video\. Students see one video\./.test(t)), JSON.stringify(split.toasts));
+
+// A 20 + 25 minute lesson (neither part ever sent): the joined 45 minutes waits for ✓ Approve.
+const short = await page.evaluate(async (s) => {
+  const fsd = window.__fs;
+  const MIN = 60000;
+  const started = s.started + 3 * 3600000 > Date.now() ? s.started - 2 * 86400000 : s.started;
+  const wd = new Date(started).getDay();
+  const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  const NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const course = { id: 'p4sci', title: 'P4 Science', level: 'P4', subject: 'science', day: NAMES[wd], slot: 0, worksheetIds: ['p5Ws8'], currentIndex: 0, clockAt: Date.now() };
+  fsd.set('onlineCourses/p4sci', course);
+  onlineCoursesRaw = Object.assign({}, onlineCoursesRaw, { p4sci: JSON.parse(JSON.stringify(course)) });
+  onlineCoursesRecompute();
+  const epoch = started + 1;
+  const mk = (id, at, mins, release) => ({ id, url: window.__urlOf('pdf-annotator/lesson-liveclass-' + id + '.webm'), path: 'pdf-annotator/lesson-liveclass-' + id + '.webm',
+    durationMs: mins * MIN, startedAt: at, endedAt: at + mins * MIN, type: 'video/webm;codecs=vp8,opus', docs: ['p5Ws8'], release });
+  const C = 'e' + epoch + 'pc1', D = 'e' + epoch + 'pd2';
+  fsd.set('users/teacher/liveClass/' + epoch, { v: 2, epoch, slot: DAYS[wd] + '-1', slotLabel: 'P4 Science', startedAt: started, endedAt: started + 50 * MIN,
+    videos: { [C]: mk(C, started + 1000, 20, 'skip'), [D]: mk(D, started + 22 * MIN, 25, 'skip') } });
+  const n = await liveClassJoinRun({});
+  const joinId = 'j' + C + 'n2';
+  const rec = fsd.get('users/teacher/liveClass/' + epoch);
+  const anns = JSON.parse(fsd.get('pdfAnnotator/p5Ws8').annotations);
+  return { n, joined: rec.videos[joinId] || null, pills: anns.filter((a) => a.type === 'video').map((a) => ({ job: a.liveClassVideo, hold: a.liveClassHold || '' })),
+    lca: fsd.get('liveClassApprovals/' + joinId) || null, joinId };
+}, split);
+ok('🧩 a joined 45 minutes is filed under the same rule: on the worksheet, held, and listed for ✓ Approve',
+  short.n === 1 && short.joined && short.joined.release === 'approve' && short.pills.length === 1 && short.pills[0].job === 'lc:' + short.joinId && short.pills[0].hold === 'approve' &&
+  short.lca && short.lca.state === 'waiting' && short.lca.parts === 2, JSON.stringify(short));
+
 ok('no uncaught error', errors.length === 0, errors.join('\n      '));
 await browser.close();
 console.log('\nlive-class-filing-check: ' + pass + ' passed, ' + fail + ' failed');
