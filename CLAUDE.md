@@ -9,7 +9,8 @@
 - **UI** (`poly-game.js/css`): rarity legend above the atlas, rarity-bordered cards with stars, coloured rarity pills, and a one-time `revealCard()` for a fruit just gained by buy, Random draw, Lucky draw or hunt drop (`fresh`).
 - Ans Key **v1.263.0** (#310 shipped under the v1.262.0 that #309 also used).
 - **No odds, prices, power or indices changed** (server `functions/poly-fruits.js` untouched), so no student loses a fruit. Cache stamps: anskey `hero-api.js` loads with `?v=4`; cer `poly-hub.js` loads with `?v=4`, `tour.js` loads `poly-hub.*?v=3`.
-## 🧪 Poly Fruits shows /cer bank questions whole (v1.263.0, 18 Dec 2026)
+
+## 🧪 Poly Fruits shows /cer bank questions whole (v1.264.0, 18 Dec 2026)
 
 - Zhi Kai: "In Poly Fruits, the CER system must be synced with https://polymathlc.github.io/cer. That is my system for generating questions from the question bank. The questions must include images and other content from that system, not just random text questions."
 - **Source**: unchanged and live: `users/{teacher}/questions` in mathgen--app (the /cer bank), read by the server with the Admin SDK (`functions/poly-science.js`). A new or edited bank question shows with no copying; no Firestore rules change. Who gets bank questions is unchanged (`access()`): office students with Science, families with an approved Science child, the teacher. Guests and accounts without Science still get the built-in deck.
