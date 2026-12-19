@@ -99,6 +99,7 @@ jobs:
           node tools/rune-door-check.mjs
           node tools/model-studio-check.mjs
           node tools/snip-pin-check.mjs
+          node tools/quick-ask-browser-check.mjs
           node tools/qr-reader-check.mjs
           node tools/guest-signin-check.mjs
           node tools/student-guide-check.mjs

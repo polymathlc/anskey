@@ -110,7 +110,7 @@ test('🔑 the teacher is told the key in one line', () => {
 });
 
 test('🔑 the pieces are wired: send → question → marker', () => {
-  const start = src.slice(src.indexOf('    function aiSendStart() {'), src.indexOf('    function paintAiSend(card) {'));
+  const start = src.slice(src.indexOf('    function aiSendStart(opts) {'), src.indexOf('    function paintAiSend(card) {'));
   assert.match(start, /c\.regen = regenOf\(raw, type, note\);/);
   assert.match(start, /var key = sentKeyWords\(c\);/);
   const send = src.slice(src.indexOf('    function sendQuestion(c, fromComposer) {'), src.indexOf('    /* ---------- 📝 Answers: everything every student sent'));

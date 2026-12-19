@@ -907,6 +907,51 @@
     #toolbarToggleBtn { padding: 9px 12px; }
     #toolbarToggleBtn .ttbLabel { display: none; }
   }
+  /* 📸 v1.268.0 — Quick ask: the teacher's one-press "screenshot a question
+     and ask the class", parked just under Hide toolbar (placeToolbarToggle
+     sets its top). Teacher only, shown by quickAskPaint. While a box is being
+     drawn it sits ABOVE the drag layer (#snipLayer.asking, z 4250), so the
+     second click of a double-click lands on the button — which ignores it —
+     and never on the layer as a tiny box that would cancel the ask. */
+  #quickAskBtn {
+    position: fixed;
+    top: 58px; right: 14px;
+    z-index: 59;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 15px;
+    font-family: var(--font);
+    font-size: 0.76rem;
+    font-weight: bold;
+    color: var(--ink-soft);
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    box-shadow: var(--shadow-card);
+    cursor: pointer;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+  }
+  #quickAskBtn[hidden] { display: none; }
+  #quickAskBtn:hover { background: #fff; color: var(--ink); }
+  #quickAskBtn .qaIcon { font-size: 0.95rem; line-height: 1; }
+  /* Before the class is live it stays visible (it is the teacher's), quieter. */
+  #quickAskBtn:not(.ready):not(.busy) { opacity: 0.72; }
+  /* Live: the same solid blue as Share worksheet, so it reads as a class action. */
+  #quickAskBtn.ready { background: #1565c0; border-color: #0d47a1; color: #fff; }
+  #quickAskBtn.ready:hover { background: #0d47a1; }
+  #quickAskBtn.busy { z-index: 4260; background: #17324d; border-color: #17324d; color: #fff; cursor: progress; }
+  @media (max-width: 700px) {
+    #quickAskBtn { padding: 9px 12px; }
+    #quickAskBtn .qaLabel { display: none; }
+  }
+  body.lessonScreenRec #quickAskBtn { visibility: hidden !important; }
+  @media print { #quickAskBtn { display: none !important; } }
   .toolBtn:hover { background: #F1F0EE; transform: translateY(-1px); }
   .toolBtn.active {
     background: var(--accent);
@@ -4674,6 +4719,11 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
   <span class="ttbLabel"><span class="ttbShow">Show toolbar</span><span class="ttbHide">Hide toolbar</span></span>
 </button>
 
+<!-- 📸 v1.268.0 Quick ask: screenshot a question and ask the class with the last-used Ask settings (teacher only). -->
+<button id="quickAskBtn" type="button" hidden title="Screenshot a question and ask the class" aria-label="Screenshot a question and ask the class">
+  <span class="qaIcon" aria-hidden="true">📸</span><span class="qaLabel">Ask</span>
+</button>
+
 <div id="mainRow">
 <div id="panelScrim"></div>
 <aside id="qDrawer">
@@ -6125,7 +6175,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
-<script src="live-book.js?v=1.267.0"></script>
+<script src="live-book.js?v=1.268.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6195,7 +6245,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.267.0';
+var APP_VERSION = 'v1.268.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -34635,6 +34685,7 @@ function webShareLiveChanged(st) {
   if (webShare) webShare.shareChanged(webShareLive);
   webSharePaintButton();
   if (typeof recNudgeChanged === 'function') recNudgeChanged();
+  if (typeof quickAskPaint === 'function') quickAskPaint();
 }
 function webSharePaintButton() {
   var b = $('classShareBtn');
@@ -34666,6 +34717,7 @@ function webShareRoleChanged() {
   if (b) b.style.display = teacher ? '' : 'none';
   if (webShare) webShare.roleChanged();
   webSharePaintButton();
+  if (typeof quickAskPaint === 'function') quickAskPaint();
 }
 /* ================= End web pages in Ans Key glue ================= */
 
@@ -35897,6 +35949,8 @@ function liveClassInit() {
     // the teacher is looking at.
     shareTarget: function () { return webShareTarget() || $('viewerArea'); },
     shareChanged: webShareLiveChanged,
+    // 📸 v1.268.0: the worksheet's Quick ask button follows the class.
+    askChanged: function (st) { if (typeof quickAskPaint === 'function') quickAskPaint(st); },
     openWeb: function () { webShareOpen(); },
     recorder: liveClassRecInit(),
     teacherUid: liveClassRecTeacherUid,
@@ -49117,6 +49171,13 @@ function placeToolbarToggle() {
   var right = (r ? Math.max(0, window.innerWidth - r.right) : 0) + scrollbar + 14;
   btn.style.top = Math.round(top) + 'px';
   btn.style.right = Math.round(right) + 'px';
+  // 📸 v1.268.0: Quick ask sits just under it, on the same right edge.
+  var qa = $('quickAskBtn');
+  if (qa) {
+    var h = btn.offsetHeight || 36;
+    qa.style.top = Math.round(top + h + 8) + 'px';
+    qa.style.right = Math.round(right) + 'px';
+  }
 }
 
 function syncToolbarToggle() {
@@ -49204,6 +49265,63 @@ $('toolbarToggleBtn').addEventListener('click', function () {
     toast('Toolbar hidden — press the same button to bring it back.');
   }
 });
+/* ================= 📸 Quick ask — glue (v1.268.0) =================
+   Zhi Kai: "add a screenshot shortcut on the worksheet screen under Hide
+   toolbar. When the teacher clicks it, let them select the question area,
+   then use the last-used Ask settings to ask the students directly without
+   repeating the setup." The button only PRESSES the live class's own ✨ AI
+   send (liveClass.quickAsk → aiSendStart): the drag box is snipAsk, the
+   reading is liveClassReadQuestion, the push is sendQuestion — with the type,
+   instruction, screenshot switch, "check it first" and chosen students the
+   teacher last set in the Ask tab. Teacher only (wheelTeacher() here and
+   isTeacher() in the module). No class live → a toast and the 🎥 window. */
+var quickAskStartedAt = 0;
+function quickAskTeacher() { return typeof wheelTeacher === 'function' && wheelTeacher(); }
+function quickAskPaint(st) {
+  var b = $('quickAskBtn');
+  if (!b) return;
+  var teacher = quickAskTeacher();
+  if (!st && liveClass && typeof liveClass.quickAskState === 'function') {
+    try { st = liveClass.quickAskState(); } catch (e) { st = null; }
+  }
+  var v = st || { show: teacher, ready: false, busy: '', label: '📸 Ask',
+    title: 'Start the live class first, then this screenshots a question and asks the class in one go' };
+  b.hidden = !(teacher && v.show !== false);
+  b.classList.toggle('ready', !!v.ready);
+  b.classList.toggle('busy', !!v.busy);
+  b.setAttribute('aria-busy', v.busy ? 'true' : 'false');
+  var parts = /^(\S+)\s+(.*)$/.exec(v.label || '📸 Ask') || ['', '📸', 'Ask'];
+  var icon = b.querySelector('.qaIcon'), label = b.querySelector('.qaLabel');
+  if (icon) icon.textContent = parts[1];
+  if (label) label.textContent = parts[2];
+  b.title = v.title || '';
+  b.setAttribute('aria-label', v.title || 'Screenshot a question and ask the class');
+  if (!b.hidden && typeof placeToolbarToggle === 'function') placeToolbarToggle();
+}
+function quickAskPress() {
+  if (!quickAskTeacher()) return;
+  if (!liveClass || typeof liveClass.quickAsk !== 'function' || !liveClass.isLive || !liveClass.isLive()) {
+    toast('Start the live class first (🎥 Live class), then press 📸 Ask.');
+    return;
+  }
+  if (!Array.isArray(pages) || !pages.length) { toast('Open a worksheet first, then press 📸 Ask.'); return; }
+  var now = Date.now();
+  var why = liveClass.quickAsk();
+  if (!why) quickAskStartedAt = now;
+  // A double-click: the second press is 'busy' and changes nothing. It is
+  // only explained when it comes well after the first (a real second press).
+  else if (why === 'busy' && now - quickAskStartedAt > 1200) toast(LiveClass.pure.QUICK_ASK_WORDS.busy);
+  quickAskPaint();
+}
+$('quickAskBtn').addEventListener('click', function (e) {
+  e.preventDefault();
+  e.stopPropagation();
+  quickAskPress();
+});
+// Keys pressed on it never reach the worksheet's one-letter shortcuts.
+$('quickAskBtn').addEventListener('keydown', function (e) { if (e.key !== 'Tab') e.stopPropagation(); });
+/* ================= End Quick ask glue ================= */
+
 $('favCloseBtn').addEventListener('click', function () { $('favModal').classList.remove('open'); });
 $('favDoneBtn').addEventListener('click', function () { $('favModal').classList.remove('open'); });
 $('favModal').addEventListener('click', function (e) {
@@ -49262,7 +49380,7 @@ loadAiNotePrefs();
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
 <script src="web-share.js?v=1.246.0"></script>
-<script src="live-class.js?v=1.267.0"></script>
+<script src="live-class.js?v=1.268.0"></script>
 <script>liveClassInit();</script>
 <script>webShareInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
