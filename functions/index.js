@@ -3,7 +3,7 @@
 const { initializeApp, getApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getAppCheck } = require('firebase-admin/app-check');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const { onRequest } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
@@ -19,6 +19,7 @@ const { createHeroService } = require('./hero-service');
 const { createHeroRepository } = require('./hero-repository');
 const { createLessonComposeService } = require('./lesson-compose');
 const { createLessonJoinService } = require('./lesson-join');
+const { createLessonEditService } = require('./lesson-edit');
 const { createAccountEmailService, createFirebaseMailer } = require('./account-email');
 const { createLiveClassService } = require('./live-class');
 
@@ -94,6 +95,24 @@ exports.ansKeyLessonJoin = onRequest({
   region: 'us-central1', timeoutSeconds: 1800, maxInstances: 1,
   concurrency: 1, memory: '16GiB', cpu: 4, invoker: 'public'
 }, lessonJoin.handler);
+
+// ✂️ The lesson video editor in Polymath Online (v1.34.0): Save renders the
+// teacher's edit with ffmpeg from the untouched original (kept once under
+// pdf-annotator/lesson-edits/) and writes it over the lesson's own file with
+// the same download token, so every link students already have plays the
+// edited lesson. Restore original copies the original back. See
+// lesson-edit.js. Re-encoding an hour of class takes minutes, so the instance
+// is large and may run up to an hour; it scales to zero.
+const lessonEdit = createLessonEditService({
+  identify: req => lessonCompose.identify(req),
+  bucket: getStorage().bucket('mathgen--app.firebasestorage.app'),
+  db: getFirestore(), FieldValue,
+  report: (code, error) => logger.warn(code, { message: String(error?.message || error || '').slice(0, 300), detail: String(error?.stderr || '').slice(-1200) })
+});
+exports.ansKeyLessonEdit = onRequest({
+  region: 'us-central1', timeoutSeconds: 3600, maxInstances: 2,
+  concurrency: 1, memory: '16GiB', cpu: 4, invoker: 'public'
+}, lessonEdit.handler);
 
 // ✉ A student's account email, changed by the teacher and verified by the
 // student (v1.194.0). The verification email is sent by Firebase Auth's own
