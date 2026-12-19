@@ -131,8 +131,10 @@ const liveClass = createLiveClassService({
   report: (code, error) => logger.warn(code, { message: String(error?.message || error || '').slice(0, 300) })
 });
 exports.ansKeyLiveClass = onRequest({
-  region: 'us-central1', secrets: [openaiKey], timeoutSeconds: 30, maxInstances: 5,
-  concurrency: 40, memory: '256MiB', invoker: 'public'
+  // 🛟 v1.266.2: more room at the start of a lesson, when every child joins
+  // at once. A refused or killed request reaches the browser as "no wifi".
+  region: 'us-central1', secrets: [openaiKey], timeoutSeconds: 60, maxInstances: 20,
+  concurrency: 40, memory: '512MiB', invoker: 'public'
 }, liveClass.handler);
 
 // Robot Arena shares the Live identity check, without access to class actions,

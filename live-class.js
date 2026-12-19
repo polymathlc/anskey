@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.266.1';
+  var VERSION = '1.266.2';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -6478,7 +6478,7 @@
       var m = (e && e.message) || String(e || '');
       if (/permission|notallowed/i.test(m)) return new Error('The camera or microphone was blocked. Allow them for this site in the browser settings, then try again.');
       // 🛟 v1.266.1: say what really failed, so 'check the wifi' is never the whole story.
-      if (/could not establish|signal|websocket|timeout|failed to fetch|network/i.test(m)) return new Error('Could not connect to the video class. Check the wifi and try again. (' + m.slice(0, 160) + ')');
+      if (/could not establish|signal|websocket|timeout|failed to fetch|network/i.test(m)) return new Error(((typeof navigator !== 'undefined' && navigator.onLine === false) ? 'This device is offline. Check the wifi and try again.' : 'The video service did not let this device in. Your internet is working; wait a few seconds and try again.') + ' (' + m.slice(0, 160) + ')');
       return e instanceof Error ? e : new Error(m || 'The class could not be joined.');
     }
 
