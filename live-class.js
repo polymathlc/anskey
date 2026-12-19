@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.267.0';
+  var VERSION = '1.268.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -1374,6 +1374,63 @@
   }
   // Whether a designed question goes out at once or waits in the composer.
   // A fill-in-the-blanks always waits: the teacher chooses the blanks.
+  /* 📸 v1.268.0 — Quick ask: the worksheet's own "screenshot and ask" button.
+     Zhi Kai, 19 Dec 2026: "add a screenshot shortcut on the worksheet screen
+     under Hide toolbar. When the teacher clicks it, let them select the
+     question area, then use the last-used Ask settings to ask the students
+     directly without repeating the setup."
+     It is NOT a second way to ask: the press goes through the ✨ AI send
+     flow itself (aiSendStart), which already takes the type, the
+     instruction, the screenshot switch, "check it first" and the chosen
+     students from the prefs and the composer AT THE PRESS. These helpers
+     only decide whether a press may start one, and word the button. */
+  var QUICK_ASK_WORDS = {
+    'not-teacher': 'Only the teacher can ask the class.',
+    'no-class': 'Start the live class first (🎥 Live class), then press 📸 Ask.',
+    'busy': 'Already asking — drag a box round the question, or press Esc to cancel.',
+    'unready': 'Asking from the worksheet is not available on this device.',
+    'cancelled': '📸 Nothing picked — no question was sent.'
+  };
+  // '' when a press may start; otherwise why not (a QUICK_ASK_WORDS key).
+  // The order matters: a student is never told about a class, and a busy
+  // ask is reported before "no class" so a double press never reads as an error.
+  function quickAskWhy(ctx) {
+    var c = ctx || {};
+    if (!c.teacher) return 'not-teacher';
+    if (c.busy) return 'busy';
+    if (!c.live) return 'no-class';
+    if (!c.ready) return 'unready';
+    return '';
+  }
+  // What a press will do, in one line, from the settings it will use.
+  function quickAskTitle(prefs, name) {
+    var p = prefs || {};
+    var who = oneLine(name, 30) || 'Chung GPT';
+    var type = aiSendTypeClean(p.aiSendType);
+    var parts = ['📸 Screenshot a question and ask the class'];
+    parts.push(type === 'auto' ? AI_SEND_LABEL.auto + ' (as printed)' : AI_SEND_LABEL[type]);
+    parts.push(p.aiSendShot === false ? '🙈 screenshot kept from students' : '📸 students see the screenshot');
+    if (aiSendNoteClean(p.aiSendNote)) parts.push('🎯 your instruction');
+    parts.push(aiSendWaits(type, p.aiReview === true) ? 'you check it before it goes' : who + ' sends it straight out');
+    return parts.join(' · ');
+  }
+  // The button's state: hidden for anyone but the teacher, ready while a
+  // class is live, busy while a box is being drawn or the question is read.
+  function quickAskView(ctx, prefs, name) {
+    var c = ctx || {};
+    var why = quickAskWhy(c);
+    var stage = c.busy === 'read' ? 'read' : c.busy ? 'crop' : '';
+    return {
+      show: !!c.teacher,
+      ready: why === '',
+      busy: stage,
+      label: stage === 'read' ? '✨ Asking…' : stage === 'crop' ? '⬚ Pick the question' : '📸 Ask',
+      title: stage === 'crop' ? 'Drag a box round the question on the worksheet. Esc cancels.'
+        : stage === 'read' ? oneLine(name, 30) + ' is reading the question…'
+        : why === 'no-class' ? 'Start the live class first, then this screenshots a question and asks the class in one go'
+        : quickAskTitle(prefs, name)
+    };
+  }
   function aiSendWaits(type, review) { return aiSendTypeClean(type) === 'cloze' || review === true; }
   /* ---------- 🔑 A question written in class is marked against its OWN key (v1.258.0) ----------
      Zhi Kai, 16 Dec 2026: "When I regenerate a question with AI from a
@@ -4010,7 +4067,7 @@
     CHAT_RULES: CHAT_RULES, cleanChatRules: cleanChatRules, peersOpen: peersOpen, chatRulesChange: chatRulesChange, chatRuleWords: chatRuleWords, quickMsgPlace: quickMsgPlace, msgPillWords: msgPillWords,
     permAllowedHere: permAllowedHere, choosersOf: choosersOf, questionFromAi: questionFromAi,
     AI_SEND_TYPES: AI_SEND_TYPES, AI_SEND_LABEL: AI_SEND_LABEL, aiSendTypeClean: aiSendTypeClean, aiSendNoteClean: aiSendNoteClean, aiSendAsk: aiSendAsk, AI_SEND_PRESETS: AI_SEND_PRESETS, aiSendNoteHas: aiSendNoteHas, aiSendNoteAdd: aiSendNoteAdd, aiSendNoteDrop: aiSendNoteDrop,
-    privateImageRefs: privateImageRefs, studentImageRef: studentImageRef, aiSendSummary: aiSendSummary, tfIndex: tfIndex, designedQuestion: designedQuestion, aiSendWaits: aiSendWaits,
+    privateImageRefs: privateImageRefs, studentImageRef: studentImageRef, aiSendSummary: aiSendSummary, QUICK_ASK_WORDS: QUICK_ASK_WORDS, quickAskWhy: quickAskWhy, quickAskTitle: quickAskTitle, quickAskView: quickAskView, tfIndex: tfIndex, designedQuestion: designedQuestion, aiSendWaits: aiSendWaits,
     aiSendChanges: aiSendChanges, regenOf: regenOf, finalAnswers: finalAnswers, finalOf: finalOf, markKeyOf: markKeyOf, sentKeyWords: sentKeyWords,
     FIG: FIG, figureBox: figureBox, figureBoxes: figureBoxes, figurePlan: figurePlan, figureMode: figureMode, textBlocks: textBlocks, joinView: joinView,
     focusFor: focusFor, focusLeaveWords: focusLeaveWords, focusView: focusView,
@@ -7517,6 +7574,7 @@
       return S.shareTarget && S.shareTarget.getAttribute && S.shareTarget.getAttribute('data-share') === 'web' ? 'web' : 'worksheet';
     }
     function tellShare() {
+      tellAsk();
       if (typeof env.shareChanged !== 'function') return;
       try { env.shareChanged({ live: S.mode === 'live' && !!S.room && isTeacher(), kind: shareKind(), how: S.shareHow || '' }); } catch (e) {}
     }
@@ -11475,8 +11533,9 @@
        push: the answer stays on the teacher's device as for any question.
        With "check it first" on it lands in the composer instead. */
     function aiSendReady() { return typeof env.cropQuestion === 'function' && typeof env.readQuestion === 'function'; }
-    function aiSendStart() {
-      if (!isTeacher() || S.mode !== 'live' || S.aiSend || !aiSendReady()) return;
+    function aiSendStart(opts) {
+      var quick = !!(opts && opts.quick);
+      if (!isTeacher() || S.mode !== 'live' || S.aiSend || !aiSendReady()) return null;
       var epoch = S.session && S.session.epoch;
       var to = S.compose ? S.compose.to : 'all', pick = S.compose ? Object.assign({}, S.compose.pick) : {};
       // 🎯 v1.232.0: the type and the instruction are taken at the PRESS, so a
@@ -11487,13 +11546,17 @@
       S.aiSend = 'crop';
       S.aiSendType = type;
       paintSide(true);
+      tellAsk();
       var still = function () { return isTeacher() && S.mode === 'live' && S.session && S.session.epoch === epoch; };
-      Promise.resolve().then(function () { return env.cropQuestion(); }).then(function (img) {
-        if (!still() || !img) return null;
+      return Promise.resolve().then(function () { return env.cropQuestion(); }).then(function (img) {
+        if (!still()) return null;
+        // 📸 v1.268.0: Esc, a tap with no box, or a box over no page.
+        if (!img) { if (quick) say(QUICK_ASK_WORDS.cancelled); return null; }
         if (!validImage(img)) throw new Error('That part of the page is too big to send — drag a smaller box.');
         S.aiSend = 'read';
         S.aiSendImg = img;
         paintSide(true);
+        tellAsk();
         return Promise.resolve(env.readQuestion(aiSendAsk(img, type, note, shot))).then(function (raw) {
           if (!still()) return null;
           var got = designedQuestion(raw, type);
@@ -11547,13 +11610,43 @@
           });
         });
       }).catch(function (e) {
-        say('✨ AI send: ' + ((e && e.message) || e));
+        say((quick ? '📸 Ask: ' : '✨ AI send: ') + ((e && e.message) || e));
       }).then(function () {
         S.aiSend = '';
         S.aiSendImg = '';
         S.aiSendType = '';
         paintSide(true);
+        tellAsk();
       });
+    }
+    /* 📸 v1.268.0 — the worksheet's 📸 Ask button (the glue's #quickAskBtn).
+       ONE press = the ✨ AI send above with whatever the teacher last set in
+       the Ask tab, so nothing is set up twice. quickAsk answers why it did
+       not start ('' when it did); the glue toasts the words for 'no-class'
+       and the rest are said here. A second press while a box is being drawn
+       is 'busy' and changes nothing (a double-click never cancels the first). */
+    function quickAskCtx() {
+      // Before a class opens S.role is not set yet; the account is still the
+      // teacher's, so the button stays theirs (aiSendStart asks isTeacher()).
+      var teacher = role() === 'teacher' && (S.mode === 'closed' || S.role === 'teacher');
+      return { teacher: teacher, live: S.mode === 'live', busy: S.aiSend || '', ready: aiSendReady() };
+    }
+    function quickAsk() {
+      var why = quickAskWhy(quickAskCtx());
+      // 'busy' is left to the page (a double-click must not toast); the page
+      // says 'no-class' itself and opens nothing behind the teacher's back.
+      if (why === 'unready') say(QUICK_ASK_WORDS[why]);
+      if (why) return why;
+      aiSendStart({ quick: true });
+      return '';
+    }
+    function quickAskState() {
+      return quickAskView(quickAskCtx(), S.prefs, aiName());
+    }
+    // The page's button follows every change of class or ask (like tellShare).
+    function tellAsk() {
+      if (typeof env.askChanged !== 'function') return;
+      try { env.askChanged(quickAskState()); } catch (e) {}
     }
     function paintAiSend(card) {
       if (!aiSendReady()) return;
@@ -14143,6 +14236,9 @@
       shareMenu: openShareMenu,
       closeShareMenu: closeShareMenu,
       shareKind: shareKind,
+      // 📸 v1.268.0: the worksheet's one-press screenshot ask.
+      quickAsk: quickAsk,
+      quickAskState: quickAskState,
       // 🧪 demo mode
       demoHere: demoHere,
       addDemoStudent: addDemoStudent,

@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.267.0');
+  assert.equal(P.VERSION, '1.268.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.267\.0/);
+  assert.match(html, /live-class\.js\?v=1\.268\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -481,7 +481,7 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.267.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.268.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
   assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.267\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
@@ -874,7 +874,7 @@ test('🎯 AI send by type: auto reads as printed, the rest are designed, the ch
 
 test('🎯 the window: a type picker, an instruction box, and a screenshot switch', () => {
   const lc = fs.readFileSync(new URL('live-class.js', root), 'utf8');
-  const start = lc.slice(lc.indexOf('    function aiSendStart() {'), lc.indexOf('    function paintAiSend(card) {'));
+  const start = lc.slice(lc.indexOf('    function aiSendStart(opts) {'), lc.indexOf('    function paintAiSend(card) {'));
   assert.match(start, /env\.readQuestion\(aiSendAsk\(img, type, note, shot\)\)/, 'the type, instruction and screenshot choice reach the glue');
   assert.match(start, /var shot = S\.prefs\.aiSendShot !== false;/, 'the screenshot goes unless the teacher switched it off');
   assert.match(start, /designedQuestion\(raw, type\)/, 'one door from the reply');
@@ -2890,7 +2890,7 @@ test('📋 the student card and the teacher board draw question words through qT
 });
 
 test('✂ AI send sends the cut-out figures, keeps a words-only screenshot private, and falls back to the screenshot', () => {
-  const start = src.slice(src.indexOf('function aiSendStart()'), src.indexOf('function paintAiSend('));
+  const start = src.slice(src.indexOf('function aiSendStart(opts)'), src.indexOf('function paintAiSend('));
   assert.match(start, /var found = shot \? figureBoxes\(raw\) : null;/);
   assert.match(start, /cropFigures\(img, found\.boxes\)/);
   assert.match(start, /if \(how === 'figures' && !figs\) how = 'shot';/, 'a failed crop sends the screenshot, never nothing');
@@ -3162,4 +3162,80 @@ test('🎚 v1.267.0: the teacher\'s bar joins a ▾ to Unmute and Start video; p
   assert.match(src, /closeShareMenu\(false\);\s*closeDevMenu\(false\);\s*S\.pttOn = false;/);
   assert.match(css, /\.vcBtn\.vcCtl\.vcDevCaret \{/);
   assert.match(css, /\.vcDevSplit \{ display: inline-flex;/);
+});
+
+/* ---------- 📸 v1.268.0 Quick ask ---------- */
+test('📸 v1.268.0: quickAskWhy decides whether a press may start, in a safe order', () => {
+  assert.equal(P.quickAskWhy({ teacher: true, live: true, busy: '', ready: true }), '');
+  assert.equal(P.quickAskWhy({ teacher: false, live: true, busy: '', ready: true }), 'not-teacher');
+  assert.equal(P.quickAskWhy(null), 'not-teacher');
+  assert.equal(P.quickAskWhy({ teacher: true, live: false, busy: '', ready: true }), 'no-class');
+  // A second press while the first is still drawing is busy, never "no class".
+  assert.equal(P.quickAskWhy({ teacher: true, live: true, busy: 'crop', ready: true }), 'busy');
+  assert.equal(P.quickAskWhy({ teacher: true, live: false, busy: 'read', ready: true }), 'busy');
+  assert.equal(P.quickAskWhy({ teacher: true, live: true, busy: '', ready: false }), 'unready');
+  for (const k of ['not-teacher', 'no-class', 'busy', 'unready', 'cancelled']) assert.ok(P.QUICK_ASK_WORDS[k], k);
+});
+
+test('📸 v1.268.0: the title says the last-used Ask settings a press will use', () => {
+  const t = P.quickAskTitle({ aiSendType: 'mcq', aiSendShot: false, aiSendNote: 'make it harder', aiReview: false }, 'Chung GPT');
+  assert.match(t, /MCQ/);
+  assert.match(t, /screenshot kept from students/);
+  assert.match(t, /your instruction/);
+  assert.match(t, /Chung GPT sends it straight out/);
+  const a = P.quickAskTitle({}, 'Chung GPT');
+  assert.match(a, /Auto \(as printed\)/);
+  assert.match(a, /students see the screenshot/);
+  assert.doesNotMatch(a, /instruction/);
+  assert.match(P.quickAskTitle({ aiReview: true }, 'X'), /you check it before it goes/);
+  // Fill in the blanks always waits for the teacher's taps.
+  assert.match(P.quickAskTitle({ aiSendType: 'cloze' }, 'X'), /you check it before it goes/);
+});
+
+test('📸 v1.268.0: quickAskView words the button for each state', () => {
+  const v0 = plain(P.quickAskView({ teacher: false }, {}, 'Chung GPT'));
+  assert.equal(v0.show, false);
+  const v1 = plain(P.quickAskView({ teacher: true, live: false, busy: '', ready: true }, {}, 'Chung GPT'));
+  assert.equal(v1.show, true); assert.equal(v1.ready, false); assert.equal(v1.busy, '');
+  assert.match(v1.title, /Start the live class first/);
+  const v2 = plain(P.quickAskView({ teacher: true, live: true, busy: '', ready: true }, { aiSendType: 'tf' }, 'Chung GPT'));
+  assert.equal(v2.ready, true); assert.equal(v2.label, '📸 Ask'); assert.match(v2.title, /True or false/);
+  const v3 = plain(P.quickAskView({ teacher: true, live: true, busy: 'crop', ready: true }, {}, 'Chung GPT'));
+  assert.equal(v3.busy, 'crop'); assert.equal(v3.ready, false); assert.match(v3.title, /Esc cancels/);
+  const v4 = plain(P.quickAskView({ teacher: true, live: true, busy: 'read', ready: true }, {}, 'Chung GPT'));
+  assert.equal(v4.busy, 'read'); assert.match(v4.label, /Asking/);
+});
+
+test('📸 v1.268.0: Quick ask is a press of ✨ AI send, never a second ask path', () => {
+  const start = src.indexOf('function quickAsk()');
+  const body = src.slice(start, src.indexOf('function quickAskState', start));
+  assert.match(body, /aiSendStart\(\{ quick: true \}\)/);
+  assert.doesNotMatch(body, /sendQuestion|env\.cropQuestion|env\.readQuestion/);
+  // aiSendStart reads the settings at the press, from the prefs and the composer.
+  const ai = src.slice(src.indexOf('function aiSendStart(opts)'), src.indexOf('function quickAskCtx'));
+  assert.match(ai, /S\.prefs\.aiSendType/);
+  assert.match(ai, /S\.prefs\.aiSendNote/);
+  assert.match(ai, /S\.prefs\.aiSendShot/);
+  assert.match(ai, /S\.compose \? S\.compose\.to : 'all'/);
+  assert.match(ai, /if \(!img\) \{ if \(quick\) say\(QUICK_ASK_WORDS\.cancelled\)/);
+  assert.match(ai, /S\.aiSend = 'crop';[\s\S]*tellAsk\(\);/);
+  // The instance exposes it.
+  assert.match(src, /quickAsk: quickAsk,\s*quickAskState: quickAskState,/);
+});
+
+test('📸 v1.268.0: the page has the button under Hide toolbar, teacher only, above the drag layer while busy', () => {
+  const tt = html.indexOf('<button id="toolbarToggleBtn"');
+  const qa = html.indexOf('<button id="quickAskBtn"');
+  assert.ok(tt > 0 && qa > tt && qa - tt < 1200, 'right after Hide toolbar');
+  assert.match(html, /<button id="quickAskBtn" type="button" hidden/);
+  assert.match(html, /#quickAskBtn\.busy \{ z-index: 4260;/);
+  assert.match(html, /#snipLayer\.asking \{ z-index:4250; \}/);
+  assert.match(html, /qa\.style\.top = Math\.round\(top \+ h \+ 8\) \+ 'px';/);
+  const g = html.slice(html.indexOf('function quickAskPress()'), html.indexOf('End Quick ask glue'));
+  assert.match(g, /if \(!quickAskTeacher\(\)\) return;/);
+  assert.match(g, /Start the live class first/);
+  assert.match(g, /liveClass\.quickAsk\(\)/);
+  assert.match(g, /now - quickAskStartedAt > 1200/);
+  assert.match(html, /askChanged: function \(st\) \{ if \(typeof quickAskPaint === 'function'\) quickAskPaint\(st\); \}/);
+  assert.match(html, /body\.lessonScreenRec #quickAskBtn \{ visibility: hidden !important; \}/);
 });

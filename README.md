@@ -5,6 +5,13 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 📸 v1.268.0 — Screenshot a question and ask the class in one press
+
+- A new **📸 Ask** button sits just under **Hide toolbar** on the worksheet (teacher only). During a live class it is blue: press it, drag a box round the question, and Chung GPT reads it and sends it straight to the students.
+- It uses whatever you last set in the live class's Ask tab (✨ AI send): the question type, your instruction, whether students see the screenshot, "let me check it before it goes out" and any students you picked. Nothing is set up twice. Hover the button to see what it will use.
+- Esc, a tap without a box, or a box over no page sends nothing and says so. If Chung GPT cannot read it, it says why and sends nothing. A double-click starts one ask, never two, and never cancels the box. With no class running it just tells you to start the live class first.
+- Reload Ans Key once to get it.
+
 ## 🛟 v1.266.0 — The live class starts even when Google's security check fails
 
 - On Saturday 19 Dec the live lesson would not launch: Google's App Check (reCAPTCHA) answered "AppCheck: 403" and the class server turned everyone away. The live class and saving its recording now carry on when that check fails. Students still have to be signed in, and only the teacher's verified account can start the class or save the lesson.
