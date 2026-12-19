@@ -190,9 +190,9 @@ test('requests: origin, method, JSON and known actions only', async () => {
 });
 
 const anonUser = { uid: 'anon1', firebase: { sign_in_provider: 'anonymous' } };
-test('App Check is required; a device with no Google account is a student', async () => {
+test('A failed App Check no longer blocks the class (v1.266.0); a device with no Google account is a student', async () => {
   const h1 = harness({ appId: 'other' });
-  assert.equal((await h1.call({ action: 'status' })).body.error.code, 'app_check_required');
+  assert.equal((await h1.call({ action: 'status' })).statusCode, 200);
   const h2 = harness({ user: anonUser });
   const st = await h2.call({ action: 'status' });
   assert.equal(st.statusCode, 200);

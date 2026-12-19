@@ -5,6 +5,11 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 🛟 v1.266.0 — The live class starts even when Google's security check fails
+
+- On Saturday 19 Dec the live lesson would not launch: Google's App Check (reCAPTCHA) answered "AppCheck: 403" and the class server turned everyone away. The live class and saving its recording now carry on when that check fails. Students still have to be signed in, and only the teacher's verified account can start the class or save the lesson.
+- Reload Ans Key once to get it.
+
 ## 🧩 v1.265.0 — A lesson whose recording split is posted as one video
 
 - When the connection drops in a live class, the recorder starts a new recording, so the lesson used to reach students as two (or more) videos. Now Ans Key spots the parts of one lesson (same lesson time, same day, close together, each over 2 minutes) and the cloud joins them into **one video** (`ansKeyLessonJoin`, `functions/lesson-join.js`: ffmpeg remux, no re-encoding, so an hour joins in seconds; the clock runs on through every part and the file can be scrubbed).

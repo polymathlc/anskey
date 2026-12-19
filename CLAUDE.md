@@ -1,5 +1,12 @@
 # CLAUDE.md
 
+## 🛟 The live class starts even when App Check fails (v1.266.0, 19 Dec 2026)
+
+- Saturday 19 Dec, before class: reCAPTCHA's App Check answered "AppCheck: 403 … initial-throttle" and `ansKeyLiveClass` refused every call with `app_check_required`, so no lesson could launch. Zhi Kai said "push the fix".
+- **Client**: `window.liveAppCheckTokenSoft` (module, beside `liveAppCheckToken`) returns the token or '' (6 s cap, never throws). `liveClassCall` and `liveClassRecCompose` use it and send `X-Firebase-AppCheck` only when there is a token.
+- **Server**: `identify` in `functions/live-class-core.js` and in `functions/lesson-compose.js` `report(...)` a failed check instead of refusing. The verified ID token (with revocation) still decides who is who, and only the verified teacher email may teach or save a lesson. Other endpoints (heroes, voice, Jev, account email) still require App Check.
+- Run `npm --prefix functions test` and `node --test tools/live-class-tests.mjs`. Needs the functions deploy.
+
 ## 🐉🌈 Poly Fruits rarity auras and a Western dragon Nidhogg (18 Dec 2026)
 
 - Zhi Kai: "Nidhogg is supposed to be a Western dragon, not an Eastern dragon. Dragon should be lower than Nidhogg because Nidhogg, Imu, and Gear 5 Rubber are mythical. Give them some aura to make them impressive… Color-code them with an aura to show whether they are legendary, mythical, or another rarity."

@@ -114,7 +114,9 @@ function createLessonComposeService({ auth, appCheck, bucket, report = () => {},
     if (userResult.status !== 'fulfilled') throw new ComposeError(401, 'sign_in_required', 'Sign in again to save the lesson.');
     const user = userResult.value;
     if (!user?.uid || user.email_verified !== true) throw new ComposeError(403, 'teacher_required', 'Only the teacher can save a lesson.');
-    if (appResult.status !== 'fulfilled' || appResult.value?.appId !== APP_ID) throw new ComposeError(403, 'app_check_required', 'Refresh Ans Key and save the lesson again.');
+    // 🛟 v1.266.0: a failed App Check no longer blocks saving the lesson; only
+    // the verified teacher account (checked just below) may save.
+    if (appResult.status !== 'fulfilled' || appResult.value?.appId !== APP_ID) report('lesson_compose_app_check_soft', appResult.reason || new Error('app id mismatch'));
     if (teacherResult.status !== 'fulfilled') throw teacherResult.reason;
     const teacher = teacherResult.value;
     if (!teacher?.uid || !teacher.emailVerified) throw new ComposeError(503, 'teacher_unavailable', 'The teacher account is unavailable. Try again later.');

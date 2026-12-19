@@ -139,8 +139,7 @@ test('only the teacher may join a lesson, and every refusal comes before a file 
     { user: { ...teacherUser, uid: 'pupil', email: 'pupil@example.com' } },
     { user: { ...teacherUser, email_verified: false } },
     { user: { ...teacherUser, email: 'other@example.com' } },
-    { user: new Error('revoked') },
-    { appId: 'another-app' }
+    { user: new Error('revoked') }
   ];
   for (const c of cases) {
     const bucket = fakeBucket(pieces('doc1', 'aabc1', ['A', 'B', 'C']));
@@ -151,6 +150,9 @@ test('only the teacher may join a lesson, and every refusal comes before a file 
   }
   const noToken = harness();
   assert.equal((await noToken.request(body(), { headers: { authorization: '' } })).statusCode, 401);
+  // 🛟 v1.266.0: a failed App Check no longer stops the verified teacher saving a lesson.
+  const softBucket = fakeBucket(pieces('doc1', 'aabc1', ['A', 'B', 'C']));
+  assert.equal((await harness({ bucket: softBucket, appId: 'another-app' }).request(body())).statusCode, 200);
 });
 
 test('names are built from validated ids only, so a request cannot reach another object', () => {

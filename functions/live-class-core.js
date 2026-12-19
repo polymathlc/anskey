@@ -1734,7 +1734,10 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     // allowed for a student; the teacher must be the verified admin.
     const provider = user.firebase?.sign_in_provider || '';
     const anonymous = provider === 'anonymous';
-    if (appResult.status !== 'fulfilled' || appResult.value?.appId !== APP_ID) fail(403, 'app_check_required', 'Refresh Ans Key and try again.');
+    // 🛟 v1.266.0 (19 Dec 2026): App Check (reCAPTCHA) answered 403 and no
+    // lesson could launch. A failed check no longer blocks the class: the
+    // signed-in account above (and the teacher's verified email below) decide.
+    if (appResult.status !== 'fulfilled' || appResult.value?.appId !== APP_ID) report('live_class_app_check_soft', appResult.reason || new Error('app id mismatch'));
     if (teacherResult.status !== 'fulfilled') { report('live_class_teacher_lookup', teacherResult.reason); fail(503, 'teacher_unavailable', 'The class is unavailable right now. Try again shortly.'); }
     const teacher = teacherResult.value;
     if (!teacher?.uid || !teacher.emailVerified) fail(503, 'teacher_unavailable', 'The class is unavailable right now. Try again shortly.');
