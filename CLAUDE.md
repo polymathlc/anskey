@@ -1,5 +1,14 @@
 # CLAUDE.md
 
+## 🎚 ▾ Pick the microphone and camera beside Unmute / Start video (v1.267.0, 19 Dec 2026)
+
+- Zhi Kai: "add dropdown arrows next to the live-class Unmute and Start Video controls so the teacher can select the sound source and video source … allow selection while muted or video is off, and switch the active source when on without changing the mute/video state. Handle permissions, device changes and errors gracefully."
+- **Teacher only** (a child's bar is unchanged; children still have ⚙ Settings). `paintControls` wraps each button with `devSplit(button, kind)` → `.vcDevSplit` holding the button and a joined `.vcDevCaret[data-kind]` (`aria-haspopup="menu"`, `aria-expanded`).
+- **Menu** (`openDevMenu` / `fillDevMenu` / `closeDevMenu`, `S.devMenu`): reuses the Share menu's look (`.vcShareMenu.vcDevMenu`), `menuitemradio` rows from `enumerateDevices`, the one in use ticked, keys kept inside, Escape / outside click / the ▾ again close it, one menu at a time (Share closes it too). Pure `devMenuPlan(kind, list, activeId, on)` words it; hidden names (no permission yet) offer 🔓 Show the names (`askDeviceNames`: a getUserMedia that is stopped at once).
+- **Switching** (`pickDevice`): LiveKit's `room.switchActiveDevice` only. Muted / video off → LiveKit keeps the track muted and uses the device on unmute (pendingDeviceChange); on → the same track restarts on the new device. The state the teacher had is put back if anything changed it; a refused device while on switches back to the one before; `deviceErrorWords(e, kind)` says blocked / busy in another app / unplugged. Saved to `S.prefs.micId` / `camId`; `syncRecorder()` after each switch and each mute / video toggle so the recording follows the new track.
+- **Plugged / unplugged** (`RoomEvent.MediaDevicesChanged` → `onDevicesChanged`): an open menu redraws; the device in use gone → the default or first one, said aloud; the teacher's chosen device back (`S.devGone`) → used again.
+- Static site only (no functions deploy). Run `node --test tools/live-class-tests.mjs` and `JSDOM=/path/to/node_modules/jsdom node tools/live-devices-check.mjs` (40 checks, stand-in LiveKit room).
+
 ## 🔎 "Websocket error": the live class asks LiveKit why (v1.266.3, 19 Dec 2026)
 
 - Zhi Kai, Saturday before class: "it said it encountered websocket error". LiveKit's client only says that when its own `/rtc/validate` check returned something other than 401/403/404, so the keys and the network to LiveKit's HTTP side worked and the live socket did not. The likeliest cause is the free plan's monthly participant minutes being used up (a hard cap until the 1st).

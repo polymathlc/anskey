@@ -1663,6 +1663,20 @@ body.vcCropping .vcWin { opacity: .14; pointer-events: none; transition: opacity
 .vcCtl.vcMicCtl.off, .vcCtl.vcCamCtl.off { color: #a12020; }
 .vcCtl.vcMicCtl:not(.off), .vcCtl.vcCamCtl:not(.off) { background: #e8f5ec; border-color: #9fd5b0; }
 .vcCtl.vcMuteAll { color: #a12020; }
+/* 🎚 v1.267.0: the ▾ joined to Unmute and to Start video picks the source. */
+.vcDevSplit { display: inline-flex; align-items: stretch; flex: 0 0 auto; }
+.vcDevSplit > .vcCtl.vcMicCtl, .vcDevSplit > .vcCtl.vcCamCtl { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.vcBtn.vcCtl.vcDevCaret { min-width: 26px; width: 26px; padding: 0; margin-left: -1px; justify-content: center; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.vcDevCaret .vcDevArrow { font-size: 12px; line-height: 1; font-weight: 800; transition: transform .12s ease; }
+.vcDevCaret[aria-expanded="true"] .vcDevArrow { transform: rotate(180deg); }
+.vcDevCaret[aria-expanded="true"] { background: #e8f1fc; border-color: #9cc0ea; }
+.vcWin[data-view="mini"] .vcBtn.vcCtl.vcDevCaret { min-width: 22px; width: 22px; }
+@media (pointer: coarse) { .vcBtn.vcCtl.vcDevCaret { min-width: 34px; width: 34px; } }
+.vcDevMenu { width: 340px; }
+.vcDevMenu .vcBtn.vcShareOpt { min-height: 44px; align-items: center; }
+.vcDevMenu .vcDevTick { font-weight: 800; color: #2e7d32; }
+.vcDevMenu .vcDevNone { background: #fdecea; color: #8a1f1b; }
+@media (prefers-reduced-motion: reduce) { .vcDevCaret .vcDevArrow { transition: none; } }
 .vcGroup .vcCtl.vcWinShare { white-space: nowrap; width: auto; margin-left: 0; font-size: 13px; line-height: 1.2; padding: 5px 10px; }
 .vcCtl.vcMoreCtl { font-weight: 800; }
 .vcCtl.vcMoreCtl.vcMoreBusy { background: #fff6e6; border-color: var(--accent-deep, #e8a54b); }

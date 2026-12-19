@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.266.3';
+  var VERSION = '1.267.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -3435,6 +3435,49 @@
     return out;
   }
   function cleanDeviceId(v) { var s = str(v); return /^[A-Za-z0-9+/=_.:-]{1,200}$/.test(s) ? s : ''; }
+  /* 🎚 v1.267.0: the ▾ beside Unmute and Start video, like Zoom's.
+     Zhi Kai: "add dropdown arrows next to the live-class Unmute and Start
+     Video controls so the teacher can select the sound source and video
+     source … allow selection while muted or video is off, and switch the
+     active source when on without changing the mute/video state."
+     `devMenuPlan` is what the menu says, from the browser's own device list
+     (enumerateDevices), the device in use and whether it is on now. */
+  function devMenuPlan(kind, list, activeId, on) {
+    var mic = kind === 'audioinput';
+    var thing = mic ? 'microphone' : 'camera';
+    var raw = (Array.isArray(list) ? list : []).filter(function (d) { return d && d.kind === kind; });
+    var rows = deviceRows(raw, kind);
+    // A browser that has not been allowed this kind hides the names (Chrome)
+    // or even the ids (Safari): one row "Microphone 1" with no name.
+    var needAccess = raw.length > 0 && !raw.some(function (d) { return oneLine(d.label, 80); });
+    var cur = cleanDeviceId(activeId);
+    var known = rows.some(function (r) { return r.id === cur; });
+    if (!known) cur = rows.length ? (rows.some(function (r) { return r.id === 'default'; }) ? 'default' : (!cur ? rows[0].id : '')) : '';
+    return {
+      kind: kind,
+      title: mic ? 'Choose a microphone' : 'Choose a camera',
+      rows: rows.map(function (r) { return { id: r.id, label: r.label, now: r.id === cur }; }),
+      needAccess: needAccess,
+      empty: raw.length === 0,
+      emptyWords: mic ? 'No microphone found. Plug one in and it will show here.' : 'No camera found. Plug one in and it will show here.',
+      accessWords: 'Show the ' + thing + ' names',
+      accessSub: 'Your browser hides their names until you allow the ' + thing + ' for this site.',
+      note: on ? (mic ? 'You stay unmuted: the class hears the new microphone straight away.' : 'Your video stays on: the class sees the new camera straight away.')
+        : (mic ? 'You stay muted. The microphone you pick is used when you unmute.' : 'Your video stays off. The camera you pick is used when you start video.')
+    };
+  }
+  // A refused device in words a teacher can act on, mid-lesson.
+  function deviceErrorWords(e, kind) {
+    var thing = kind === 'audioinput' ? 'microphone' : kind === 'videoinput' ? 'camera' : 'speaker';
+    var Thing = thing.charAt(0).toUpperCase() + thing.slice(1);
+    var name = str(e && e.name), m = oneLine((e && e.message) || (typeof e === 'string' ? e : ''), 160);
+    var both = name + ' ' + m;
+    if (/NotAllowed|Security|Permission|denied/i.test(both)) return Thing + ' is blocked for this site. Click the 🔒 beside the web address, allow the ' + thing + ', then try again.';
+    if (/NotReadable|TrackStart|could not start|in use|busy/i.test(both)) return 'That ' + thing + ' is busy in another app (Zoom, Teams or another tab). Close it there, or choose another ' + thing + '.';
+    if (/NotFound|Overconstrained|not found|DevicesNotFound/i.test(both)) return 'That ' + thing + ' was not found. It may have been unplugged. Choose another ' + thing + '.';
+    if (/Abort|timeout/i.test(both)) return 'That ' + thing + ' did not start in time. Try it again, or choose another ' + thing + '.';
+    return 'That ' + thing + ' could not be used' + (m ? ' (' + m + ')' : '') + '. Choose another ' + thing + '.';
+  }
 
   /* ================================================================
      📒 EVERY CHILD'S LIVE QUESTIONS AND MISTAKES, ON THEIR OWN RECORD (v1.229.0)
@@ -4005,7 +4048,7 @@
     isDemoIdentity: isDemoIdentity, demoStale: demoStale, demoLeft: demoLeft, demoEnvOf: demoEnvOf,
     REACTIONS: REACTIONS, REACTION_MS: REACTION_MS, STATUSES: STATUSES, STATUS_ICON: STATUS_ICON, STATUS_WORDS: STATUS_WORDS, VIEWS: VIEWS,
     cleanReaction: cleanReaction, cleanStatus: cleanStatus, statusWord: statusWord, statusTally: statusTally, cleanView: cleanView, talkingWords: talkingWords, keyAction: keyAction,
-    galleryOrder: galleryOrder, deviceRows: deviceRows, cleanDeviceId: cleanDeviceId,
+    galleryOrder: galleryOrder, deviceRows: deviceRows, cleanDeviceId: cleanDeviceId, devMenuPlan: devMenuPlan, deviceErrorWords: deviceErrorWords,
     LEARN: LEARN, learnMark: learnMark, learnQuestion: learnQuestion, questionWords: questionWords, keyWords: keyWords, learnRows: learnRows, isMistake: isMistake,
     learnPlan: learnPlan, learnPrint: learnPrint, learnBatches: learnBatches, cleanLearnRow: cleanLearnRow, bookRows: bookRows, revisitList: revisitList,
     revisitCompose: revisitCompose, mirrorOf: mirrorOf, bookSummary: bookSummary
@@ -6608,7 +6651,9 @@
         onSpeakers(ids);
         if (S.role === 'teacher') zoomSpeakers(ids);
       });
-      if (E.MediaDevicesError) room.on(E.MediaDevicesError, function (e) { say('Camera or microphone: ' + ((e && e.message) || e)); });
+      if (E.MediaDevicesError) room.on(E.MediaDevicesError, function (e) { say(S.role === 'teacher' ? deviceErrorWords(e, /video|camera/i.test(str(e && e.message)) ? 'videoinput' : 'audioinput') : 'Camera or microphone: ' + ((e && e.message) || e)); });
+      // 🎚 v1.267.0: a device plugged in or pulled out.
+      if (E.MediaDevicesChanged) room.on(E.MediaDevicesChanged, function () { if (S.room === room) onDevicesChanged(); });
       room.on(E.Disconnected, function (reason) { onDisconnected(room, reason, LK); });
     }
 
@@ -6682,6 +6727,7 @@
       talkStop(true, false);
       closeQuickMsg();
       closeShareMenu(false);
+      closeDevMenu(false);
       S.pttOn = false; stopMeter();
       stopRecording(false);
       stopShareTrack();
@@ -6956,14 +7002,17 @@
       var camLocked = S.role === 'student' && !camOn && !myPerm('cam');
       var mw = micCtlWords(micOn, micLocked), cw = camCtlWords(camOn, camLocked);
       var you = group(S.role === 'teacher' ? 'You' : 'You', 'vcGroupYou');
-      you.appendChild(lctl('vcCore vcMicCtl' + (micOn ? '' : micLocked ? ' off vcLocked' : ' off'), mw.icon, mw.label,
+      var micB = lctl('vcCore vcMicCtl' + (micOn ? '' : micLocked ? ' off vcLocked' : ' off'), mw.icon, mw.label,
         mw.title + ' (Alt+A' + (S.prefs.ptt && !micLocked ? ', or hold Space to talk' : '') + ')', micOn, function () {
         toggleMic();
-      }));
-      you.appendChild(lctl('vcCore vcCamCtl' + (camOn ? '' : camLocked ? ' off vcLocked' : ' off'), cw.icon, cw.label,
+      });
+      var camB = lctl('vcCore vcCamCtl' + (camOn ? '' : camLocked ? ' off vcLocked' : ' off'), cw.icon, cw.label,
         cw.title + ' (Alt+V)', camOn, function () {
         toggleCam();
-      }));
+      });
+      // 🎚 v1.267.0: the teacher's ▾ beside each, to pick the source.
+      if (S.role === 'teacher') { you.appendChild(devSplit(micB, 'audioinput')); you.appendChild(devSplit(camB, 'videoinput')); }
+      else { you.appendChild(micB); you.appendChild(camB); }
       if (S.role === 'teacher') {
         /* ---- Share ---- */
         var share = group('Share', 'vcGroupShare');
@@ -7376,6 +7425,7 @@
     function openShareMenu(anchor) {
       if (!isTeacher()) return false;
       if (S.shareMenu) { var same = S.shareMenu.anchor === anchor; closeShareMenu(false); if (same) return true; }
+      closeDevMenu(false);
       if (!S.room || S.mode !== 'live') { say('Start the live class first, then share your screen.'); return false; }
       var doc = root.document;
       if (!doc || !doc.body) return false;
@@ -10222,8 +10272,8 @@
       if (!on) S.selfMuting = now();
       return Promise.resolve(lp.setMicrophoneEnabled(!!on)).catch(function (e) { say('Microphone: ' + ((e && e.message) || e)); }).then(function () {
         if (!on) S.selfMuting = now();
-        paintControls(); layout();
-        if (on && S.prefs.micId) switchDevice('audioinput', S.prefs.micId, true);
+        paintControls(); layout(); syncRecorder();
+        if (on && S.prefs.micId) switchDevice('audioinput', S.prefs.micId, true).then(function () { syncRecorder(); });
       });
     }
     function toggleMic() { return setMic(!micOnNow()); }
@@ -10234,8 +10284,8 @@
       if (!camOn && S.role === 'student' && !myPerm('cam')) { say('🔒 Your teacher has turned your camera off for now.'); return; }
       S.prefs.cameraOff = camOn; savePrefs();
       Promise.resolve(lp.setCameraEnabled(!camOn)).catch(function (e) { say('Camera: ' + ((e && e.message) || e)); }).then(function () {
-        paintControls(); layout();
-        if (!camOn && S.prefs.camId) switchDevice('videoinput', S.prefs.camId, true);
+        paintControls(); layout(); syncRecorder();
+        if (!camOn && S.prefs.camId) switchDevice('videoinput', S.prefs.camId, true).then(function () { syncRecorder(); });
       });
     }
     function toggleHand() {
@@ -10290,6 +10340,268 @@
       }, function (e) {
         if (!quiet) say('That device could not be used: ' + ((e && e.message) || e));
         return false;
+      });
+    }
+    /* ---------- 🎚 v1.267.0: ▾ choose the microphone / camera ----------
+       A small arrow joined to Unmute and to Start video opens a menu of the
+       devices this computer has. Picking one while muted (or with video off)
+       only remembers it: LiveKit keeps the track muted and uses the new
+       device on unmute. Picking one while on swaps the device under the
+       SAME track, so the class keeps hearing / seeing the teacher and the
+       mute and video state never change. */
+    function devSplit(main, kind) {
+      var mic = kind === 'audioinput';
+      var wrap = el('span', 'vcDevSplit' + (mic ? ' vcMicSplit' : ' vcCamSplit'));
+      var open = !!(S.devMenu && S.devMenu.kind === kind);
+      var c = ctl('vcCore ' + (mic ? 'vcMicDev' : 'vcCamDev') + ' vcDevCaret', null,
+        mic ? 'Choose the microphone (sound source)' : 'Choose the camera (video source)', open, function () {
+          if (S.devMenu && S.devMenu.kind === kind) closeDevMenu(true);
+          else openDevMenu(kind);
+        });
+      c.removeAttribute('aria-pressed');
+      c.setAttribute('aria-haspopup', 'menu');
+      c.setAttribute('aria-expanded', open ? 'true' : 'false');
+      c.dataset.kind = kind;
+      var arrow = el('span', 'vcDevArrow', '▾');
+      arrow.setAttribute('aria-hidden', 'true');
+      c.appendChild(arrow);
+      wrap.appendChild(main);
+      wrap.appendChild(c);
+      return wrap;
+    }
+    function devCaretNode(kind) {
+      return S.bar ? S.bar.querySelector('.vcDevCaret[data-kind="' + kind + '"]') : null;
+    }
+    function devOn(kind) {
+      var lp = S.room && S.room.localParticipant;
+      if (!lp) return false;
+      return kind === 'audioinput' ? !!lp.isMicrophoneEnabled : !!lp.isCameraEnabled;
+    }
+    function activeDevice(kind) {
+      var r = S.room;
+      var id = '';
+      try { id = r && typeof r.getActiveDevice === 'function' ? r.getActiveDevice(kind) : ''; } catch (e) {}
+      return cleanDeviceId(id) || cleanDeviceId(S.prefs[kind === 'audioinput' ? 'micId' : 'camId']);
+    }
+    function rawDevices() {
+      var md = root.navigator && navigator.mediaDevices;
+      if (!md || typeof md.enumerateDevices !== 'function') return Promise.resolve(null);
+      return Promise.resolve(md.enumerateDevices()).then(function (l) { return l || []; }, function () { return []; });
+    }
+    function closeDevMenu(refocus) {
+      var m = S.devMenu;
+      if (!m) return;
+      S.devMenu = null;
+      try { root.document.removeEventListener('pointerdown', m.outside, true); } catch (e) {}
+      try { root.removeEventListener('resize', m.place); } catch (e) {}
+      if (m.node && m.node.parentNode) m.node.parentNode.removeChild(m.node);
+      var c = devCaretNode(m.kind);
+      if (c) {
+        c.setAttribute('aria-expanded', 'false');
+        c.classList.remove('on');
+        if (refocus) { try { c.focus({ preventScroll: true }); } catch (e) {} }
+      }
+    }
+    function openDevMenu(kind) {
+      if (!isTeacher()) return false;
+      closeShareMenu(false);
+      closeDevMenu(false);
+      if (!S.room || S.mode !== 'live') { say('Start the live class first.'); return false; }
+      var doc = root.document;
+      if (!doc || !doc.body) return false;
+      var node = el('div', 'vcShareMenu vcDevMenu');
+      node.setAttribute('role', 'menu');
+      node.dataset.kind = kind;
+      var m = { node: node, kind: kind, seq: 0 };
+      // Every key stays here: the worksheet's one-letter tools must not fire.
+      ['keydown', 'keyup', 'keypress'].forEach(function (t) {
+        node.addEventListener(t, function (e) {
+          e.stopPropagation();
+          if (t !== 'keydown') return;
+          if (e.key === 'Escape' || e.key === 'Tab') { if (e.key === 'Escape') e.preventDefault(); closeDevMenu(e.key === 'Escape'); return; }
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+            e.preventDefault();
+            var list = Array.prototype.slice.call(node.querySelectorAll('.vcShareOpt:not([disabled])'));
+            if (!list.length) return;
+            var i = list.indexOf(doc.activeElement);
+            var n = e.key === 'Home' ? list[0] : e.key === 'End' ? list[list.length - 1] : list[(i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length];
+            if (n) n.focus();
+          }
+        });
+      });
+      m.place = function () {
+        var anchor = devCaretNode(kind);
+        var a = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null;
+        var r = node.getBoundingClientRect();
+        var p = shareMenuPlace(a, root.innerWidth || 1024, root.innerHeight || 768, r.width || 320, r.height || 260);
+        node.style.left = p.x + 'px'; node.style.top = p.y + 'px';
+        node.style.maxHeight = p.h + 'px';
+      };
+      m.outside = function (e) {
+        if (node.contains(e.target)) return;
+        var c = devCaretNode(kind);
+        if (c && c.contains(e.target)) return;   // its own ▾ closes it on click
+        closeDevMenu(false);
+      };
+      S.devMenu = m;
+      doc.body.appendChild(node);
+      fillDevMenu(true);
+      doc.addEventListener('pointerdown', m.outside, true);
+      root.addEventListener('resize', m.place);
+      var c0 = devCaretNode(kind);
+      if (c0) { c0.setAttribute('aria-expanded', 'true'); c0.classList.add('on'); }
+      return true;
+    }
+    // (Re)draws the open menu from the browser's list now. A plugged or
+    // unplugged device, or names allowed, redraws it in place.
+    function fillDevMenu(focusFirst) {
+      var m = S.devMenu;
+      if (!m) return Promise.resolve();
+      var kind = m.kind, node = m.node, seq = ++m.seq;
+      if (!node.firstChild) {
+        node.appendChild(el('div', 'vcShareMenuNote vcDevLoading', 'Looking for devices…'));
+        m.place();
+      }
+      return rawDevices().then(function (list) {
+        if (S.devMenu !== m || m.seq !== seq) return;
+        var keep = root.document.activeElement && node.contains(root.document.activeElement) ? root.document.activeElement.dataset.dev : null;
+        clear(node);
+        var on = devOn(kind);
+        var plan = devMenuPlan(kind, list || [], activeDevice(kind), on);
+        node.setAttribute('aria-label', plan.title);
+        var head = el('div', 'vcShareMenuHead');
+        head.appendChild(el('div', 'vcShareMenuTitle', plan.title));
+        head.appendChild(action('vcShareMenuX', '✕', 'Close', function () { closeDevMenu(true); }));
+        node.appendChild(head);
+        var first = null, again = null;
+        if (list === null) {
+          node.appendChild(el('div', 'vcShareMenuNote', 'This browser cannot list its devices. Try Chrome or Edge.'));
+        } else if (plan.empty) {
+          node.appendChild(el('div', 'vcShareMenuNote vcDevNone', plan.emptyWords));
+        }
+        plan.rows.forEach(function (r) {
+          var b = btn('vcShareOpt vcDevOpt' + (r.now ? ' now' : ''), null, r.now ? r.label + ' — in use now' : 'Use ' + r.label, function () {
+            if (r.now) { closeDevMenu(true); return; }
+            pickDevice(kind, r.id, r.label);
+          });
+          b.setAttribute('role', 'menuitemradio');
+          b.setAttribute('aria-checked', r.now ? 'true' : 'false');
+          b.dataset.dev = r.id;
+          b.appendChild(el('span', 'vcShareOptIcon vcDevTick', r.now ? '✓' : ''));
+          var words = el('span', 'vcShareOptWords');
+          words.appendChild(el('span', 'vcShareOptWord', r.label));
+          if (r.now) words.appendChild(el('span', 'vcShareOptSub', 'In use now'));
+          b.appendChild(words);
+          node.appendChild(b);
+          if (!first) first = b;
+          if (keep && keep === r.id) again = b;
+        });
+        if (plan.needAccess) {
+          var ab = btn('vcShareOpt vcDevAccess', null, plan.accessSub, function () { askDeviceNames(kind); });
+          ab.setAttribute('role', 'menuitem');
+          ab.dataset.dev = '__access';
+          ab.appendChild(controlArt('🔓', 'vcShareOptIcon'));
+          var aw = el('span', 'vcShareOptWords');
+          aw.appendChild(el('span', 'vcShareOptWord', plan.accessWords));
+          aw.appendChild(el('span', 'vcShareOptSub', plan.accessSub));
+          ab.appendChild(aw);
+          node.appendChild(ab);
+          if (!first) first = ab;
+          if (keep === '__access') again = ab;
+        }
+        if (!plan.empty && list !== null) node.appendChild(el('div', 'vcShareMenuNote', plan.note));
+        m.place();
+        var f = again || (focusFirst ? (node.querySelector('.vcDevOpt.now') || first) : null);
+        if (f) { try { f.focus({ preventScroll: true }); } catch (e) {} }
+      });
+    }
+    // Chrome and Safari hide device names until this site may use the kind:
+    // ask once (a light that goes off at once), then show the names.
+    function askDeviceNames(kind) {
+      var md = root.navigator && navigator.mediaDevices;
+      var thing = kind === 'audioinput' ? 'microphone' : 'camera';
+      if (!md || typeof md.getUserMedia !== 'function') { say('This browser cannot open the ' + thing + '.'); return Promise.resolve(); }
+      return Promise.resolve(md.getUserMedia(kind === 'audioinput' ? { audio: true } : { video: true })).then(function (st) {
+        try { st.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+        return fillDevMenu(true);
+      }, function (e) {
+        say(deviceErrorWords(e, kind));
+        return fillDevMenu(false);
+      });
+    }
+    function pickDevice(kind, id, label) {
+      closeDevMenu(true);
+      id = cleanDeviceId(id);
+      var mic = kind === 'audioinput', thing = mic ? 'microphone' : 'camera';
+      var room = S.room, lp = room && room.localParticipant;
+      if (!room || !lp || !id) return Promise.resolve(false);
+      if (typeof room.switchActiveDevice !== 'function') { say('This class cannot change the ' + thing + ' here. Use ⋯ More → Settings.'); return Promise.resolve(false); }
+      if (S.devBusy) { say('One moment — still changing the ' + (S.devBusy === 'audioinput' ? 'microphone' : 'camera') + '.'); return Promise.resolve(false); }
+      var wasOn = devOn(kind);
+      var before = activeDevice(kind);
+      S.devBusy = kind;
+      if (wasOn) setNet((mic ? '🎤 Changing the microphone…' : '📷 Changing the camera…'), 'warn');
+      function done(ok) {
+        S.devBusy = '';
+        if (wasOn) setNet('', '');
+        // The mute / video state the teacher had is the state they keep.
+        var p = Promise.resolve();
+        if (S.room === room && devOn(kind) !== wasOn) {
+          p = Promise.resolve(mic ? lp.setMicrophoneEnabled(wasOn) : lp.setCameraEnabled(wasOn)).catch(function () {});
+        }
+        return p.then(function () {
+          if (S.room === room) { syncRecorder(); paintControls(); layout(); }
+          return ok;
+        });
+      }
+      return Promise.resolve(room.switchActiveDevice(kind, id)).then(function (ok) {
+        if (ok === false) {
+          say('That ' + thing + ' did not start. ' + (wasOn ? 'Still using the one before.' : 'Choose another ' + thing + '.'));
+          var back = before && before !== id && wasOn ? Promise.resolve(room.switchActiveDevice(kind, before)).catch(function () {}) : Promise.resolve();
+          return back.then(function () { return done(false); });
+        }
+        S.prefs[mic ? 'micId' : 'camId'] = id; savePrefs();
+        if (S.devGone) S.devGone[kind] = '';
+        say((mic ? '🎤 ' : '📷 ') + oneLine(label, 60) + (wasOn ? (mic ? ' — the class hears this microphone now.' : ' — the class sees this camera now.')
+          : (mic ? ' — used when you unmute. You are still muted.' : ' — used when you start video. Your video is still off.')));
+        return done(true);
+      }, function (e) {
+        say(deviceErrorWords(e, kind) + (wasOn ? ' Still using the one before.' : ''));
+        // LiveKit put its default back; bring the old device's track back too.
+        var back = before && before !== id && wasOn ? Promise.resolve(room.switchActiveDevice(kind, before)).catch(function () {}) : Promise.resolve();
+        return back.then(function () { return done(false); });
+      });
+    }
+    // 🔌 A device plugged in or pulled out mid-lesson: redraw an open menu,
+    // and say so when the one in use went away (LiveKit moves the
+    // microphone to the next one by itself; a camera needs a nudge).
+    function onDevicesChanged() {
+      if (S.devMenu) fillDevMenu(false);
+      if (!isTeacher() || !S.room) return;
+      rawDevices().then(function (list) {
+        if (!list || !S.room) return;
+        ['audioinput', 'videoinput'].forEach(function (kind) {
+          var rows = deviceRows(list.filter(function (d) { return d && d.kind === kind; }), kind);
+          if (!rows.length) return;
+          var cur = activeDevice(kind), pref = cleanDeviceId(S.prefs[kind === 'audioinput' ? 'micId' : 'camId']);
+          var has = function (id) { return rows.some(function (r) { return r.id === id; }); };
+          var thing = kind === 'audioinput' ? 'microphone' : 'camera';
+          S.devGone = S.devGone || {};
+          if (S.devGone[kind] && S.devGone[kind] === pref && has(pref) && pref !== cur && !S.devBusy) {
+            // The teacher's chosen device was pulled out and is back: use it again.
+            S.devGone[kind] = '';
+            var lab = rows.filter(function (r) { return r.id === pref; })[0].label;
+            switchDevice(kind, pref, true).then(function (ok) { if (ok) { say((kind === 'audioinput' ? '🎤 ' : '📷 ') + lab + ' is back — using it again.'); syncRecorder(); paintControls(); } });
+          } else if (cur && cur !== 'default' && !has(cur) && !S.devBusy) {
+            if (pref && pref === cur) S.devGone[kind] = pref;
+            var next = rows.some(function (r) { return r.id === 'default'; }) ? 'default' : rows[0].id;
+            var nl = rows.filter(function (r) { return r.id === next; })[0].label;
+            switchDevice(kind, next, true).then(function (ok) {
+              say(ok ? 'Your ' + thing + ' was unplugged — now using ' + nl + '. Press ▾ to choose another.' : 'Your ' + thing + ' was unplugged. Press ▾ beside it to choose another.');
+              syncRecorder(); paintControls(); layout();
+            });
+          }
+        });
       });
     }
     // The devices this child chose last time, once the call is up.
