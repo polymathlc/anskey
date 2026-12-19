@@ -24,13 +24,13 @@ const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the module loads with no DOM and exposes pure + create', () => {
   assert.equal(typeof LC.create, 'function');
-  assert.equal(P.VERSION, '1.266.3');
+  assert.equal(P.VERSION, '1.267.0');
   assert.equal(P.TOPIC, 'plc');
 });
 
 test('the version shown in the app matches the module', () => {
   assert.match(html, /var APP_VERSION = 'v1\.2(1[2-9]|[2-9]\d)\.\d+'/);
-  assert.match(html, /live-class\.js\?v=1\.266\.3/);
+  assert.match(html, /live-class\.js\?v=1\.267\.0/);
 });
 
 /* ---------- questions ---------- */
@@ -481,9 +481,9 @@ const glue = html.slice(html.indexOf('/* ================= 🎥 Live class — g
 
 test('the glue is present, marked and loaded after its module', () => {
   assert.ok(glue.length > 2000);
-  assert.ok(html.indexOf('<script src="live-class.js?v=1.266.3"></script>') < html.indexOf('<script>liveClassInit();</script>'));
+  assert.ok(html.indexOf('<script src="live-class.js?v=1.267.0"></script>') < html.indexOf('<script>liveClassInit();</script>'));
   assert.match(html, /id="liveClassBtn"/);
-  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.266\.1">/);
+  assert.match(html, /<link rel="stylesheet" href="live-class\.css\?v=1\.267\.0">/);
   assert.match(html, /if \(typeof liveClassRoleChanged === 'function'\) liveClassRoleChanged\(\);/);
 });
 
@@ -3101,4 +3101,65 @@ test('focus: the glue says who came by the link, where Exit goes, and lifts the 
   const css = fs.readFileSync(new URL('../live-class.css', import.meta.url), 'utf8');
   assert.match(css, /html\.vcFocusOn body > \*:not\(\.vcWin\):not\(#toast\)/);
   assert.match(css, /\.vcWin\[data-focus="1"\] \.vcViewSeg/);
+});
+
+test('🎚 v1.267.0: the ▾ beside Unmute / Start video lists the devices and keeps the state words', () => {
+  const list = [
+    { kind: 'audioinput', deviceId: 'default', label: 'Default - MacBook Mic' },
+    { kind: 'audioinput', deviceId: 'usb1', label: 'USB Mic' },
+    { kind: 'videoinput', deviceId: 'cam1', label: 'FaceTime' },
+    { kind: 'videoinput', deviceId: 'cam2', label: 'Logitech C920' },
+    { kind: 'audiooutput', deviceId: 'spk', label: 'Speakers' }
+  ];
+  const mic = plain(P.devMenuPlan('audioinput', list, 'usb1', false));
+  assert.equal(mic.title, 'Choose a microphone');
+  assert.deepEqual(mic.rows, [{ id: 'default', label: 'MacBook Mic (default)', now: false }, { id: 'usb1', label: 'USB Mic', now: true }]);
+  assert.equal(mic.needAccess, false);
+  assert.equal(mic.empty, false);
+  assert.match(mic.note, /You stay muted/);
+  assert.match(plain(P.devMenuPlan('audioinput', list, 'usb1', true)).note, /You stay unmuted/);
+  // Unknown or no active device: the browser default is marked.
+  assert.equal(plain(P.devMenuPlan('audioinput', list, '', false)).rows[0].now, true);
+  assert.equal(plain(P.devMenuPlan('audioinput', list, 'gone', false)).rows[0].now, true);
+  const cam = plain(P.devMenuPlan('videoinput', list, 'cam2', true));
+  assert.deepEqual(cam.rows.map(r => r.id), ['cam1', 'cam2']);
+  assert.equal(cam.rows[1].now, true);
+  assert.match(cam.note, /Your video stays on/);
+  assert.match(plain(P.devMenuPlan('videoinput', list, '', false)).note, /Your video stays off/);
+  assert.equal(plain(P.devMenuPlan('videoinput', list, '', false)).rows[0].now, true, 'no default row: the first camera');
+  assert.equal(plain(P.devMenuPlan('videoinput', list, 'gone', false)).rows.some(r => r.now), false, 'an unplugged camera is not ticked on another');
+  // Names hidden until allowed (Chrome: empty labels; Safari: empty ids too).
+  const hidden = plain(P.devMenuPlan('audioinput', [{ kind: 'audioinput', deviceId: '', label: '' }], '', false));
+  assert.equal(hidden.needAccess, true);
+  assert.deepEqual(hidden.rows, []);
+  assert.match(hidden.accessWords, /microphone names/);
+  const none = plain(P.devMenuPlan('videoinput', [{ kind: 'audioinput', deviceId: 'a', label: 'Mic' }], '', false));
+  assert.equal(none.empty, true);
+  assert.match(none.emptyWords, /No camera found/);
+});
+
+test('🎚 v1.267.0: a refused device says what to do', () => {
+  assert.match(P.deviceErrorWords({ name: 'NotAllowedError', message: 'Permission denied' }, 'audioinput'), /^Microphone is blocked for this site/);
+  assert.match(P.deviceErrorWords({ name: 'NotReadableError', message: 'Could not start video source' }, 'videoinput'), /camera is busy in another app/);
+  assert.match(P.deviceErrorWords({ name: 'OverconstrainedError', message: '' }, 'videoinput'), /camera was not found/);
+  assert.match(P.deviceErrorWords({ name: 'NotFoundError', message: 'Requested device not found' }, 'audioinput'), /unplugged/);
+  assert.match(P.deviceErrorWords(new Error('weird'), 'audioinput'), /could not be used \(weird\)/);
+  assert.match(P.deviceErrorWords(null, 'videoinput'), /^That camera could not be used\. Choose another camera\.$/);
+});
+
+test('🎚 v1.267.0: the teacher\'s bar joins a ▾ to Unmute and Start video; picking keeps the mute and video state', () => {
+  assert.match(src, /if \(S\.role === 'teacher'\) \{ you\.appendChild\(devSplit\(micB, 'audioinput'\)\); you\.appendChild\(devSplit\(camB, 'videoinput'\)\); \}/);
+  assert.match(src, /else \{ you\.appendChild\(micB\); you\.appendChild\(camB\); \}/, 'a child\'s bar is unchanged');
+  assert.match(src, /c\.setAttribute\('aria-haspopup', 'menu'\);/);
+  // The switch goes through LiveKit's own device switch (same track, same state)…
+  assert.match(src, /return Promise\.resolve\(room\.switchActiveDevice\(kind, id\)\)\.then\(function \(ok\) \{/);
+  // …and the state the teacher had is put back if anything changed it.
+  assert.match(src, /if \(S\.room === room && devOn\(kind\) !== wasOn\) \{\s*p = Promise\.resolve\(mic \? lp\.setMicrophoneEnabled\(wasOn\) : lp\.setCameraEnabled\(wasOn\)\)/);
+  // A failed switch while on goes back to the device before.
+  assert.match(src, /before && before !== id && wasOn \? Promise\.resolve\(room\.switchActiveDevice\(kind, before\)\)/);
+  // Plugged / unplugged devices, and leaving the class, close or redraw the menu.
+  assert.match(src, /room\.on\(E\.MediaDevicesChanged, function \(\) \{ if \(S\.room === room\) onDevicesChanged\(\); \}\);/);
+  assert.match(src, /closeShareMenu\(false\);\s*closeDevMenu\(false\);\s*S\.pttOn = false;/);
+  assert.match(css, /\.vcBtn\.vcCtl\.vcDevCaret \{/);
+  assert.match(css, /\.vcDevSplit \{ display: inline-flex;/);
 });
