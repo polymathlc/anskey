@@ -65,6 +65,12 @@ function harness(overrides = {}) {
   class Peer {
     constructor() { this.iceGatheringState = overrides.pendingIce ? 'gathering' : 'complete'; this.connectionState = 'new'; this.listeners = new Map(); this.senders = []; peers.push(this); }
     addTrack(value, valueStream) { calls.push(['addTrack', value, valueStream]); this.senders.push({ replaceTrack: async value => calls.push(['replaceTrack', value]) }); }
+    addTransceiver(kind, options) {
+      calls.push(['transceiver', kind, options.direction]);
+      const sender = { replaceTrack: async value => calls.push(['videoTrack', value]) };
+      this.senders.push(sender);
+      return { currentDirection: overrides.direction || 'sendonly', sender };
+    }
     getSenders() { return this.senders; }
     createDataChannel(label) {
       this.channel = { label, readyState: 'connecting', messages: [],
@@ -79,6 +85,7 @@ function harness(overrides = {}) {
     close() { this.connectionState = 'closed'; calls.push(['peer.close']); }
   }
   const context = vm.createContext({ AbortController, Date, Set, Map, Promise, Error, Number, String, JSON,
+    document: { createElement: () => ({ captureStream() {} }) },
     RTCPeerConnection: Peer, MediaStream: class { constructor(tracks) { this.tracks = tracks; } },
     setTimeout(callback, ms) { timers.set(++timerId, { callback, ms }); return timerId; },
     clearTimeout(id) { timers.delete(id); },
@@ -364,4 +371,28 @@ test('one refused renewal is a blip rather than the end of a lesson', async () =
   h.fire(45000); await tick();
   assert.equal(h.calls.filter(row => row[0] === 'fetch' && row[1].action === 'keepalive').length, 2);
   await session.close();
+});
+
+test('shares only after Live starts, then detaches video when stopped', async () => {
+  const h = harness(), track = {};
+  h.answer.sdp += 'm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=rtpmap:102 H264/90000\r\n';
+  const result = h.begin({ worksheetTrack: () => track });
+  await tick();
+  assert.deepEqual(h.calls.find(c => c[0] === 'transceiver'), ['transceiver','video','sendonly']);
+  assert.equal(h.calls.some(c => c[0] === 'videoTrack'), false);
+  h.emit({ type: 'session.started' });
+  const session = await result;
+  assert.equal(h.calls.find(c => c[0] === 'videoTrack')[1], track);
+  await session.close();
+  assert.equal(h.calls.filter(c => c[0] === 'videoTrack').at(-1)[1], null);
+});
+
+test('no H.264 avoids session creation and declined video closes without capture', async () => {
+  const missing = harness();
+  await assert.rejects(missing.begin({ worksheetTrack: () => assert.fail() }), /H.264/);
+  assert.equal(missing.calls.some(c => c[0] === 'fetch'), false);
+  const declined = harness({ direction: 'inactive' });
+  declined.answer.sdp += 'm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=rtpmap:102 H264/90000\r\n';
+  await assert.rejects(declined.live({ worksheetTrack: () => assert.fail() }), /declined/);
+  assert.ok(declined.calls.some(c => c[0] === 'fetch' && c[1].action === 'stop'));
 });

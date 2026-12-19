@@ -567,4 +567,15 @@ await check('teacher lesson-pill gesture opens replay instead of the ordinary vi
   assert.deepEqual(h.json('played'), ['lesson-pill'], 'selection tool keeps the pill available for moving');
 });
 
+
+await check('declining either consent leaves microphone and Live disconnected', async () => {
+  for (const decline of [1, 2]) {
+    const h = harness();
+    await h.run('var consents = 0; confirm = () => ++consents !== ' + decline + '; voiceStart();');
+    assert.equal(h.run('consents'), decline);
+    assert.equal(h.run('micTaken'), 0);
+    assert.equal(h.run('liveOptions'), null);
+    assert.equal(h.run('voiceLive'), null);
+  }
+});
 console.log(`${passed} lesson UI integration checks passed.`);

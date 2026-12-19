@@ -48,7 +48,7 @@ test('valid start authenticates before reserving and sends only fixed server con
   assert.deepEqual(h.calls.map(call => call[0]), ['auth', 'appCheck', 'reserve', 'create', 'activate']);
   assert.deepEqual(h.calls[0], ['auth', 'user-token', true]);
   const config = h.calls.find(call => call[0] === 'create')[2];
-  assert.equal(config.model, 'gpt-live-1');
+  assert.equal(config.model, 'gpt-live-1.2');
   assert.equal(config.store, false);
   assert.deepEqual(config.delegation, { type: 'client' });
   assert.deepEqual(config.client.data_channel.allowed_client_events, ['session.close', 'session.thinking.append', 'session.commentary.append']);

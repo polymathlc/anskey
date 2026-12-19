@@ -27,6 +27,7 @@ function harness(list = [rect()]) {
   const v = { uid: 'teacher' };
   let plan = { dx: 15, dy: 10 }, current = true;
   const c = {
+    confirm: () => true,
     document: { createElement: () => ({ style: {}, scrollHeight: 45, scrollWidth: 0, remove() {} }), body: { appendChild() {} } },
     annotations: plain(list), pages: [
       { num: 1, baseW: 600, baseH: 800, wrap: { offsetTop: 10 } },
@@ -347,4 +348,30 @@ test('invalid or incompatible formatting never partially commits; unrelated comm
   }
   h.c.selectedId = null;
   assert.match(await localRun(h, 'Make this red'), /select/i);
+});
+
+test('freehand strokes are bounded, atomic and undoable', async () => {
+  const h = harness([]);
+  const stroke = { type: 'pen', width: 3, points: [{ x: 10, y: 10 }, { x: 25, y: 35 }] };
+  h.setPlan({ objects: [stroke] });
+  assert.equal(await h.run('add'), 'Added 1 object.');
+  assert.deepEqual(plain(h.c.annotations[0].points), stroke.points);
+  for (const points of [[], [null, null], Array(129).fill(stroke.points[0]),
+    [...stroke.points, { x: 601, y: 10 }], [...stroke.points, { x: 2, y: 1, url: 'x' }]]) {
+    h.setPlan({ objects: [stroke, { ...stroke, points }] });
+    assert.match(await h.run('add'), /safely/);
+  }
+  assert.equal(h.c.annotations.length, 1);
+  assert.equal(h.c.undoStack.length, 1);
+});
+
+test('declining a deletion or a history change preserves the worksheet', async () => {
+  const h = harness();
+  h.c.confirm = () => false;
+  assert.match(await h.run('delete'), /Cancelled/);
+  h.c.undoStack.push('[]');
+  assert.match(await h.run('undo'), /Cancelled/);
+  assert.equal(h.c.annotations.length, 1);
+  assert.equal(h.c.undoStack.length, 1);
+  assert.equal(h.calls.dirty, 0);
 });

@@ -3743,8 +3743,7 @@ body.lessonPlaying .onlineNextCard { display:none !important; }
 @media print { .lessonPreload { display:none !important; } }
 .lessonBar #lessonStopBtn { background:#a62639; color:#fff; border-color:#a62639; }
 .lessonBar .lessonInfo { flex:1 1 240px; font-size:13px; line-height:1.5; }
-/* The helper is a different thing from a recording, so it does not wear a red
-   stop button: nothing is being captured and nothing is lost by ending it. */
+/* Voice AI shares live media independently of lesson recording. */
 #voiceBar { border-color:#bcd7c9; }
 #voiceBar #voiceStopBtn { background:#1f6f4a; color:#fff; border-color:#1f6f4a; }
 #voiceDot { width:10px; height:10px; border-radius:50%; background:#1f6f4a; flex:0 0 auto; box-shadow:0 0 0 0 #1f6f4a80; animation:voicePulse 1.8s ease-out infinite; }
@@ -5076,6 +5075,8 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <div class="barStack" id="barStack">
 <div class="lessonBar" id="voiceBar" hidden role="region" aria-label="Voice AI helper">
   <span id="voiceDot" aria-hidden="true"></span><div class="lessonInfo" id="voiceStatus" role="status" aria-live="polite"></div>
+  <strong>Mic + worksheet</strong>
+  <button id="voiceFileBtn" hidden>Stop &amp; choose PDF…</button>
   <button id="voiceHelpBtn" title="Examples of voice commands">Commands</button>
   <button id="voiceStopBtn">Stop Voice AI</button>
 </div>
@@ -6194,7 +6195,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.265.0';
+var APP_VERSION = 'v1.266.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -7014,6 +7015,7 @@ async function loadPdf(bytes, name, contextCheck) {
   stopLivePresence(true); // the worksheet being left is no longer live
   unsubscribeOpenDoc();
   autoLearnReset(false);   // …but the page just flushed still has to be read
+  if (typeof voiceStop === 'function') voiceStop();
   wsEpoch++;              // cards still being made belong to the old worksheet
   pdfBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (typeof recNudgeChanged === 'function') setTimeout(recNudgeChanged, 0);   // ⏺ a warning belongs to the sheet it was given on
@@ -7253,6 +7255,7 @@ async function addBlankPage() {
     };
     // Invalidate pending page-based note cards before any awaited work, so
     // one completing during the upload cannot land on a different question.
+    if (typeof voiceStop === 'function') voiceStop();
     startedEpoch = ++wsEpoch;
     autoLearnReset(true);
     var outDoc = await PDFLib.PDFDocument.load(prev.bytes);
@@ -10429,8 +10432,22 @@ var AnsKeyLive = (function () {
         }
       }
     }
+    var video, attachingVideo = false;
     function maybeReady() {
       if (!current() || started || !startedEvent || !remoteInstalled || !sessionId) return;
+      if (video) {
+        if (attachingVideo) return;
+        attachingVideo = true;
+        if (video.currentDirection !== 'sendonly') return fail(new Error('Worksheet sharing was declined. Voice AI stopped.'));
+        Promise.resolve().then(function () {
+          guard();
+          return video.sender.replaceTrack(opts.worksheetTrack());
+        }).then(function () {
+          video = null;
+          maybeReady();
+        }).catch(function () { if (current()) fail(new Error('Could not share this worksheet. Voice AI stopped.')); });
+        return;
+      }
       started = true; clearTimeout(startupTimer);
       speechHeard();
       keepTimer = setTimeout(keepAlive, KEEPALIVE_MS);
@@ -10487,6 +10504,10 @@ var AnsKeyLive = (function () {
         try { if (typeof opts.onRemoteStream === 'function') opts.onRemoteStream(event.streams[0] || new MediaStream([event.track])); } catch (error) {}
       };
       opts.stream.getAudioTracks().forEach(function (track) { pc.addTrack(track, opts.stream); });
+      if (opts.worksheetTrack) {
+        if (!document.createElement('canvas').captureStream) throw new Error('This browser cannot share a worksheet canvas.');
+        video = pc.addTransceiver('video', { direction: 'sendonly' });
+      }
       channel = pc.createDataChannel('oai-events');
       channel.onmessage = eventReceived;
       channel.onclose = function () { if (current()) fail(new Error('The live audio connection ended. You can keep recording without AI.')); };
@@ -10499,6 +10520,7 @@ var AnsKeyLive = (function () {
         } else if (pc.connectionState === 'connected') { clearTimeout(lostTimer); lostTimer = null; }
       };
       var offer = await pc.createOffer(); guard();
+      if (video && !/^a=rtpmap:\d+ H264\/90000/im.test(offer.sdp)) throw new Error('Worksheet sharing needs WebRTC H.264 video support.');
       await pc.setLocalDescription(offer); guard();
       await waitIce(); guard();
       var answer = await request({ action: 'start', worksheetId: opts.worksheetId, sdp: pc.localDescription.sdp }, headers);
@@ -16436,12 +16458,8 @@ $('playlistStop').addEventListener('click', lessonPlaylistStopAll);
    stop button deafening the other — ending a recording would take the helper
    down mid-answer — so each opens and stops its own.
 
-   IT FOLLOWS THE TEACHER, and deliberately does not end when the worksheet or
-   the page changes: a lesson moves between pages and papers while somebody is
-   still talking, and a helper that stopped at every page turn would be a helper
-   nobody switched on. What it DOES end on is the account or the role changing:
-   the microphone, the paid live session and the teacher's own AI must never
-   carry across to whoever picks the iPad up next. */
+   Consent follows page turns within one saved worksheet. Replacing it or
+   switching accounts ends both microphone and worksheet sharing. */
 /* ================= Shared question focus =================
    A question target is separate from an answer's destination. It is temporary
    view state, never an annotation or something saved onto the worksheet. */
@@ -16608,7 +16626,7 @@ var voiceLive = null;
 
 function voiceTeacher() { return lessonTeacher(); }
 function voiceOn() { return !!voiceLive; }
-function voiceContextOK(v) { return voiceTeacher() && !!currentUser && currentUser.uid === v.uid; }
+function voiceContextOK(v) { return voiceTeacher() && !!currentUser && currentUser.uid === v.uid && currentDocId === v.docId && wsEpoch === v.epoch; }
 function voiceBar(show) { $('voiceBar').hidden = !show; }
 function voiceStatus(text) { $('voiceStatus').textContent = text; }
 function voiceSyncBtn() {
@@ -16763,7 +16781,7 @@ function voiceActionContext() {
     page: p.num, pageNum: p.num, viewPageNum: viewPageNum, cursor: cursor, selectedId: selected, objects: objects,
     pageRef: p, width: p.baseW, height: p.baseH,
     annotations: list, fingerprint: voiceActionFingerprint(),
-    viewSnapshot: typeof aiViewSnapshot === 'function' ? aiViewSnapshot({ pageRef: p, annotations: list, cursor: cursor }) : null,
+    viewSnapshot: typeof aiViewSnapshot === 'function' ? aiViewSnapshot({ pageRef: p, annotations: list, cursor: cursor, includeScreen: false }) : null,
     wire: { page: p.num, selectedId: selected, objects: objects, cursor: cursor } };
 }
 function voiceActionCurrent(v, request, context, signal) {
@@ -16792,6 +16810,18 @@ function voiceActionBounds(a, context) {
   if (b.x2 > context.width || b.y2 > context.height || b.x2 < b.x || b.y2 < b.y) throw new Error('The object would leave the page.');
 }
 function voiceActionNewObject(row, context) {
+  if (row && row.type === 'pen') {
+    voiceActionKeys(row, ['type', 'points', 'width', 'color']);
+    if (!Array.isArray(row.points) || row.points.length < 2 || row.points.length > 128 ||
+        (row.color !== undefined && (typeof row.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(row.color)))) throw new Error('Invalid pen stroke.');
+    var points = row.points.map(function (pt) {
+      voiceActionKeys(pt, ['x', 'y']);
+      return { x: voiceActionNumber(pt.x, 0, context.width), y: voiceActionNumber(pt.y, 0, context.height) };
+    });
+    if (!points.some(function (pt) { return pt.x !== points[0].x || pt.y !== points[0].y; })) throw new Error('Empty stroke.');
+    return { page: context.page, type: 'pen', points: points, ts: Date.now(), color: row.color || '#1A1A1A',
+      width: voiceActionNumber(row.width === undefined ? 2 : row.width, 0.5, 24) };
+  }
   voiceActionKeys(row, ['type', 'x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2', 'text', 'fontSize', 'color', 'width']);
   if (['text', 'rect', 'ellipse', 'triangle', 'line', 'arrow'].indexOf(row.type) === -1) throw new Error('Unsupported voice object.');
   if (row.color !== undefined && (typeof row.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(row.color))) throw new Error('Invalid voice color.');
@@ -16994,6 +17024,8 @@ async function voicePlanAndApply(v, request, route, context, signal) {
     var restored;
     try { restored = JSON.parse(history[history.length - 1]); } catch (_) { return 'That edit could not be restored.'; }
     if (lessonCapture && voiceActionCards(restored) !== voiceActionCards(context.annotations)) return 'Finish the lesson recording before undoing a picture or card change.';
+    if (!confirm('Jev wants to ' + intent + ' the last worksheet change. Continue?')) return 'Cancelled. Nothing changed.';
+    if (!voiceActionCurrent(v, request, context, signal)) return stale;
     annotations = context.annotations;
     voiceActionEndEdit();
     if (intent === 'undo') undo(); else redo();
@@ -17002,7 +17034,7 @@ async function voicePlanAndApply(v, request, route, context, signal) {
   var plan = route.plan || voiceFastPlan(request.command, intent, context);
   if (intent !== 'delete' && !plan) {
     var formats = {
-      add: '{"objects":[{"type":"text|rect|ellipse|triangle|line|arrow","x":20,"y":20,"w":160,"h":40,"text":"text only","fontSize":16,"color":"#1A1A1A","width":2}]} (1 to 12 objects; line and arrow use x1,y1,x2,y2 instead of x,y,w,h; text uses fontSize, no width; shapes use width, no text or fontSize; triangle is an upright outlined triangle inside x,y,w,h; a small shape is about 48 by 48 page units unless a size is specified)',
+      add: '{"objects":[{"type":"text|rect|ellipse|triangle|line|arrow|pen","x":20,"y":20,"w":160,"h":40,"text":"text only","fontSize":16,"color":"#1A1A1A","width":2}]} (1 to 12 objects; for freehand drawing use {"type":"pen","points":[{"x":20,"y":30},{"x":40,"y":60}],"width":2,"color":"#123456"} with 2 to 128 points per stroke; line and arrow use x1,y1,x2,y2 instead of x,y,w,h; text uses fontSize, no width; shapes use width, no text or fontSize; triangle is an upright outlined triangle inside x,y,w,h; a small shape is about 48 by 48 page units unless a size is specified)',
       move: '{"dx":20,"dy":0} (relative page units for the exact target)',
       resize: '{"scale":1.2} (uniform scale between 0.1 and 10, anchored at the current top left)',
       navigate: '{"page":2} (integer page number)'
@@ -17070,6 +17102,7 @@ async function voicePlanAndApply(v, request, route, context, signal) {
       } else if (intent === 'duplicate') {
         voiceActionKeys(plan, ['count']);
         if (!Number.isInteger(plan.count) || plan.count < 1 || plan.count > 12 || ['ainote','video'].indexOf(a.type) !== -1) throw new Error('Unsupported duplicate.');
+        count = plan.count;
         for (var copyIndex = 1; copyIndex <= plan.count; copyIndex++) {
           var copy = JSON.parse(JSON.stringify(original));
           copy.id = newAnnId(); delete copy.grp; delete copy._ai;
@@ -17089,6 +17122,13 @@ async function voicePlanAndApply(v, request, route, context, signal) {
   // No awaited work below this point: validation and the single commit are atomic.
   if (!voiceActionCurrent(v, request, context, signal)) return stale;
   if (lessonCapture && voiceActionCards(next) !== voiceActionCards(context.annotations)) return 'Finish the lesson recording before changing a picture or card.';
+  if (intent === 'delete' || targets.length > 1 || count > 1 || (intent === 'format' && plan.text !== undefined)) {
+    var summary = intent === 'delete' ? 'delete this ' + original.type + ' at (' + Math.round(annBounds(original).x) + ', ' + Math.round(annBounds(original).y) + ')' :
+      intent === 'format' && plan.text !== undefined ? 'replace text in ' + targets.length + ' object(s)' :
+      intent + ' ' + Math.max(count, targets.length) + ' objects';
+    if (!confirm('Allow Jev to ' + summary + ' on page ' + context.page + '?')) return 'Cancelled. Nothing changed.';
+    if (!voiceActionCurrent(v, request, context, signal)) return stale;
+  }
   pushUndo(JSON.stringify(context.annotations));
   next.forEach(function (a) { if (a.id === editingId) delete a._ai; });
   voiceActionEndEdit();
@@ -17116,7 +17156,7 @@ function voiceDelegate(v) {
       var p = context ? context.pageRef : pages[Math.max(0, currentPageNum() - 1)];
       if (!p) throw new Error('Voice AI ended.');
       var snapshot = JSON.parse(JSON.stringify((context ? context.annotations : lessonSnapshot()).filter(function (a) { return a.page === p.num; })));
-      var view = context && context.viewSnapshot || (typeof aiViewSnapshot === 'function' ? aiViewSnapshot({ pageRef: p, annotations: snapshot }) : null);
+      var view = context && context.viewSnapshot || (typeof aiViewSnapshot === 'function' ? aiViewSnapshot({ pageRef: p, annotations: snapshot, includeScreen: false }) : null);
       var typedContext = voiceTypedContext(p, view ? view.annotations : snapshot);
       var visual = view && typeof aiViewImages === 'function' ? await aiViewImages(view, signal) : null;
       var shot = null;
@@ -17274,6 +17314,24 @@ function voicePrepareRoute(v, command) {
       .catch(function () { return null; });
   }, 200);
 }
+// These commands can only originate in the latest spoken turn. A model
+// response cannot select a file or manufacture a browser user gesture.
+function voiceToolCommand(v, command) {
+  var text = command.trim().toLowerCase().replace(/^(?:hey\s+)?(?:jev|chung gpt|ai)[, :]+/, '')
+    .replace(/[.!?]+$/, '').trim();
+  var tool = /^(?:select|use|switch to|activate) (?:the )?(pen|text)(?: tool)?$/.exec(text);
+  var file = /^open (?:a |another |the |new |a new )?(?:pdf|pdf file|file|file picker)$/.test(text);
+  if (!tool && !file) return null;
+  if (voiceActionBusy()) return 'Finish the current action first.';
+  if (tool) {
+    setTool(tool[1]);
+    return 'Selected the ' + tool[1] + ' tool.';
+  }
+  if (lessonCapture || dirty || editingId) return 'Finish recording and save your work before opening a PDF.';
+  $('voiceFileBtn').hidden = false;
+  return 'Click Stop and choose PDF to end sharing and pick a local file.';
+}
+
 function voiceJevDelegate(v) {
   var answerQuestion = voiceDelegate(v);
   return function (request) {
@@ -17281,6 +17339,9 @@ function voiceJevDelegate(v) {
       if (voiceLive !== v || !voiceContextOK(v) || signal.aborted) throw new Error('Voice AI ended.');
       var context = voiceActionContext();
       if (!context) return 'Open a worksheet first.';
+      if (request.isCurrent && !request.isCurrent()) throw new Error('Voice request cancelled.');
+      var result = typeof request.command === 'string' && voiceToolCommand(v, request.command);
+      if (result) { voiceDraftClear(v); return result; }
       voiceStatus('Jev is checking your request…');
       try {
         clearTimeout(v.draftTimer); v.draftTimer = null;
@@ -17314,6 +17375,37 @@ function voiceJevDelegate(v) {
   };
 }
 
+// Only the rendered PDF and the lesson ink layer enter the live video track.
+// Keep one encoder size across page changes, including landscape pages.
+function voiceWorksheetTrack(v) {
+  if (voiceLive !== v || !voiceContextOK(v)) throw new Error('Worksheet changed.');
+  var canvas = document.createElement('canvas');
+  canvas.width = 960; canvas.height = 1280;
+  var ctx = canvas.getContext('2d');
+  function paint() {
+    var p = pages[currentPageNum() - 1];
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!p || !p.canvas.width || !p.canvas.height || p.renderTask) return;
+    var scale = Math.min(canvas.width / p.baseW, canvas.height / p.baseH);
+    var w = p.baseW * scale, h = p.baseH * scale;
+    ctx.save();
+    ctx.translate((canvas.width - w) / 2, (canvas.height - h) / 2);
+    ctx.drawImage(p.canvas, 0, 0, w, h);
+    drawAnnsOnCtx(ctx, scale, scale, lessonSnapshot(), p.num);
+    ctx.restore();
+  }
+  paint();
+  v.video = canvas.captureStream(3).getVideoTracks()[0];
+  v.video.onended = function () { if (voiceLive === v) voiceStop('Worksheet sharing ended.'); };
+  v.paintTimer = setInterval(function () {
+    if (voiceLive !== v) return;
+    if (!voiceContextOK(v)) return voiceStop('The worksheet or account changed.');
+    try { paint(); } catch (_) { voiceStop('Worksheet sharing failed.'); }
+  }, 350);
+  return v.video;
+}
+
 async function voiceStart() {
   if (voiceLive) return;
   if (!voiceTeacher()) { toast('Sign in as the teacher to use Voice AI.'); return; }
@@ -17321,7 +17413,9 @@ async function voiceStart() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.isSecureContext) {
     toast('Voice AI needs microphone support and a secure browser connection.', 5000); return;
   }
-  var v = voiceLive = { phase: 'starting', uid: currentUser.uid, docId: currentDocId, user: currentUser,
+  if (!confirm('Start a paid GPT-Live-1.2 conversation? OpenAI will hear your microphone, including nearby speech. Stop Voice AI ends the session.')) return;
+  if (!confirm('Share this worksheet with AI? OpenAI will see live pages, handwriting and typed work as you navigate. The app’s AI services may also receive transcript, worksheet images, text and teaching context for requests. Cancel to stay disconnected.')) return;
+  var v = voiceLive = { phase: 'starting', epoch: wsEpoch, uid: currentUser.uid, docId: currentDocId, user: currentUser,
     controller: new AbortController() };
   voiceSyncBtn(); voiceBar(true); voiceStatus('Opening the microphone…');
   try {
@@ -17336,7 +17430,8 @@ async function voiceStart() {
     var session = await AnsKeyLive.connect({
       stream: v.stream, worksheetId: v.docId, user: v.user,
       appCheckToken: window.liveAppCheckToken, signal: v.controller.signal,
-      getContext: voiceContextLine,
+      worksheetTrack: function () { return voiceWorksheetTrack(v); },
+      getContext: function () { return voiceContextOK(v) ? voiceContextLine() : ''; },
       onStatus: function (message, phase) {
         if (voiceLive !== v) return;
         voiceStatus(message);
@@ -17359,7 +17454,10 @@ async function voiceStart() {
         var playing = v.audio.play();
         if (playing && playing.catch) playing.catch(function () {});
       },
-      onCommandDraft: function (command) { voicePrepareRoute(v, command); },
+      onCommandDraft: function (command) {
+        $('voiceFileBtn').hidden = true;
+        voicePrepareRoute(v, command);
+      },
       delegate: voiceJevDelegate(v)
     });
     if (voiceLive !== v) { await session.close(); return; }
@@ -17378,6 +17476,9 @@ async function voiceStart() {
 function voiceRelease(v) {
   if (v.released) return;
   v.released = true;
+  clearInterval(v.paintTimer);
+  if (v.video) { v.video.onended = null; v.video.stop(); }
+  if (!voiceLive) $('voiceFileBtn').hidden = true;
   voiceDraftClear(v);
   v.controller.abort();
   if (v.stream) v.stream.getTracks().forEach(function (t) { t.onended = null; t.stop(); });
@@ -17396,8 +17497,14 @@ function voiceToggle() { if (voiceLive) voiceStop(); else voiceStart(); }
 
 $('voiceAiBtn').addEventListener('click', voiceToggle);
 $('voiceStopBtn').addEventListener('click', function () { voiceStop(); });
+$('voiceFileBtn').addEventListener('click', function (event) {
+  if (!event.isTrusted || !voiceLive || !voiceContextOK(voiceLive) || this.hidden) return;
+  if (voiceActionBusy() || lessonCapture || dirty || editingId) return toast('Finish editing and save your work first.');
+  voiceStop();
+  openFilePicker();
+});
 $('voiceHelpBtn').addEventListener('click', function () {
-  toast('Select an object, then say: “Jev, make this bold and blue”; “set font size to 24”; “make this font Times New Roman”; “make this centre aligned”; “make this dotted and line width 3”; “duplicate this 3 times”; “bring this to the front”. For the page: “make all text on this page font size 20”. Every change can be undone.', 20000);
+  toast('Try “Jev, select the pen”, “draw a check mark here”, “type hello here” or “open a PDF”. Select an object, then say “Jev, make this bold and blue”; “set font size to 24”; “make this font Times New Roman”; “make this centre aligned”; “make this dotted and line width 3”; “duplicate this 3 times”; “bring this to the front”. For the page: “make all text on this page font size 20”. Every change can be undone.', 20000);
 });
 // A closing tab takes the microphone and the paid live session with it.
 window.addEventListener('pagehide', function () { voiceStop(); });
