@@ -17,6 +17,39 @@ captures the teacher's microphone, optional camera, and worksheet changes.
 Assistant audio plays through the Voice AI player and is not mixed into that
 recording. Recordings work without these server functions.
 
+## Live worksheet sharing (v1.266.0)
+
+On an owned, saved PDF, the teacher can start Jev from **Voice AI** or Shift+V.
+Both the microphone and worksheet prompts require approval on every start.
+Declining either cancels startup. Use **Stop Voice AI** to end both tracks.
+Changing worksheets, replacing pages or switching accounts also ends sharing.
+
+The server selects [GPT-Live-1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2).
+The existing OpenAI project needs access to Live video and Decisions. Use HTTPS
+or localhost with microphone access, canvas capture and H.264 WebRTC support.
+Live usage including video and delegated AI requests can incur charges.
+
+The browser negotiates send-only video and attaches a worksheet canvas after
+`session.started`. Frames show the current rendered PDF page with lesson ink
+and text, including work in progress. Live video excludes desktop windows,
+camera, other tabs and interactive cards. Delegated questions can include
+worksheet context, focused areas, card images and teaching notes through the
+existing tutor. Screen sharing in the separate AI view control is excluded.
+
+- Say “Jev, select the pen”, “draw a check mark here” or “type Hello here”.
+  Point on the worksheet for “here”. Freehand plans allow 2–128 bounded
+  points per stroke. Edits use normal undo and autosave.
+- Deleting, replacing text, bulk edits, undo and redo require confirmation.
+- Say “Jev, open a PDF” after saving. Click **Stop & choose PDF** to end
+  sharing and open the native picker. Only the user chooses the file.
+  A new document needs a fresh start and consent after saving.
+
+For an offline browser check, run `node tools/live-worksheet-check.mjs` with
+`PW` pointing to an existing Playwright index.mjs and optionally `CHROMIUM`
+pointing to its browser executable. The check uses a fake microphone, local
+SDP negotiation, real canvas capture and simulated Live events and AI responses.
+It does not verify network media delivery or use paid services.
+
 ## Fast formatting commands (v1.109.0)
 
 Select an editable object, then address Jev (the existing voice alias) with an explicit command. These
