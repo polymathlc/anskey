@@ -23,7 +23,7 @@ const profile = { name: 'Amy Tan', liveBook: { rows: [
 
 test('the version matches the window it belongs to', () => {
   assert.equal(LB.VERSION, /var VERSION = '([\d.]+)'/.exec(LC_SRC)[1]);
-  assert.match(HTML, /live-book.js\?v=1\.266\.2/);
+  assert.match(HTML, /live-book.js\?v=1\.266\.3/);
   assert.match(HTML, /live-book.css\?v=1\.255\.0/);
 });
 

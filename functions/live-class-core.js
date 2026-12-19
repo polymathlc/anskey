@@ -277,8 +277,8 @@ function alertMailId(kind, day, slotId, rosterId) {
   return (kind === 'catchup' ? CATCHUP_MAIL_PREFIX : ABSENT_MAIL_PREFIX) + day + '-' + String(slotId).replace(/[^A-Za-z0-9-]/g, '') + '-' + String(rosterId).replace(/[^A-Za-z0-9_-]/g, '');
 }
 
-const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'guestreq', 'report', 'attendance', 'trial', 'lobby', 'demo', 'allow', 'chat', 'learn']);
-const TEACHER_ACTIONS = new Set(['config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'allow', 'chat', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo', 'learn', 'guestreq']);
+const ACTIONS = new Set(['status', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'roster', 'token', 'mute', 'remove', 'readmit', 'settings', 'letin', 'passes', 'repass', 'pass', 'study', 'guest', 'guestreq', 'report', 'attendance', 'trial', 'lobby', 'demo', 'allow', 'chat', 'learn', 'probe']);
+const TEACHER_ACTIONS = new Set(['probe', 'config', 'configure', 'forget', 'open', 'close', 'slots', 'mute', 'remove', 'readmit', 'allow', 'chat', 'settings', 'letin', 'passes', 'repass', 'report', 'attendance', 'demo', 'learn', 'guestreq']);
 
 /* ---------- 🧪 Demo mode (v1.223.0) ----------
    A practice room only the teacher can see or enter. The teacher opens it,
@@ -1515,6 +1515,52 @@ function validateBody(body) {
   return body;
 }
 
+// 🔎 v1.266.3: LiveKit's own answers, for a teacher whose class will not connect.
+async function probeLiveKit(fetchImpl, cfg, now, WS = (typeof WebSocket === 'function' ? WebSocket : null)) {
+  const out = { url: String(cfg.url || ''), keys: '', keysSaid: '', validate: 0, validateSaid: '', socket: '', socketSaid: '' };
+  try { await roomService(fetchImpl, cfg, 'ListRooms', {}, now); out.keys = 'ok'; }
+  catch (e) { out.keys = e && e.code ? e.code : 'error'; out.keysSaid = String((e && e.message) || '').slice(0, 200); }
+  const base = httpBase(cfg.url);
+  const room = 'probe-' + Number(now || 0).toString(36);
+  const token = signAccessToken({ apiKey: cfg.apiKey, apiSecret: cfg.apiSecret, identity: 'probe', name: 'Connection check', ttlSeconds: 120, now, video: { roomJoin: true, room, canPublish: false, canSubscribe: false } });
+  if (base) {
+    try {
+      const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => ctl.abort(), 5000) : null;
+      const res = await fetchImpl(base + '/rtc/validate?access_token=' + encodeURIComponent(token), { signal: ctl ? ctl.signal : undefined });
+      if (timer) clearTimeout(timer);
+      out.validate = res.status;
+      out.validateSaid = String(await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200);
+    } catch (e) { out.validate = 0; out.validateSaid = String((e && e.message) || 'unreachable').slice(0, 200); }
+    if (WS) {
+      out.socket = await new Promise((resolve) => {
+        let done = false; let ws = null;
+        const finish = (v, said) => { if (done) return; done = true; out.socketSaid = String(said || '').slice(0, 200); try { ws && ws.close(); } catch {} resolve(v); };
+        const timer = setTimeout(() => finish('timeout', 'no answer in 6 s'), 6000);
+        try {
+          ws = new WS(base.replace(/^http/i, 'ws') + '/rtc?access_token=' + encodeURIComponent(token) + '&auto_subscribe=0&protocol=16&sdk=js');
+          ws.onopen = () => { clearTimeout(timer); finish('open', ''); };
+          ws.onerror = (ev) => { clearTimeout(timer); finish('error', ev && ev.message ? ev.message : 'refused'); };
+          ws.onclose = (ev) => { clearTimeout(timer); finish('closed', 'code ' + (ev && ev.code) + (ev && ev.reason ? ' ' + ev.reason : '')); };
+        } catch (e) { clearTimeout(timer); finish('error', e && e.message); }
+      });
+    }
+  }
+  out.words = probeWords(out);
+  return out;
+}
+function probeWords(p) {
+  const said = (p.validateSaid || p.keysSaid || p.socketSaid || '').trim();
+  const tail = said ? ' LiveKit said: "' + said.slice(0, 140) + '".' : '';
+  if (/quota|limit|exceed|minutes|billing|plan|suspend|disabled|payment/i.test(said) || p.validate === 402 || p.validate === 429) return 'LiveKit Cloud is refusing new joins: most likely this month\'s free minutes are used up. Open cloud.livekit.io → your project → Billing and upgrade the plan.' + tail;
+  if (p.keys === 'keys_refused' || p.validate === 401 || p.validate === 403) return 'LiveKit refused the saved keys. Paste the URL, API key and secret from cloud.livekit.io again in ⚙ Keys.' + tail;
+  if (p.keys === 'livekit_unreachable' && !p.validate) return 'LiveKit Cloud cannot be reached from the class server either. Check the project URL in ⚙ Keys, or LiveKit may be down (status.livekit.io).' + tail;
+  if (p.validate >= 500) return 'LiveKit Cloud is having trouble right now (status ' + p.validate + '). Check status.livekit.io, or use Zoom for now.' + tail;
+  if (p.socket === 'open') return 'LiveKit lets the class server in, so the keys and the account are fine. The network on this device is blocking LiveKit\'s live connection: try a phone hotspot or another wifi.';
+  if (p.socket) return 'LiveKit accepts the keys but refuses the live connection for everyone, not just this device. Check cloud.livekit.io → your project for a usage limit or a suspended project.' + tail;
+  return 'LiveKit answered status ' + (p.validate || 'none') + '.' + tail;
+}
+
 // LiveKit's server API is Twirp: a JSON POST per method.
 async function roomService(fetchImpl, cfg, method, body, now) {
   const base = httpBase(cfg.url);
@@ -2474,6 +2520,14 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
       return { settings: next, gate: state.open ? joinGate(state.slot, doorNow(), next.earlyMin, doorOpen(state)) : null };
     }
 
+    // 🔎 v1.266.3: from Google's network, ask LiveKit whether it lets a
+    // participant in at all (keys, project, monthly minutes). The device's
+    // own error says only "websocket error".
+    if (body.action === 'probe') {
+      const cfg = await requireConfig();
+      return probeLiveKit(fetchImpl, cfg, t);
+    }
+
     if (body.action === 'letin') {
       const prev = await readLiveState(t);
       if (!prev.open) fail(409, 'class_closed', 'Start the class first.');
@@ -2991,6 +3045,7 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
 }
 
 module.exports = {
+  probeLiveKit, probeWords,
   CONFIG_COLLECTION, STATE_COLLECTION, MIRROR_COLLECTION, LIVE_CLASS_LIMITS, ROOM_PREFIX,
   REPORT_MAIL_COLLECTION, REPORT_MAIL_PREFIX, REPORT_FROM, REPORT_REPLY_TO, reportEmails, reportMail,
   LiveClassError, validateBody, createLiveClassService,
