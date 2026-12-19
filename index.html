@@ -34715,13 +34715,16 @@ async function liveClassCall(action, body) {
   }
   var user = currentUser;
   if (!user) throw new Error('Sign in to join the live class.');
-  if (typeof window.liveAppCheckToken !== 'function') throw new Error('Ans Key is still loading. Try again in a moment.');
-  var tokens = await Promise.all([user.getIdToken(), window.liveAppCheckToken()]);
+  // 🛟 v1.266.0: App Check is best effort here (see liveAppCheckTokenSoft).
+  var softAc = typeof window.liveAppCheckTokenSoft === 'function' ? window.liveAppCheckTokenSoft : function () { return Promise.resolve(''); };
+  var tokens = await Promise.all([user.getIdToken(), softAc()]);
+  var liveHeaders = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tokens[0] };
+  if (tokens[1]) liveHeaders['X-Firebase-AppCheck'] = tokens[1];
   var res;
   try {
     res = await fetch(LIVE_CLASS_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tokens[0], 'X-Firebase-AppCheck': tokens[1] || '' },
+      headers: liveHeaders,
       body: JSON.stringify(Object.assign({}, body || {}, { action: action }))
     });
   } catch (e) {
@@ -35651,14 +35654,18 @@ var liveHiddenKey = {
 var liveClassRec = null;
 function liveClassRecTeacherUid() { return wheelTeacher() && currentUser ? currentUser.uid : ''; }
 async function liveClassRecCompose(request) {
-  var user = currentUser, appCheck = window.liveAppCheckToken;
-  if (!user || !wheelTeacher() || typeof appCheck !== 'function') throw new Error('Sign in as the teacher to save the recording.');
-  var tokens = await Promise.all([user.getIdToken(), appCheck()]);
+  var user = currentUser;
+  if (!user || !wheelTeacher()) throw new Error('Sign in as the teacher to save the recording.');
+  // 🛟 v1.266.0: App Check is best effort for saving the lesson too.
+  var softAc = typeof window.liveAppCheckTokenSoft === 'function' ? window.liveAppCheckTokenSoft : function () { return Promise.resolve(''); };
+  var tokens = await Promise.all([user.getIdToken(), softAc()]);
+  var recHeaders = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tokens[0] };
+  if (tokens[1]) recHeaders['X-Firebase-AppCheck'] = tokens[1];
   var res;
   try {
     res = await fetch(LESSON_UP_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tokens[0], 'X-Firebase-AppCheck': tokens[1] },
+      headers: recHeaders,
       body: JSON.stringify(request)
     });
   } catch (e) { throw new Error('No connection to the cloud just now.'); }
@@ -49340,6 +49347,19 @@ if (RECAPTCHA_SITE_KEY && !RECAPTCHA_SITE_KEY.startsWith("PASTE_")) {
 window.liveAppCheckToken = async function () {
   if (!liveAppCheck) throw new Error('Reload the app to verify access to the voice helper.');
   return (await getToken(liveAppCheck, false)).token;
+};
+// 🛟 v1.266.0 (19 Dec 2026): the live class must start even when App Check
+// (reCAPTCHA) fails or is throttled. On Sat 19 Dec it answered "AppCheck: 403
+// … initial-throttle" and no lesson could launch. The class server checks the
+// signed-in account itself; App Check is sent when it works, '' when not.
+window.liveAppCheckTokenSoft = async function () {
+  if (!liveAppCheck) return '';
+  try {
+    return await Promise.race([
+      getToken(liveAppCheck, false).then(function (r) { return (r && r.token) || ''; }),
+      new Promise(function (res) { setTimeout(function () { res(''); }, 6000); })
+    ]);
+  } catch (e) { console.warn('App Check unavailable; the live class carries on without it', e); return ''; }
 };
 let geminiModel = null;
 try {
