@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.266.2';
+  var VERSION = '1.266.3';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -3912,7 +3912,33 @@
     return out;
   }
 
+  // 🔎 v1.266.3: why LiveKit refused the video connection, in words.
+  function validateUrl(url, token) {
+    var u = String(url || '').trim();
+    if (!/^(wss?|https?):\/\//i.test(u) || !token) return '';
+    u = u.replace(/^ws:/i, 'http:').replace(/^wss:/i, 'https:').replace(/\/+$/, '');
+    return u + '/rtc/validate?access_token=' + encodeURIComponent(token);
+  }
+  function livekitWhy(status, body) {
+    var b = String(body || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+    var said = b ? ' LiveKit said: "' + b + '".' : '';
+    if (/quota|limit|exceed|minutes|billing|plan|suspend|disabled|payment/i.test(b) || status === 402 || status === 429)
+      return 'LiveKit Cloud is refusing new joins, most likely because this month\'s free minutes are used up. Open cloud.livekit.io → your project → Billing to upgrade the plan.' + said;
+    if (status === 401 || status === 403)
+      return 'LiveKit refused the class keys. Open 🎥 Live class → ⚙ Keys and paste the URL, API key and secret from cloud.livekit.io again.' + said;
+    if (status === 404)
+      return 'LiveKit could not find this project. Check the URL in 🎥 Live class → ⚙ Keys.' + said;
+    if (status >= 500)
+      return 'LiveKit Cloud is having trouble right now (status ' + status + '). Wait a minute and try again, or use Zoom for now.' + said;
+    if (status === 0)
+      return 'This device cannot reach LiveKit Cloud at all. The wifi or a firewall here may block it; try a phone hotspot.';
+    if (status >= 200 && status < 300)
+      return 'LiveKit accepts the keys and the class, but refused the live connection itself. Either this month\'s LiveKit minutes are used up (check cloud.livekit.io → your project → Billing) or the network here blocks it (try a phone hotspot).';
+    return '';
+  }
+
   var pure = {
+    validateUrl: validateUrl, livekitWhy: livekitWhy,
     NAME_AUTO: NAME_AUTO, NAME_AUTO_STRICT: NAME_AUTO_STRICT, NAME_GAP: NAME_GAP, NAME_SHOW: NAME_SHOW, nameTokens: nameTokens, jaroWinkler: jaroWinkler, wordScore: wordScore, nameScore: nameScore, rankNames: rankNames, rosterPeople: rosterPeople,
     DAY_ORDER: DAY_ORDER, slotStartMin: slotStartMin, slotNextStart: slotNextStart, defaultSlot: defaultSlot, whenWords: whenWords, openingWords: openingWords,
     VERSION: VERSION, TOPIC: TOPIC, OPTION_LONG_CHARS: OPTION_LONG_CHARS, optionsLong: optionsLong, KINDS: KINDS, KIND_LABEL: KIND_LABEL, LIMITS: LIMITS,
@@ -6471,8 +6497,33 @@
         var r = S.room; S.room = null;
         if (r) { try { r.disconnect(); } catch (err) {} }
         S.mode = S.role === 'teacher' ? 'start' : 'pick';
-        paintError(friendlyMediaError(e), S.role === 'teacher' ? openTeacher : S.demoAs ? openDemoStudent : function () { paintPick(); });
+        var again = S.role === 'teacher' ? openTeacher : S.demoAs ? openDemoStudent : function () { paintPick(); };
+        // 🔎 v1.266.3: a refused video connection asks LiveKit WHY (quota,
+        // keys, or a network that blocks it) before saying anything.
+        var m = (e && e.message) || '';
+        if (token && S.url && /websocket|signal/i.test(m)) {
+          // The teacher also asks the class server to try from Google's
+          // network: that tells "this wifi blocks it" from "LiveKit refuses everyone".
+          var server = S.role === 'teacher' && !S.demoAs
+            ? call('probe', {}).then(function (p) { return p && p.words ? String(p.words) : ''; }, function () { return ''; })
+            : Promise.resolve('');
+          return Promise.all([probeLiveKit(S.url, token), server]).then(function (two) {
+            var why = two[1] || two[0];
+            paintError(why ? new Error(why + ' (' + m.slice(0, 120) + ')') : friendlyMediaError(e), again);
+          });
+        }
+        paintError(friendlyMediaError(e), again);
       });
+    }
+    // 🔎 v1.266.3: ask LiveKit's own validate door with the same token.
+    function probeLiveKit(url, token) {
+      var u = validateUrl(url, token);
+      if (!u || typeof fetch !== 'function') return Promise.resolve('');
+      var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 5000);
+      return fetch(u, ctl ? { signal: ctl.signal } : {}).then(function (r) {
+        return r.text().catch(function () { return ''; }).then(function (body) { return livekitWhy(r.status, body); });
+      }, function () { return livekitWhy(0, ''); }).then(function (w) { clearTimeout(timer); return w; });
     }
     function friendlyMediaError(e) {
       var m = (e && e.message) || String(e || '');

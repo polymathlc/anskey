@@ -1,5 +1,12 @@
 # CLAUDE.md
 
+## 🔎 "Websocket error": the live class asks LiveKit why (v1.266.3, 19 Dec 2026)
+
+- Zhi Kai, Saturday before class: "it said it encountered websocket error". LiveKit's client only says that when its own `/rtc/validate` check returned something other than 401/403/404, so the keys and the network to LiveKit's HTTP side worked and the live socket did not. The likeliest cause is the free plan's monthly participant minutes being used up (a hard cap until the 1st).
+- **Client** (`live-class.js`): on a websocket/signal failure, pure `validateUrl(url, token)` + `probeLiveKit` fetch the validate door with the SAME token, and pure `livekitWhy(status, body)` words it (quota, keys, 404 project, 5xx outage, unreachable, 200 = refused socket). The teacher also calls server action `probe`, whose words win.
+- **Server** (`functions/live-class-core.js`, action `probe`, teacher only): `probeLiveKit(fetchImpl, cfg, now, WS)` tries Twirp ListRooms (keys), `/rtc/validate`, and a real `/rtc` websocket from Google's network (Node 22 `WebSocket`), and `probeWords` says whether LiveKit refuses everyone (account) or only this device (its network). Needs the functions deploy.
+- Run `node --test tools/livekit-why-tests.mjs tools/live-class-tests.mjs`.
+
 ## 📶 "No wifi" while the wifi works (v1.266.2, 19 Dec 2026)
 
 - Zhi Kai, before class: the live class said there was no wifi, but the wifi was fine. A fetch that THROWS is also how a browser reports a Cloud Run refusal or a killed request (no CORS headers on those).
