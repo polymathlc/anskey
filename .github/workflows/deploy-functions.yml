@@ -44,7 +44,7 @@ jobs:
           appendFileSync(process.env.GITHUB_ENV, 'GOOGLE_APPLICATION_CREDENTIALS=' + path + '\n');
           JS
       - name: Deploy only the Ans Key codebase
-        run: npx --yes firebase-tools@15.29.0 deploy --only functions:ans-key-live --project mathgen--app --non-interactive
+        run: npx --yes firebase-tools@15.29.0 deploy --only functions:ans-key-live --project mathgen--app --non-interactive --force
       - name: Remove deployment credential
         if: always()
         run: rm -f "$RUNNER_TEMP/ans-key-sa.json"
