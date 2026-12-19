@@ -1,5 +1,11 @@
 # CLAUDE.md
 
+## 📶 "No wifi" while the wifi works (v1.266.2, 19 Dec 2026)
+
+- Zhi Kai, before class: the live class said there was no wifi, but the wifi was fine. A fetch that THROWS is also how a browser reports a Cloud Run refusal or a killed request (no CORS headers on those).
+- **Client** `liveClassCall`: tries twice more (0.9 s, 2.4 s) on a thrown fetch, never for `fresh: true` (two new classes); the message blames the wifi only when `navigator.onLine === false`, otherwise says the class server did not answer and names the step and reason. `err.code` stays `'offline'` (guest-signin keeps waiting on it); `err.server` says it was online. `friendlyMediaError` in live-class.js does the same for the video service.
+- **Server**: `ansKeyLiveClass` now 512MiB, 60 s, up to 20 instances. Needs the functions deploy (the workflow now passes `--force` so the asia-southeast1 cleanup policy no longer turns it red).
+
 ## 🛟 The live class starts even when App Check fails (v1.266.0, 19 Dec 2026)
 
 - Saturday 19 Dec, before class: reCAPTCHA's App Check answered "AppCheck: 403 … initial-throttle" and `ansKeyLiveClass` refused every call with `app_check_required`, so no lesson could launch. Zhi Kai said "push the fix".
