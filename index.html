@@ -172,8 +172,8 @@
    The parent's own photo makes room for it. */
 @media (max-width: 640px) {
   .authFamily .pfc .pfc-kid:not(.is-on) { display: none; }
-  .authFamily .pfc .pfc-kid.is-on { padding: 3px 8px 3px 3px; }
-  .authFamily .pfc .pfc-kid.is-on::after { content: '⇄'; margin-left: 4px; font-weight: 800; font-size: 0.85rem; color: #0B6B4F; }
+  .authFamily .pfc .pfc-kid.is-on { position: relative; padding: 2px; border-width: 1px; min-height: 0; }
+  .authFamily .pfc .pfc-kid.is-on::after { content: '⇄'; position: absolute; right: -6px; bottom: -5px; width: 16px; height: 16px; border-radius: 50%; background: #0B6B4F; color: #fff; font-size: 0.62rem; font-weight: 800; line-height: 16px; text-align: center; }
   .authFamily ~ .authAvatar { display: none; }
 }
 .authInfo { text-align: right; line-height: 1.35; }
