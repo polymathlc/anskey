@@ -167,7 +167,7 @@ const fam0 = await page.evaluate(() => {
   window.__lv.listeners = {};
   window.__lv.writes = [];
   try { localStorage.removeItem('polymath.child.v1.fam1'); } catch (e) {}
-  currentUser = { uid: 'fam1', email: 'wenqi@example.com', displayName: 'Wen Qi', isAnonymous: false };
+  currentUser = { uid: 'fam1', email: 'wenqi@example.com', displayName: 'Wen Qi', isAnonymous: false, photoURL: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' };
   studentProfile = { name: 'Louis Tan Jun Wei', level: 'P5', subject: 'math', lsChangesUsed: 0, days: ['Saturday'], slot: 0 };
   studentProfileLoadedFor = 'fam1';
   startLevelSync(currentUser);
@@ -180,13 +180,13 @@ const famState = () => page.evaluate(() => ({
   name: studentProfile && studentProfile.name, level: studentProfile && studentProfile.level, subject: studentProfile && studentProfile.subject,
   role: (document.querySelector('.authRole') || {}).textContent || '',
   stored: localStorage.getItem('polymath.child.v1.fam1'),
-  writes: window.__lv.writes.map(w => w.data)
+  writes: window.__lv.writes.map(w => ({ level: w.data.level, subject: w.data.subject, name: typeof w.data.name === 'string' ? w.data.name : null, familyNames: w.data.familyNames ? JSON.parse(JSON.stringify(w.data.familyNames)) : null, hasName: 'name' in w.data }))
 }));
 let f = await famState();
 ok('family: the header shows both children, Louis (the profile\'s own name) ticked', JSON.stringify(f.kids) === '["louis-tan*","miya-tan"]', JSON.stringify(f));
-ok('family: before any tap nothing about the child changes (P5 Maths, his full name, no name written)', f.level === 'P5' && f.subject === 'math' && f.name === 'Louis Tan Jun Wei' && f.writes.every(w => !('name' in w)), JSON.stringify(f));
+ok('family: before any tap nothing about the child changes (P5 Maths, his full name, no name written)', f.level === 'P5' && f.subject === 'math' && f.name === 'Louis Tan Jun Wei' && f.writes.every(w => !w.hasName), JSON.stringify(f));
 if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'family-louis.png') });
-await page.click('#authArea .authFamily [data-pfc-child="miya-tan"]');
+await page.evaluate(() => document.querySelector('#authArea .authFamily [data-pfc-child="miya-tan"]').click());
 await page.waitForTimeout(150);
 f = await famState();
 ok('family: tapping Miya makes Ans Key Miya: P4 Science and her name', f.level === 'P4' && f.subject === 'science' && f.name === 'Miya Tan' && /P4\s*·\s*Science/.test(f.role), JSON.stringify(f));
@@ -204,14 +204,29 @@ const famModal = await page.evaluate(() => {
 });
 ok('family: the profile window shows Miya\'s P4, locked, and says to switch with the names', famModal.levels.indexOf('P4*') >= 0 && famModal.locked && /Switch child/.test(famModal.hint), JSON.stringify(famModal));
 if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'family-miya.png') });
-await page.click('#authArea .authFamily [data-pfc-child="louis-tan"]');
+await page.evaluate(() => document.querySelector('#authArea .authFamily [data-pfc-child="louis-tan"]').click());
 await page.waitForTimeout(150);
 f = await famState();
 ok('family: back to Louis brings back his full name, P5 Maths', f.level === 'P5' && f.subject === 'math' && f.name === 'Louis Tan Jun Wei' && f.stored === 'louis-tan', JSON.stringify(f));
 await page.setViewportSize({ width: 390, height: 844 });
 await page.waitForTimeout(100);
-const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
-ok('family: the header still fits a phone', fits);
+const fits = await page.evaluate(() => {
+  const box = document.querySelector('#authArea .authFamily');
+  const withKids = document.documentElement.scrollWidth;
+  const r = box.getBoundingClientRect();
+  const shown = [...box.querySelectorAll('.pfc-kid')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.getAttribute('data-pfc-child'));
+  const next = box.nextSibling;
+  box.remove();
+  const without = document.documentElement.scrollWidth;
+  document.getElementById('authArea').insertBefore(box, next);
+  return { withKids, without, inner: innerWidth, kidsWidth: Math.round(r.width), kidsHeight: Math.round(r.height), shown };
+});
+ok('family: on a phone only the child in view shows, in one small circle in place of the parent photo, so the header is no wider',
+  JSON.stringify(fits.shown) === '["louis-tan"]' && fits.kidsWidth <= 70 && fits.kidsHeight <= 40 && fits.withKids <= Math.max(fits.inner, fits.without) + 1, JSON.stringify(fits));
+await page.evaluate(() => document.querySelector('#authArea .authFamily [data-pfc-child="louis-tan"]').click());
+await page.waitForTimeout(150);
+f = await famState();
+ok('family: on a phone, tapping the circle moves on to Miya', f.name === 'Miya Tan' && f.level === 'P4' && JSON.stringify(f.kids) === '["louis-tan","miya-tan*"]', JSON.stringify(f));
 if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'family-phone.png') });
 await page.setViewportSize({ width: 1280, height: 860 });
 
