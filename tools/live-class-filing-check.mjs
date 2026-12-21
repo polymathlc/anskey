@@ -156,6 +156,9 @@ await page.evaluate(() => {
 });
 
 /* ---- the Monday: two classes, the 7pm one recorded on the 5pm worksheet ---- */
+// This fixture is a teacher filing the 7 December lesson on the next day.
+// Keep it within the real 14-day sweep window even as the CI date advances.
+await page.clock.setFixedTime(new Date('2026-12-08T10:00:00+08:00'));
 const seeded = await page.evaluate(async () => {
   const mk = async (label, n) => {
     const doc = await PDFLib.PDFDocument.create();
