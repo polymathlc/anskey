@@ -40,6 +40,11 @@
      family's levels on the profile window; nothing else is offered.
    • Nothing usable (every child is P1/P2/Other/S2+) → the profile is left
      alone, rather than wiping a level that works.
+   • 👨‍👩‍👧 v1.269.0 — ONE LOGIN, SEVERAL CHILDREN: when the parent has picked
+     a child on this device (the names at the top of Ans Key, or ?child= from
+     the My Polymath tile; family-child.js), that child's own level and subject
+     are used (pick's third argument), and the glue also puts the child's name
+     on the profile, so the live class joins under it.
 
    Pure functions only: no Firebase, no DOM. tools/level-sync-tests.mjs runs
    them under node.
@@ -47,7 +52,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.203.0';
+  var VERSION = '1.269.0';
 
   // The levels the Ans Key app has worksheets for, in teaching order.
   // Keep equal to LEVELS in index.html.
@@ -124,13 +129,27 @@
    *   profile  the studentProfiles row now (or null)
    * → { level, subject, levels: { P4: 'math', … }, choices: ['P4', …] }
    */
-  function pick(record, profile) {
+  function pick(record, profile, child) {
     var levels = familyLevels(record);
     var choices = levelList(levels);
     if (!choices.length) return null;
+    // 👨‍👩‍👧 v1.269.0: a family's parent picked ONE child on this device
+    // (family-child.js): that child's own level and subject, not the family's
+    // merge. A child at a level the app has no worksheets for adds nothing.
+    var own = childChoice(record, child);
+    if (own) return { level: own.level, subject: own.subject, levels: levels, choices: choices, child: true };
     var mine = normLevel(profile && profile.level);
     var level = mine && levels[mine] ? mine : choices[0];
     return { level: level, subject: levels[level], levels: levels, choices: choices };
+  }
+  /* The picked child's own { level, subject }, or null (no pick, not
+     approved, or a level / subject the app has no worksheets for). */
+  function childChoice(record, child) {
+    if (!child || !isApproved(record)) return null;
+    var level = normLevel(child.level);
+    if (!level) return null;
+    var subject = subjectForLevel(level, normSubject(child.subjects));
+    return subject ? { level: level, subject: subject } : null;
   }
 
   /**
@@ -139,8 +158,8 @@
    * Only level and subject are touched — never the name, class days, time
    * slot or the student's one change.
    */
-  function profilePatch(record, profile) {
-    var p = pick(record, profile);
+  function profilePatch(record, profile, child) {
+    var p = pick(record, profile, child);
     if (!p) return null;
     if (profile && profile.level === p.level && profile.subject === p.subject) return null;
     return { level: p.level, subject: p.subject, levelSource: 'student-access' };
@@ -154,6 +173,9 @@
   /* A short line for the profile window. */
   function hint(sync) {
     if (!sync) return '';
+    if (sync.child) {
+      return 'This account has more than one child. Switch child with the names at the top of the page.';
+    }
     if (sync.choices.length > 1) {
       return 'Your levels come from your Polymath enrolment. Pick the child using this account. Ask Mr Chung if they need changing.';
     }
@@ -163,7 +185,7 @@
   /* Do two syncs say the same thing? (avoids redrawing on every snapshot) */
   function same(a, b) {
     if (!a || !b) return a === b;
-    return a.level === b.level && a.subject === b.subject &&
+    return a.level === b.level && a.subject === b.subject && !!a.child === !!b.child &&
       JSON.stringify(a.levels) === JSON.stringify(b.levels);
   }
 
@@ -177,6 +199,7 @@
     familyLevels: familyLevels,
     levelList: levelList,
     pick: pick,
+    childChoice: childChoice,
     profilePatch: profilePatch,
     allowsLevel: allowsLevel,
     hint: hint,

@@ -159,7 +159,24 @@
   .appsFoot { font-size: 0.72rem; color: var(--ink-faint); padding: 8px 10px 4px; line-height: 1.4; }
   @media (max-width: 640px) { .appsPanel { position: fixed; left: 12px; right: 12px; top: 64px; min-width: 0; } }
   .authAvatar { width: 34px; height: 34px; border-radius: 50%; box-shadow: var(--shadow-btn); }
-  .authInfo { text-align: right; line-height: 1.35; }
+  /* 👨‍👩‍👧 v1.269.0: the family switcher in the header (family-child.js draws it). */
+.authFamily { display: flex; align-items: center; }
+.authFamily .pfc .pfc-kid { background: #fff; }
+.authFamily .pfc, .authFamily .pfc .pfc-kids { flex-wrap: nowrap; }
+@media (max-width: 720px) {
+  .authFamily .pfc .pfc-words { display: none; }
+  .authFamily .pfc .pfc-kid { padding: 3px; gap: 0; }
+  .authFamily .pfc .pfc-tick { display: none; }
+}
+/* A phone shows only the child in view, with ⇄: a tap moves to the next child.
+   The parent's own photo makes room for it. */
+@media (max-width: 640px) {
+  .authFamily .pfc .pfc-kid:not(.is-on) { display: none; }
+  .authFamily .pfc .pfc-kid.is-on { position: relative; padding: 2px; border-width: 1px; min-height: 0; }
+  .authFamily .pfc .pfc-kid.is-on::after { content: '⇄'; position: absolute; right: -6px; bottom: -5px; width: 16px; height: 16px; border-radius: 50%; background: #0B6B4F; color: #fff; font-size: 0.62rem; font-weight: 800; line-height: 16px; text-align: center; }
+  .authFamily ~ .authAvatar { display: none; }
+}
+.authInfo { text-align: right; line-height: 1.35; }
   .authName { font-size: 0.85rem; font-weight: bold; }
   .authRole { font-size: 0.72rem; color: var(--ink-faint); }
   .authRole.isAdmin { color: var(--ok); font-weight: bold; }
@@ -4150,7 +4167,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="wheel-pixel.css">
 <link rel="stylesheet" href="lesson-guests.css">
 <link rel="stylesheet" href="live-cams.css">
-<link rel="stylesheet" href="live-class.css?v=1.267.0">
+<link rel="stylesheet" href="live-class.css?v=1.269.0">
 <link rel="stylesheet" href="live-lesson.css?v=1.255.0">
 <link rel="stylesheet" href="live-library.css?v=1.255.0">
 <link rel="stylesheet" href="live-people.css?v=1.255.0">
@@ -4194,7 +4211,8 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="worksheet-focus.css?v=1.200.0">
 <!-- 🎓 v1.201.0: a student's level and subject follow polymathlc.com.sg/student
      (pure rules, no dependencies — loaded early so the sign-in can use it) -->
-<script src="level-sync.js?v=1.203.0"></script>
+<script src="family-child.js?v=1.0.0"></script>
+<script src="level-sync.js?v=1.269.0"></script>
 </head>
 <body>
 
@@ -6175,7 +6193,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <script src="concept-tags.js"></script>
 <script src="teacher-voice.js?v=1.221.0"></script>
 <script src="gap-view.js"></script>
-<script src="live-book.js?v=1.268.0"></script>
+<script src="live-book.js?v=1.269.0"></script>
 <script src="lo-marks.js?v=1.188.0"></script>
 <script src="lo-practice.js?v=1.188.0"></script>
 <script src="lo-view.js?v=1.188.0"></script>
@@ -6245,7 +6263,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.268.0';
+var APP_VERSION = 'v1.269.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -33476,6 +33494,29 @@ function renderAuthArea() {
   }
   info.appendChild(name);
   info.appendChild(role);
+  // 👨‍👩‍👧 v1.269.0: a parent's account with two or more children: their names, to switch.
+  var famKids = !isAdmin(currentUser) && !(typeof guestSignInHere === 'function' && guestSignInHere()) ? familyChildren() : [];
+  var famShown = famKids.length ? familyShownChild() : null;
+  if (famShown && window.PolymathFamilyChild) {
+    var FCa = window.PolymathFamilyChild;
+    FCa.ensureStyle(document);
+    FCa.bind(area, function (key) {
+      // On a phone only the child in view shows: tapping it moves on to the next child.
+      var now = familyShownChild();
+      var kids = familyChildren();
+      if (now && key === now.key && kids.length > 1 && window.matchMedia && window.matchMedia('(max-width: 640px)').matches) {
+        var at = kids.map(function (k) { return k.key; }).indexOf(key);
+        key = kids[(at + 1) % kids.length].key;
+      }
+      familyPick(key);
+    });
+    var famBox = document.createElement('div');
+    famBox.className = 'authFamily';
+    famBox.innerHTML = FCa.switcherHtml(famKids, famShown.key, { compact: true, label: '' });
+    var famOn = famBox.querySelector('.pfc-kid.is-on');
+    if (famOn) famOn.title = 'Showing ' + famShown.name + '. Tap another name to switch (on a phone, tap to move to the next child).';
+    area.appendChild(famBox);
+  }
   area.appendChild(info);
   if (currentUser.photoURL) {
     var img = document.createElement('img');
@@ -33705,7 +33746,8 @@ function renderProfileSubjectChips() {
   var allowed = levelSubjects(profilePick.level);
   // 🎓 …and only the subject /student gave that level.
   var sync = profileLevelSync();
-  if (sync && sync.levels[profilePick.level]) allowed = [sync.levels[profilePick.level]];
+  if (sync && sync.child && profilePick.level === sync.level) allowed = [sync.subject];
+  else if (sync && sync.levels[profilePick.level]) allowed = [sync.levels[profilePick.level]];
   STUDENT_SUBJECTS.forEach(function (sub) {
     if (allowed.indexOf(sub.value) === -1) return;
     var b = document.createElement('button');
@@ -33786,9 +33828,10 @@ function openProfileModal(firstTime) {
   // the family's levels only, as often as needed (it is not "a change").
   var sync = profileLevelSync();
   if (sync) {
-    if (!sync.levels[profilePick.level]) profilePick.level = sync.level;
-    profilePick.subject = sync.levels[profilePick.level];
-    profileLocked = sync.choices.length <= 1;
+    // 👨‍👩‍👧 v1.269.0: a picked child's level and subject are that child's; switch child with the names in the header.
+    if (sync.child || !sync.levels[profilePick.level]) profilePick.level = sync.level;
+    profilePick.subject = sync.child ? sync.subject : sync.levels[profilePick.level];
+    profileLocked = !!sync.child || sync.choices.length <= 1;
     refreshProfileChips();
   }
   $('profileLevelRow').classList.toggle('locked', profileLocked);
@@ -33835,8 +33878,8 @@ async function saveStudentProfile() {
   // and switching between them is not the student's one change.
   var sync = profileLevelSync();
   if (sync) {
-    if (!sync.levels[profilePick.level]) profilePick.level = sync.level;
-    profilePick.subject = sync.levels[profilePick.level];
+    if (sync.child || !sync.levels[profilePick.level]) profilePick.level = sync.level;
+    profilePick.subject = sync.child ? sync.subject : sync.levels[profilePick.level];
   }
   // One level/subject change per student after the first setup.
   var changedLS = !!studentProfile && !sync &&
@@ -33912,6 +33955,82 @@ var levelSyncRecord = null;         // their studentAccess/{uid}, as last read
 var levelSyncUid = '';
 var levelSyncUnsub = null;
 var levelSyncWriting = '';          // "P6|science" while that write is in flight
+
+/* ================= 👨‍👩‍👧 One login, several children — glue (v1.269.0) =================
+   Zhi Kai, 21 Dec 2026: Wen Qi's account has Louis and Miya, and Ans Key only
+   ever showed Louis. family-child.js (the same file My Polymath and Polymath
+   Online use) lists the approved record's children. With two or more, the
+   header shows their names; tapping one makes Ans Key that child: the level
+   and subject (level-sync.js pick's third argument) and the profile's NAME,
+   so the worksheet list, the profile and the live class all follow. The pick
+   is remembered on this device; ?child=<key> (the My Polymath tile) sets it.
+   Before any pick nothing changes: the switcher only shows who the profile
+   already is. The name each child had is kept in profile.familyNames, so a
+   switch back restores a full name typed earlier. */
+var famChildKey = '';               // the child picked on this device ('' = none picked yet)
+var famChildFromUrl = '';
+(function () {
+  var FC = window.PolymathFamilyChild;
+  famChildFromUrl = FC ? FC.fromSearch(location.search) : '';
+  if (!famChildFromUrl) return;
+  try { history.replaceState(history.state, '', FC.withChild(location.pathname + location.search, '') + location.hash); } catch (e) { /* cosmetic */ }
+})();
+function familyChildren() {
+  var FC = window.PolymathFamilyChild;
+  if (!FC || !currentUser || currentUser.isAnonymous || isAdmin(currentUser) || actingStudent) return [];
+  if (levelSyncUid !== currentUser.uid || !levelSyncRecord) return [];
+  var list = FC.familyChildren(levelSyncRecord);
+  return FC.isFamily(list) ? list : [];
+}
+function familyPickedChild() {
+  var list = familyChildren();
+  if (!list.length) return null;
+  var FC = window.PolymathFamilyChild;
+  if (famChildKey) return FC.byKey(list, famChildKey);
+  // Picked on another device: the row says so (familyChildAt) and carries that child's name.
+  if (studentProfile && studentProfile.familyChildAt) return FC.childForName(list, studentProfile.name);
+  return null;
+}
+function familyShownChild() {
+  var list = familyChildren();
+  if (!list.length) return null;
+  var picked = familyPickedChild();
+  if (picked) return picked;
+  var FC = window.PolymathFamilyChild;
+  var byName = studentProfile ? FC.childForName(list, studentProfile.name) : null;
+  if (byName) return byName;
+  var lv = studentProfile && studentProfile.level;
+  var same = list.filter(function (c) { return c.level === lv; });
+  return same.length === 1 ? same[0] : list[0];
+}
+function familyPick(key, opts) {
+  var FC = window.PolymathFamilyChild;
+  var child = FC ? FC.byKey(familyChildren(), key) : null;
+  if (!child || !currentUser) return;
+  var owner = studentProfile ? FC.childForName(familyChildren(), studentProfile.name) : null;
+  var changed = famChildKey !== child.key || !owner || owner.key !== child.key;
+  famChildKey = child.key;
+  FC.remember(currentUser.uid, child.key);
+  applyLevelSync({ quiet: !!(opts && opts.quiet), switched: changed });
+  renderAuthArea();
+}
+/* The name to put on the profile for the picked child, or null when it is
+   already that child's. { name, familyNames } */
+function familyNamePatch(child) {
+  if (!child || !studentProfile) return null;
+  var FC = window.PolymathFamilyChild;
+  var list = familyChildren();
+  var current = String(studentProfile.name || '').trim();
+  var owner = current ? FC.childForName(list, current) : null;
+  if (owner && owner.key === child.key) return null;
+  var names = {};
+  var kept = studentProfile.familyNames && typeof studentProfile.familyNames === 'object' ? studentProfile.familyNames : {};
+  Object.keys(kept).forEach(function (k) { if (FC.byKey(list, k) && typeof kept[k] === 'string') names[k] = kept[k].slice(0, 60); });
+  if (owner && current) names[owner.key] = current.slice(0, 60);
+  var back = names[child.key] ? FC.childForName(list, names[child.key]) : null;
+  var name = back && back.key === child.key ? names[child.key] : child.name;
+  return { name: name, familyNames: names };
+}
 var studentProfileLoadedFor = '';   // uid whose studentProfiles row has been read at least once
 
 /* The sync the profile window should obey — never for the teacher, nor while
@@ -33929,12 +34048,14 @@ function stopLevelSync() {
   levelSyncRecord = null;
   levelSyncUid = '';
   levelSyncWriting = '';
+  famChildKey = '';
 }
 
 function startLevelSync(user) {
   stopLevelSync();
   if (!user || user.isAnonymous || isAdmin(user) || !window.PolymathLevelSync) return;
   levelSyncUid = user.uid;
+  famChildKey = window.PolymathFamilyChild ? window.PolymathFamilyChild.recall(user.uid) : '';
   try {
     levelSyncUnsub = db.collection('studentAccess').doc(user.uid).onSnapshot(function (snap) {
       if (!currentUser || currentUser.uid !== user.uid || levelSyncUid !== user.uid) return;
@@ -33958,15 +34079,22 @@ function applyLevelSync(opts) {
   var LS = window.PolymathLevelSync;
   if (!LS || !currentUser || isAdmin(currentUser) || currentUser.isAnonymous || actingStudent) return;
   if (levelSyncUid !== currentUser.uid) return;
-  var next = LS.pick(levelSyncRecord, studentProfile);
+  // 👨‍👩‍👧 v1.269.0: a child picked in the address (My Polymath tile) counts once the record is here.
+  if (famChildFromUrl && levelSyncRecord) {
+    var fromUrl = window.PolymathFamilyChild && window.PolymathFamilyChild.byKey(familyChildren(), famChildFromUrl);
+    if (fromUrl) { famChildKey = fromUrl.key; window.PolymathFamilyChild.remember(currentUser.uid, fromUrl.key); opts.switched = true; }
+    famChildFromUrl = '';
+  }
+  var picked = familyPickedChild();
+  var next = LS.pick(levelSyncRecord, studentProfile, picked);
   var changedSync = !LS.same(levelSync, next);
   levelSync = next;
   // The profile window may be open on screen: redraw its chips to the new rules.
   if (changedSync && $('profileModal') && $('profileModal').classList.contains('open')) {
     if (next) {
-      if (!next.levels[profilePick.level]) profilePick.level = next.level;
-      profilePick.subject = next.levels[profilePick.level];
-      profileLocked = next.choices.length <= 1;
+      if (next.child || !next.levels[profilePick.level]) profilePick.level = next.level;
+      profilePick.subject = next.child ? next.subject : next.levels[profilePick.level];
+      profileLocked = !!next.child || next.choices.length <= 1;
       $('profileLevelRow').classList.toggle('locked', profileLocked);
       $('profileSubjectRow').classList.toggle('locked', profileLocked);
       $('profileLockHint').style.display = 'block';
@@ -33974,41 +34102,61 @@ function applyLevelSync(opts) {
     }
     refreshProfileChips();
   }
-  if (!next) return;
+  if (!next) { if (familyChildren().length) renderAuthArea(); return; }
   // Not read yet: the profile load calls back here once it has the row.
   if (studentProfileLoadedFor !== currentUser.uid) return;
   // No row yet: a new student still types their name on the welcome window,
   // which is pre-set to this level. Writing a nameless row now would skip it.
   if (!studentProfile) return;
-  var patch = LS.profilePatch(levelSyncRecord, studentProfile);
-  if (!patch) return;
+  var patch = LS.profilePatch(levelSyncRecord, studentProfile, picked);
+  var nameFix = familyNamePatch(picked);
+  if (!patch && !nameFix) {
+    if (opts.switched && picked) toast('Showing ' + picked.name + ': ' + levelLabel(studentProfile.level) + ' ' + subjectLabel(profileSubject(studentProfile)) + '.', 3500);
+    renderAuthArea();
+    return;
+  }
   var before = profileComplete(studentProfile)
     ? levelLabel(studentProfile.level) + ' ' + subjectLabel(profileSubject(studentProfile)) : '';
   var merged = {};
   Object.keys(studentProfile).forEach(function (k) { merged[k] = studentProfile[k]; });
-  merged.level = patch.level;
-  merged.subject = patch.subject;
-  merged.levelSource = patch.levelSource;
+  if (patch) {
+    merged.level = patch.level;
+    merged.subject = patch.subject;
+    merged.levelSource = patch.levelSource;
+  }
+  if (nameFix) {
+    merged.name = nameFix.name;
+    merged.familyNames = nameFix.familyNames;
+  }
   studentProfile = merged;
   renderAuthArea();
   if ($('qDrawer').classList.contains('open')) loadQuestionsList();
   if ($('docsModal') && $('docsModal').classList.contains('open')) openDocsModal();
   if (window.StudentHeroes && profileComplete(studentProfile)) window.StudentHeroes.profileReady(currentUser.uid);
-  var after = levelLabel(patch.level) + ' ' + subjectLabel(patch.subject);
-  if (!opts.quiet) {
+  var after = levelLabel(merged.level) + ' ' + subjectLabel(profileSubject(merged));
+  if (opts.switched && picked) {
+    toast('Showing ' + picked.name + ': ' + after + ' worksheets.', 4000);
+  } else if (!opts.quiet && patch) {
     toast('Your class is now ' + after + ' (updated by Polymath)' + (before ? ', was ' + before : '') + '.', 5000);
   }
-  // Keep the shared roster in step. Once per pair, and never fatal.
-  var key = patch.level + '|' + patch.subject;
+  // Keep the shared roster in step. Once per change, and never fatal.
+  var key = merged.level + '|' + merged.subject + '|' + (nameFix ? nameFix.name : '');
   if (levelSyncWriting === key) return;
   levelSyncWriting = key;
   var uid = currentUser.uid;
-  db.collection(PROFILES_COLLECTION).doc(uid).set({
-    level: patch.level,
-    subject: patch.subject,
-    levelSource: patch.levelSource,
-    levelSyncedAt: firebase.firestore.FieldValue.serverTimestamp()
-  }, { merge: true }).catch(function (e) {
+  var write = {};
+  if (patch) {
+    write.level = patch.level;
+    write.subject = patch.subject;
+    write.levelSource = patch.levelSource;
+    write.levelSyncedAt = firebase.firestore.FieldValue.serverTimestamp();
+  }
+  if (nameFix) {
+    write.name = nameFix.name;
+    write.familyNames = nameFix.familyNames;
+    write.familyChildAt = firebase.firestore.FieldValue.serverTimestamp();
+  }
+  db.collection(PROFILES_COLLECTION).doc(uid).set(write, { merge: true }).catch(function (e) {
     console.warn('Level from /student: could not save the profile', e && (e.code || e.message || e));
   }).then(function () {
     if (levelSyncWriting === key) levelSyncWriting = '';
@@ -35913,6 +36061,12 @@ function liveClassInit() {
     // 🔗 A personal link's code (`?live=<code>`) and the QR codes for the
     // teacher's list and printed cards (v1.210.0).
     passCode: function () { return window.LiveClass.pure.passFromSearch(location.search); },
+    // 👨‍👩‍👧 v1.269.0: a parent's account with several children: "Joining for" on the name screen.
+    familyChildren: function () {
+      return familyChildren().map(function (c) { return { key: c.key, name: c.name, label: c.label || c.name }; });
+    },
+    familyChild: function () { var c = familyShownChild(); return c ? c.key : ''; },
+    pickChild: function (key) { familyPick(key); },
     qrMatrix: function (text) {
       return window.QuestionBank && QuestionBank.pure && typeof QuestionBank.pure.qrMatrix === 'function' ? QuestionBank.pure.qrMatrix(text) : null;
     },
@@ -49380,7 +49534,7 @@ loadAiNotePrefs();
 <script src="live-class-record.js?v=1.223.0"></script>
 <script src="option-table.js?v=1.0.0"></script>
 <script src="web-share.js?v=1.246.0"></script>
-<script src="live-class.js?v=1.268.0"></script>
+<script src="live-class.js?v=1.269.0"></script>
 <script>liveClassInit();</script>
 <script>webShareInit();</script>
 <script src="vendor/qrcode-generator.js"></script>
