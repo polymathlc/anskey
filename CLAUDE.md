@@ -1,5 +1,15 @@
 # CLAUDE.md
 
+## 👨‍👩‍👧 One parent login, several children (v1.269.0, 21 Dec 2026)
+
+- Zhi Kai, after Wen Qi (one account, Louis and Miya) could only see Louis's class: "Yeah build. Auto push and merge" (a child switcher across the student apps).
+- `family-child.js` (`window.PolymathFamilyChild`) is byte for byte polymathlc/cer `student/family-child.js`; change both together (`tools/family-child-tests.mjs` compares them when cer is checked out beside). It lists an APPROVED `studentAccess` record's named children (key from the name, `label`, `mark`, level, subjects); a family is 2+.
+- **Glue** (`👨‍👩‍👧 One login, several children — glue`, beside 🎓 Level from /student): `famChildKey` (localStorage `polymath.child.v1.<uid>`, or `?child=` from the My Polymath tile, taken once the record arrives and removed from the address), `familyChildren()` (never the teacher, a handed-over device, an anonymous or guest account), `familyPickedChild()` (the local pick, else the row's `familyChildAt` + name from another device), `familyShownChild()`, `familyPick(key)`, `familyNamePatch(child)`.
+- **Rule**: `PolymathLevelSync.pick(record, profile, child)` → that child's own level and subject (`child: true`); with no pick everything is exactly as before (same-level siblings merge to both, profile window switches levels). A pick also writes `name`, `familyNames` (every child's last name, so "Louis Tan Jun Wei" comes back) and `familyChildAt` on `studentProfiles/{uid}`; the profile window is then locked and says to switch with the names. cer's `ansKeyProfilePatch` respects `familyChildAt` too.
+- **Header**: `.authFamily` (compact `switcherHtml`, initials only under 720 px). **Live class**: "Who are you?" shows **Joining for** chips (`familyKids()`, env `familyChildren` / `familyChild` / `pickChild`); a tap fills the name box with the child's name (then matched to the class list as typed) and switches Ans Key to that child. The server still reads the profile name (`accountOf`).
+- Progress, heroes and marks stay keyed by the account uid: shared between the children.
+- Run `node --test tools/family-child-tests.mjs tools/level-sync-tests.mjs` and `node tools/level-sync-check.mjs` (step 7).
+
 ## ✂️ ansKeyLessonEdit: Polymath Online's video editor saves here (functions only, 19 Dec 2026)
 
 - Zhi Kai: "In the Polymath Online interface … add a built-in editor under Video Recording so I can edit recordings … Once I click Save, automatically update the edited recording for all students." The editor is in polymathlc/cer `online/video-editor.js`; this repo only holds the server, `functions/lesson-edit.js` (`createLessonEditService`, exported as `ansKeyLessonEdit`: 16GiB, 4 CPU, 3600 s, max 2 instances, concurrency 1).

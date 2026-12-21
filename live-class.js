@@ -36,7 +36,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.268.0';
+  var VERSION = '1.269.0';
   var TOPIC = 'plc';
   var KINDS = ['mcq', 'blank', 'open', 'cloze'];
   var KIND_LABEL = { mcq: 'Multiple choice', blank: 'Fill in the blank', open: 'Open-ended', cloze: 'Fill in the keywords' };
@@ -5764,6 +5764,13 @@
         S.waitTimer = setTimeout(function () { if (S.mode === 'wait' && !S.win.hidden) { S.lobbyAt = 0; openStudent(); } }, 30000);
       }
     }
+    // 👨‍👩‍👧 v1.269.0: the family's children from the app (family-child.js), or [].
+    function familyKids() {
+      if (typeof env.familyChildren !== 'function') return [];
+      var list = [];
+      try { list = env.familyChildren() || []; } catch (e) { list = []; }
+      return Array.isArray(list) ? list.filter(function (c) { return c && c.key && c.name; }).slice(0, 8) : [];
+    }
     function loadRoster() {
       paintBusy('Getting the class list…');
       var seq = ++S.seq;
@@ -5854,6 +5861,44 @@
        the list still joins, as a new student the teacher sees as Trial. */
     function paintFindName(pane, confirm, syncConfirm) {
       pane.appendChild(el('p', 'vcMuted', 'Tap your name, or type it. Spelling slips are fine: we will find you.'));
+      // 👨‍👩‍👧 v1.269.0: one parent login, several children. "Joining for"
+      // puts the child's name in the box (and switches Ans Key to that
+      // child); the name is then matched to the class list as if typed.
+      var family = familyKids();
+      var famRow = null;
+      if (family.length > 1) {
+        famRow = el('div', 'vcFamily');
+        famRow.setAttribute('role', 'group');
+        famRow.setAttribute('aria-label', 'Which child is joining?');
+        famRow.appendChild(el('span', 'vcFamilyLabel', 'Joining for'));
+        if (!S.famKey) S.famKey = typeof env.familyChild === 'function' ? String(env.familyChild() || '') : '';
+        family.forEach(function (c) {
+          var on = c.key === S.famKey;
+          var b = btn('vcFamilyKid' + (on ? ' on' : ''), (on ? '✓ ' : '') + c.label, 'Join as ' + c.name, function () {
+            S.famKey = c.key;
+            if (typeof env.pickChild === 'function') { try { env.pickChild(c.key); } catch (e) { /* the app's own switch is a bonus */ } }
+            nameIn.value = c.name;
+            S.tapped = null;
+            famPaint();
+            paint();
+          });
+          b.dataset.child = c.key;
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          famRow.appendChild(b);
+        });
+        pane.appendChild(famRow);
+      }
+      function famPaint() {
+        if (!famRow) return;
+        Array.prototype.forEach.call(famRow.querySelectorAll('.vcFamilyKid'), function (b) {
+          var on = b.dataset.child === S.famKey;
+          var kid = null;
+          family.forEach(function (c) { if (c.key === b.dataset.child) kid = c; });
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          b.textContent = (on ? '✓ ' : '') + (kid ? kid.label : '');
+        });
+      }
       var nameIn = field(pane, 'Your name', 'Type your name', S.nameDraft || '');
       nameIn.classList.add('vcNameInput');
       nameIn.autocapitalize = 'words';

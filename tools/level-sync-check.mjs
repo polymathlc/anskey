@@ -161,6 +161,60 @@ ok('a paused account changes nothing', s.level === 'P5' && s.writes.length === 2
 const free = await page.evaluate(() => { openProfileModal(false); const n = document.querySelectorAll('#profileLevelRow .pickChip').length; document.getElementById('profileModal').classList.remove('open'); return n; });
 ok('…and the profile window offers every level again', free >= 4, String(free));
 
+// 7. 👨‍👩‍👧 v1.269.0: one parent login, two children (Wen Qi: Louis and Miya).
+const fam0 = await page.evaluate(() => {
+  stopLevelSync();
+  window.__lv.listeners = {};
+  window.__lv.writes = [];
+  try { localStorage.removeItem('polymath.child.v1.fam1'); } catch (e) {}
+  currentUser = { uid: 'fam1', email: 'wenqi@example.com', displayName: 'Wen Qi', isAnonymous: false };
+  studentProfile = { name: 'Louis Tan Jun Wei', level: 'P5', subject: 'math', lsChangesUsed: 0, days: ['Saturday'], slot: 0 };
+  studentProfileLoadedFor = 'fam1';
+  startLevelSync(currentUser);
+  __lvPush('fam1', { status: 'approved', children: [{ name: 'Louis Tan', level: 'P5', subjects: 'math' }, { name: 'Miya Tan', level: 'P4', subjects: 'science' }] });
+  return null;
+});
+await page.waitForTimeout(150);
+const famState = () => page.evaluate(() => ({
+  kids: [...document.querySelectorAll('#authArea .authFamily [data-pfc-child]')].map(b => b.getAttribute('data-pfc-child') + (b.getAttribute('aria-checked') === 'true' ? '*' : '')),
+  name: studentProfile && studentProfile.name, level: studentProfile && studentProfile.level, subject: studentProfile && studentProfile.subject,
+  role: (document.querySelector('.authRole') || {}).textContent || '',
+  stored: localStorage.getItem('polymath.child.v1.fam1'),
+  writes: window.__lv.writes.map(w => w.data)
+}));
+let f = await famState();
+ok('family: the header shows both children, Louis (the profile\'s own name) ticked', JSON.stringify(f.kids) === '["louis-tan*","miya-tan"]', JSON.stringify(f));
+ok('family: before any tap nothing about the child changes (P5 Maths, his full name, no name written)', f.level === 'P5' && f.subject === 'math' && f.name === 'Louis Tan Jun Wei' && f.writes.every(w => !('name' in w)), JSON.stringify(f));
+if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'family-louis.png') });
+await page.click('#authArea .authFamily [data-pfc-child="miya-tan"]');
+await page.waitForTimeout(150);
+f = await famState();
+ok('family: tapping Miya makes Ans Key Miya: P4 Science and her name', f.level === 'P4' && f.subject === 'science' && f.name === 'Miya Tan' && /P4\s*·\s*Science/.test(f.role), JSON.stringify(f));
+ok('family: the header ticks Miya, and the pick is remembered on this device', JSON.stringify(f.kids) === '["louis-tan","miya-tan*"]' && f.stored === 'miya-tan', JSON.stringify(f));
+const last = f.writes[f.writes.length - 1] || {};
+ok('family: the roster row gets her level, subject and name, and keeps Louis\'s full name for later',
+  last.level === 'P4' && last.subject === 'science' && last.name === 'Miya Tan' && last.familyNames && last.familyNames['louis-tan'] === 'Louis Tan Jun Wei', JSON.stringify(last));
+const famLive = await page.evaluate(() => ({ kids: familyChildren().map(c => c.key).join(), shown: familyShownChild() && familyShownChild().key }));
+ok('family: the children and who is shown, as the live class asks for them', famLive.kids === 'louis-tan,miya-tan' && famLive.shown === 'miya-tan', JSON.stringify(famLive));
+const famModal = await page.evaluate(() => {
+  openProfileModal(false);
+  const out = { levels: [...document.querySelectorAll('#profileLevelRow .pickChip')].map(b => b.getAttribute('data-level') + (b.classList.contains('active') ? '*' : '')), locked: profileLocked, hint: document.getElementById('profileLockHint').textContent };
+  document.getElementById('profileModal').classList.remove('open');
+  return out;
+});
+ok('family: the profile window shows Miya\'s P4, locked, and says to switch with the names', famModal.levels.indexOf('P4*') >= 0 && famModal.locked && /Switch child/.test(famModal.hint), JSON.stringify(famModal));
+if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'family-miya.png') });
+await page.click('#authArea .authFamily [data-pfc-child="louis-tan"]');
+await page.waitForTimeout(150);
+f = await famState();
+ok('family: back to Louis brings back his full name, P5 Maths', f.level === 'P5' && f.subject === 'math' && f.name === 'Louis Tan Jun Wei' && f.stored === 'louis-tan', JSON.stringify(f));
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(100);
+const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+ok('family: the header still fits a phone', fits);
+if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'family-phone.png') });
+await page.setViewportSize({ width: 1280, height: 860 });
+
 // 6. The teacher is never synced.
 const teacher = await page.evaluate(() => {
   stopLevelSync();
@@ -171,7 +225,7 @@ const teacher = await page.evaluate(() => {
 });
 ok('the teacher never listens or gets locked', teacher === '0|true', teacher);
 
-const mine = errors.filter(m => /levelSync|LevelSync|level-sync/.test(m));
+const mine = errors.filter(m => /levelSync|LevelSync|level-sync|family|Family/.test(m));
 ok('no page errors from the level sync', mine.length === 0, mine.join('\n'));
 
 await browser.close();

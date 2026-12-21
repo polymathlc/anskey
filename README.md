@@ -5,6 +5,13 @@ Firebase (Auth + Firestore + Storage, project `mathgen--app`).
 
 
 
+## 👨‍👩‍👧 v1.269.0 — One parent login, several children
+
+- A parent whose account has two or more children (for example Louis and Miya) now sees their names at the top of Ans Key. Tap a name and Ans Key becomes that child: their level and subject, their worksheets and their name.
+- In the live class, "Who are you?" shows **Joining for** with each child's name. Tap one and the child joins the lesson under their own name.
+- The pick is remembered on the device. Opening Answer Keys from My Polymath opens on the child picked there.
+- An account with one child sees nothing new. Reload Ans Key once to get it.
+
 ## 📸 v1.268.0 — Screenshot a question and ask the class in one press
 
 - A new **📸 Ask** button sits just under **Hide toolbar** on the worksheet (teacher only). During a live class it is blue: press it, drag a box round the question, and Chung GPT reads it and sends it straight to the students.

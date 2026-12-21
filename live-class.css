@@ -1927,6 +1927,12 @@ html.vcFocusBoot:not(.vcFocusOn) body::after {
 :root[data-theme="dark"] .vcChatRulePeers.on { background: #1f3a22; color: #c8e6c9; }
 
 /* ---------- 🔎 "Who are you?": tap your name or type it (v1.262.0) ---------- */
+/* 👨‍👩‍👧 v1.269.0: "Joining for" — one parent login, several children */
+.vcFamily { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 2px 0 6px; }
+.vcFamilyLabel { font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-soft, #55554f); }
+.vcFamilyKid.vcBtn { min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 2px solid var(--line, #e4e2de); background: var(--bg, #fff); color: var(--ink, #1a1a1a); font-weight: 700; font-size: 15px; box-shadow: none; }
+.vcFamilyKid.vcBtn:hover { border-color: var(--ink-soft, #8a8a84); }
+.vcFamilyKid.vcBtn.on { border-color: #1e7a46; background: #e8f5ec; color: #14532d; }
 .vcFindNote { margin: -4px 0 0; font-size: 13.5px; line-height: 1.4; color: var(--ink-soft, #55554f); min-height: 19px; }
 .vcFindNote.ok { color: #1e7a46; font-weight: 600; }
 .vcFindNote.ask { color: #8a5a00; font-weight: 600; }
