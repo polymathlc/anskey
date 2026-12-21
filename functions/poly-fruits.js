@@ -1,6 +1,7 @@
 'use strict';
 
 const { huntService, dropOnly, summary, dayOf } = require('./poly-hunt');
+const tide = require('./tidefall');
 const { randomInt } = require('node:crypto');
 
 // Stable indices shared with student/poly-game.js. Append only.
@@ -66,8 +67,9 @@ function leadersOf(scores) {
 
 // Same private, server-only collection as the class state. No lesson content,
 // answers, names or email addresses in the wallet or lesson receipts.
-function createFruits(db, collection, fail, stale = () => false, clock = Date.now, spinRoll = randomInt) {
+function createFruits(db, collection, fail, stale = () => false, clock = Date.now, spinRoll = randomInt, encounterSeed) {
   const play=huntService(db,fail);
+  const voyage=tide.tideService(db,fail,encounterSeed);
   const docs = db.collection(collection);
   const account = uid => docs.doc('poly-wallet-' + uid);
   const seatRef = (uid,epoch) => docs.doc('poly-seat-' + epoch + '-' + uid);
@@ -248,10 +250,16 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
       if (!actor.isTeacher) fail(403,'teacher_only','Only the teacher can open the leaderboard.');
       return board();
     }
+    const input = op === 'tide' ? body.index : null;
+    if (op === 'tide' && (!input || typeof input.op !== 'string' || input.build !== tide.BUILD))
+      fail(400,'invalid_build','Refresh My Polymath before playing.');
+    const preview = input?.preview === true;
+    if (preview && (!tide.isAdmin(actor) || epoch != null))
+      fail(403,'admin_only','The test voyage is for dashboard admins.');
     const control = ['toggle','assign','student'].includes(op);
     const session = control || op === 'choose' || op === 'session';
     if (control && !actor.isTeacher) fail(403,'teacher_only','Only the teacher can do that.');
-    if (!session && !['view','attack','challenge','resolve','buy','draw','spin','equip','hero','lucky'].includes(op))
+    if (!session && !['tide','view','attack','challenge','resolve','buy','draw','spin','equip','hero','lucky'].includes(op))
       fail(400,'invalid_op','Choose a fruit action.');
     return db.runTransaction(async tx => {
       // Read focus and permission inside the same transaction as every
@@ -260,7 +268,7 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
       const active = state?.open && !stale(state) ? state.epoch : 0;
       if ((session || epoch != null) && (!active || active !== epoch))
         fail(409,'lesson_ended','Rejoin the current live lesson.');
-      const member = active && !actor.isTeacher ? seatRef(actor.uid,active) : null;
+      const member = active && !actor.isTeacher && !preview ? seatRef(actor.uid,active) : null;
       const candidate = member && (await tx.get(member)).data();
       const seat = candidate?.identity ? candidate : null;
       if (!seat && !actor.isTeacher && (session || actor.anonymous)) fail(403,'join_required','Join the live lesson first.');
@@ -305,31 +313,58 @@ function createFruits(db, collection, fail, stale = () => false, clock = Date.no
         if (op === 'choose') tx.set(member,seat);
         return status || {locked:true, reason:enabled ? mode : 'focus'};
       }
-      const ref = account(actor.uid);
-      const w = read(await tx.get(ref));
       const now=clock();
+      // Authorise at the same database snapshot as the wallet, classroom
+      // and every mutation. Do not cache a release decision across requests.
+      let release = (await tx.get(docs.doc(tide.RELEASE))).data();
+      const enabled3d = preview || tide.published(release);
+      if (input && !enabled3d) fail(403,'unpublished','Tidefall is not open to students.');
+      if (enabled3d && (op==='challenge'||op==='resolve'))
+        fail(409,'game_changed','Reopen Poly Fruits for the current game.');
+      const ref = preview ? docs.doc('poly-preview-' + tide.BUILD + '-' + actor.uid) : account(actor.uid);
+      const snap = await tx.get(ref);
+      let w = preview && !snap.exists ? tide.testWallet() : read(snap);
+      // Virtual raid state may only come from the authenticated preview wallet.
+      let player = preview ? w.practice?.seat : seat;
+      let arena = preview ? w.practice?.room : room;
       // Reads first: a Firestore transaction must read before it writes.
-      const settled = !actor.isTeacher && await settle(tx, actor.uid, w, now);
+      const settled = !preview && !actor.isTeacher && await settle(tx, actor.uid, w, now);
       if (op === 'choose') tx.set(member,seat);
       let outcome;
-      if (!session && op !== 'view') {
-        if (op==='challenge' || op==='resolve') {
-          const current=view(w,seat,room,now);
+      const readOnly = session || op==='view' || input?.op==='view';
+      if (input?.op==='release') {
+        release = tide.release(tx,docs,actor,release,input,now,fail);
+      } else if (!readOnly) {
+        if (input || op==='challenge' || op==='resolve') {
+          const current=view(w,player,arena,now);
           if (body.revision!==current.revision) fail(409,'changed','Your battle changed. Refresh and try again.');
-          outcome=await play(tx,actor,w,body,current,room,seat,now);
-          w.revision++;
+          if (!input) {
+            outcome=await play(tx,actor,w,body,current,room,seat,now);
+            w.revision++;
+          } else if (input.op==='reset') {
+            if (!preview) fail(403,'admin_only','Only reset a test voyage.');
+            w=tide.testWallet(input.starter===true,w.revision+1,input);
+            player=w.practice?.seat;
+            arena=w.practice?.room;
+          } else if (['buy','spin','lucky','hero','equip','draw'].includes(input.op)) {
+            outcome=mutate(w,{op:input.op,index:input.id,revision:body.revision},player,arena);
+          } else {
+            outcome=await voyage(tx,actor,w,input,current,arena,player,now,preview);
+            w.revision++;
+          }
         } else {
           if (op==='attack') fail(409,'question_required','Choose a technique first.');
           outcome=mutate(w,body,seat,room);
         }
         tx.set(ref,w);
-        if (outcome?.result?.mode==='raid') {
+        if (!preview && outcome?.result?.mode==='raid') {
           tx.set(member,seat);
           tx.set(channel,room);
         }
       }
-      if (settled && (session || op === 'view')) tx.set(ref,w);
-      const wallet = {...view(w,seat,room,now),...outcome};
+      if (settled && readOnly) tx.set(ref,w);
+      const wallet = {...view(w,player,arena,now),...outcome};
+      if (enabled3d) wallet.tide=tide.describe(w,player,arena,now,release,preview,actor);
       return session ? {...status, raid:room.raid, wallet} : wallet;
     });
   }

@@ -136,3 +136,7 @@ for(const [label,viewport] of [['desktop',{width:1100,height:800}],['phone',{wid
 }
 await browser.close();
 console.log(checks+' checks passed');
+
+// Exercise owner preview and release against an isolated in-memory wallet.
+await import('./tidefall-browser-check.mjs');
+await import('./tidefall-cer-check.mjs');

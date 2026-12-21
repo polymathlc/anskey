@@ -1792,7 +1792,12 @@ function createLiveClassService({ auth, appCheck, db, master, fetchImpl = (...a)
     // carries who it is in its token: the live class preselects that name.
     const officeId = user.officePass === true && splitRosterKey(user.officeId) ? String(user.officeId) : '';
     const guestName = user.guestPass === true ? cleanGuestName(user.guestName) : '';
-    return { uid: user.uid, name: cleanName(user.name, ''), email: String(user.email || '').slice(0, 254), teacherId: teacher.uid, isTeacher: isTeacher && !anonymous, anonymous, officeId, guestName };
+    // Match /student/access-gate.js ACCESS_ADMINS. Only the verified class
+    // owner may publish. Other dashboard admins get an isolated test wallet.
+    const polyAdmin = !anonymous && user.email_verified === true &&
+      (isTeacher || ['admin@polymathlc.com.sg', 'support@polymathlc.com.sg',
+        'vanessachan@polymathlc.com.sg'].includes(String(user.email || '').toLowerCase()));
+    return { uid: user.uid, name: cleanName(user.name, ''), email: String(user.email || '').slice(0, 254), teacherId: teacher.uid, isTeacher: isTeacher && !anonymous, anonymous, officeId, guestName, ...(polyAdmin ? {polyAdmin:true} : {}) };
   }
 
   async function readConfig(reveal) {
