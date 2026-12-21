@@ -180,11 +180,11 @@ const famState = () => page.evaluate(() => ({
   name: studentProfile && studentProfile.name, level: studentProfile && studentProfile.level, subject: studentProfile && studentProfile.subject,
   role: (document.querySelector('.authRole') || {}).textContent || '',
   stored: localStorage.getItem('polymath.child.v1.fam1'),
-  writes: window.__lv.writes.map(w => w.data)
+  writes: window.__lv.writes.map(w => ({ level: w.data.level, subject: w.data.subject, name: typeof w.data.name === 'string' ? w.data.name : null, familyNames: w.data.familyNames ? JSON.parse(JSON.stringify(w.data.familyNames)) : null, hasName: 'name' in w.data }))
 }));
 let f = await famState();
 ok('family: the header shows both children, Louis (the profile\'s own name) ticked', JSON.stringify(f.kids) === '["louis-tan*","miya-tan"]', JSON.stringify(f));
-ok('family: before any tap nothing about the child changes (P5 Maths, his full name, no name written)', f.level === 'P5' && f.subject === 'math' && f.name === 'Louis Tan Jun Wei' && f.writes.every(w => !('name' in w)), JSON.stringify(f));
+ok('family: before any tap nothing about the child changes (P5 Maths, his full name, no name written)', f.level === 'P5' && f.subject === 'math' && f.name === 'Louis Tan Jun Wei' && f.writes.every(w => !w.hasName), JSON.stringify(f));
 if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'family-louis.png') });
 await page.evaluate(() => document.querySelector('#authArea .authFamily [data-pfc-child="miya-tan"]').click());
 await page.waitForTimeout(150);
