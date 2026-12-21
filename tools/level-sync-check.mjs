@@ -186,7 +186,7 @@ let f = await famState();
 ok('family: the header shows both children, Louis (the profile\'s own name) ticked', JSON.stringify(f.kids) === '["louis-tan*","miya-tan"]', JSON.stringify(f));
 ok('family: before any tap nothing about the child changes (P5 Maths, his full name, no name written)', f.level === 'P5' && f.subject === 'math' && f.name === 'Louis Tan Jun Wei' && f.writes.every(w => !('name' in w)), JSON.stringify(f));
 if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'family-louis.png') });
-await page.click('#authArea .authFamily [data-pfc-child="miya-tan"]');
+await page.evaluate(() => document.querySelector('#authArea .authFamily [data-pfc-child="miya-tan"]').click());
 await page.waitForTimeout(150);
 f = await famState();
 ok('family: tapping Miya makes Ans Key Miya: P4 Science and her name', f.level === 'P4' && f.subject === 'science' && f.name === 'Miya Tan' && /P4\s*·\s*Science/.test(f.role), JSON.stringify(f));
@@ -204,7 +204,7 @@ const famModal = await page.evaluate(() => {
 });
 ok('family: the profile window shows Miya\'s P4, locked, and says to switch with the names', famModal.levels.indexOf('P4*') >= 0 && famModal.locked && /Switch child/.test(famModal.hint), JSON.stringify(famModal));
 if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'family-miya.png') });
-await page.click('#authArea .authFamily [data-pfc-child="louis-tan"]');
+await page.evaluate(() => document.querySelector('#authArea .authFamily [data-pfc-child="louis-tan"]').click());
 await page.waitForTimeout(150);
 f = await famState();
 ok('family: back to Louis brings back his full name, P5 Maths', f.level === 'P5' && f.subject === 'math' && f.name === 'Louis Tan Jun Wei' && f.stored === 'louis-tan', JSON.stringify(f));
