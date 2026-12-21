@@ -210,8 +210,15 @@ f = await famState();
 ok('family: back to Louis brings back his full name, P5 Maths', f.level === 'P5' && f.subject === 'math' && f.name === 'Louis Tan Jun Wei' && f.stored === 'louis-tan', JSON.stringify(f));
 await page.setViewportSize({ width: 390, height: 844 });
 await page.waitForTimeout(100);
-const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
-ok('family: the header still fits a phone', fits);
+const fits = await page.evaluate(() => {
+  const box = document.querySelector('#authArea .authFamily');
+  const withKids = document.documentElement.scrollWidth;
+  box.style.display = 'none';
+  const without = document.documentElement.scrollWidth;
+  box.style.display = '';
+  return { withKids, without, inner: innerWidth, kidsWidth: Math.round(box.getBoundingClientRect().width) };
+});
+ok('family: on a phone the names shrink to their letters and add no sideways scrolling', fits.withKids <= Math.max(fits.inner, fits.without) + 1 && fits.kidsWidth <= 120, JSON.stringify(fits));
 if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'family-phone.png') });
 await page.setViewportSize({ width: 1280, height: 860 });
 

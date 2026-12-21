@@ -33987,7 +33987,8 @@ function familyPick(key, opts) {
   var FC = window.PolymathFamilyChild;
   var child = FC ? FC.byKey(familyChildren(), key) : null;
   if (!child || !currentUser) return;
-  var changed = famChildKey !== child.key || !studentProfile || FC.childForName(familyChildren(), studentProfile.name) !== child;
+  var owner = studentProfile ? FC.childForName(familyChildren(), studentProfile.name) : null;
+  var changed = famChildKey !== child.key || !owner || owner.key !== child.key;
   famChildKey = child.key;
   FC.remember(currentUser.uid, child.key);
   applyLevelSync({ quiet: !!(opts && opts.quiet), switched: changed });
@@ -34006,7 +34007,8 @@ function familyNamePatch(child) {
   var kept = studentProfile.familyNames && typeof studentProfile.familyNames === 'object' ? studentProfile.familyNames : {};
   Object.keys(kept).forEach(function (k) { if (FC.byKey(list, k) && typeof kept[k] === 'string') names[k] = kept[k].slice(0, 60); });
   if (owner && current) names[owner.key] = current.slice(0, 60);
-  var name = names[child.key] && FC.childForName(list, names[child.key]) === child ? names[child.key] : child.name;
+  var back = names[child.key] ? FC.childForName(list, names[child.key]) : null;
+  var name = back && back.key === child.key ? names[child.key] : child.name;
   return { name: name, familyNames: names };
 }
 var studentProfileLoadedFor = '';   // uid whose studentProfiles row has been read at least once
