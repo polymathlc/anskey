@@ -4328,3 +4328,5 @@ only in page memory — they cannot be recovered once the tab is gone. But:
 2. **Check My PDFs anyway** (M key) — if the worksheet was ever saved even
    once, the latest auto-saved version is in the cloud, sorted by most
    recently updated.
+
+<!-- CI control run 2026-12-21 (temporary branch) -->
