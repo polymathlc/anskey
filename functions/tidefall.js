@@ -1,9 +1,9 @@
 'use strict';
 const { randomInt, randomUUID } = require('node:crypto');
-const { BUILD, HZ, replay, relics, FRUITS } = require('./tide-engine.mjs');
+const { BUILD, HZ, replay, relics, FRUITS, GATES } = require('./tide-engine.mjs');
 const { science, access } = require('./poly-science');
 const { issue, grade } = require('./poly-question');
-const { dayOf, today, wave, loot } = require('./poly-hunt');
+const { dayOf, today, wave, loot, cerDamage } = require('./poly-hunt');
 
 // Release is opt-in per build. A missing, malformed or other-build record
 // cannot enable gameplay. Neither a URL nor the browser's theme grants access.
@@ -50,7 +50,7 @@ function describe(w,seat,room,now,doc,preview,actor) {
     ...(preview?{release:version(doc),canPublish:!!actor.isTeacher}:{}),
     phase:refresh?'refresh':run.cleared?'question':run.offers.length?'relic':run.spec?'retry':'ready',
     relics:run.relics, offers:run.offers,
-    ...(run.spec?{region:run.spec.region,boss:run.spec.boss}:{}),
+    ...(run.spec?{region:run.spec.region,boss:run.spec.boss,fruit:run.spec.fruit}:{}),
     ...(run.receipt?{receipt:run.receipt}:{})};
 }
 
@@ -103,7 +103,10 @@ function tideService(db,fail,seedOf=()=>randomInt(1,0x7fffffff)) {
     if(answering && (!run.pending || input.token!==run.pending.token || run.pending.mode!==mode))
       fail(409,'stale_question','Reopen the current question.');
     const q=await question(tx,actor,run,answering,now);
-    if(!answering) return issue(q,run,mode,{move:refresh?-1:0});
+    // The cleared encounter fixes the fruit and strongest unlocked finisher
+    // for this CER question, even if the player changes gear before returning.
+    const move=refresh?-1:GATES.filter(g=>run.spec.mastery>=g).length-1;
+    if(!answering) return issue(q,run,mode,{move});
     const result=grade(q,run,input.choice,fail);
     h.recent=run.recent;
     if(refresh) {
@@ -120,8 +123,9 @@ function tideService(db,fail,seedOf=()=>randomInt(1,0x7fffffff)) {
     w.mastery=current.mastery.slice();
     result.fruit=i;
     result.clear=run.cleared;
+    const strike=cerDamage(i,move,result.correct);
     if(seat) {
-      const damage=Math.min(raid.hp, result.correct?105:9);
+      const damage=Math.min(raid.hp,strike);
       room.raid.hp-=damage;
       seat.used=(seat.used||0)+1;
       seat.damage=raid.damage+damage;
@@ -138,7 +142,7 @@ function tideService(db,fail,seedOf=()=>randomInt(1,0x7fffffff)) {
       if (h.kills<5 && !h.enemies.some(e=>e.hp>0)) wave(h);
       run.kills=h.kills;
       result.drops.push(loot(w));
-      result.mastery=result.correct?60:20;
+      result.mastery=strike;
       if (h.kills<5) run.offers=relics(spec.seed,run.relics).slice(0,result.correct?3:2);
     }
     w.mastery[i]+=result.mastery;

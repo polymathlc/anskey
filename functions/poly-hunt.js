@@ -9,6 +9,7 @@ const items = [
   ['Star mantle','Epic'],['Sun crown','Legendary']
 ];
 const basePower=(i,j)=>[15,24,33,48][j]+(i*7+j*3)%6+(dropOnly.includes(i)?10:i===25?6:0);
+const cerDamage=(i,j,correct)=>Math.max(1,Math.round(basePower(i,j)*(correct?3:0.25)));
 const dayOf=ms=>new Date(ms+8*3600000).toISOString().slice(0,10);
 const gates=[0,30,90,180];
 
@@ -92,7 +93,7 @@ function huntService(db,fail) {
       }
       return {result};
     }
-    const amount=Math.max(1,Math.round(basePower(i,j)*(correct?3:0.25)));
+    const amount=cerDamage(i,j,correct);
     w.mastery=current.mastery.slice();
     if (seat) {
       const damage=Math.min(raid.hp,amount);
@@ -132,4 +133,4 @@ function huntService(db,fail) {
     return {result};
   };
 }
-module.exports={huntService,dropOnly,summary,loot,dayOf,today,wave};
+module.exports={huntService,dropOnly,summary,loot,dayOf,today,wave,cerDamage};

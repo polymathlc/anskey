@@ -39,8 +39,8 @@ async function device(actor,settings={}) {
   });
   const launch=async()=>page.evaluate(w=>window.PolyGame.open({wallet:w,request:window.submitFruit}),await refresh());
   const update=async()=>page.evaluate(w=>window.PolyGame.update(w),await refresh());
-  const click=action=>page.locator('[data-action="'+action+'"]:visible').first().click();
-  const tab=name=>page.waitForSelector('.tf-root[data-tab="'+name+'"]:not(.tf-busy)');
+  const click=action=>page.locator('[data-action="'+action+'"]:visible,[data-do="'+action+'"]:visible').first().click();
+  const tab=name=>page.waitForSelector('dialog [data-tab="'+name+'"]:not(.tf-busy)');
   const shot=async name=>{
     if(!output)return;
     await page.evaluate(()=>document.fonts.ready);
@@ -147,7 +147,7 @@ try{
   assert.equal(ownerUI.requests.at(-1),'ask','A reload resumes the pending CER gate');
   await page.locator('[data-do=answer-2]').click();await tab('result');
   assert.equal(w().result.correct,true);
-  assert.equal(w().raid.charges,2);assert.equal(w().raid.hp,95);
+  assert.equal(w().raid.charges,2);assert.equal(w().raid.hp,47);
   await click('continue');await tab('home');
   assert.equal((await service.send(student,{op:'view'})).balance,0);
   await click('publish');await click('confirm');await tab('home');
@@ -166,12 +166,12 @@ try{
   assert.equal(await diagram.evaluate(el=>el.classList.contains('pfg-big')),true);
   assert.equal(await pupil.page.locator('.pfg-table').count(),1);
   assert.equal(await pupil.page.locator('.pfg-stem b').first().textContent(),'light');
-  assert.ok(await pupil.page.locator('.tf-root').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+  assert.ok(await pupil.page.locator('.pfg-main').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
   await pupil.shot('science-phone');
   await pupil.page.locator('[data-do=answer-0]').tap();await pupil.tab('result');
   assert.equal(pupil.w().result.correct,false);
-  assert.equal(pupil.w().mastery[0],20);
-  assert.match(await pupil.page.locator('.tf-review').innerText(),/Right/);
+  assert.equal(pupil.w().mastery[0],4);
+  assert.match(await pupil.page.locator('.pfg-result').innerText(),/Right/);
   await pupil.click('continue');await pupil.tab('relic');
   assert.equal(await pupil.page.locator('.tf-card').count(),2);
   await pupil.page.locator('.tf-card').first().tap();await pupil.tab('home');
@@ -180,7 +180,7 @@ try{
   assert.equal(w().tide.published,false);
   await pupil.update();await pupil.page.waitForSelector('.tf-shell',{state:'detached'});
   await pupil.launch();await pupil.page.waitForSelector('.pf-game');
-  assert.equal(pupil.w().mastery[0],20);assert.equal(pupil.w().hunt.kills,1);
+  assert.equal(pupil.w().mastery[0],4);assert.equal(pupil.w().hunt.kills,1);
   for(const client of devices)assert.deepEqual(client.errors,[]);
   await checkClassroom();
   console.log('Tidefall browser check passed: admin presets, combat, CER, loot, publish and rollback (in memory).');

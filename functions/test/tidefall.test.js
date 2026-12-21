@@ -63,6 +63,23 @@ test('preview is a separate per-admin sandbox, with all fruit or a starter loado
   assert.ok([...docs.keys()].filter(k=>k.startsWith('game/')).every(k=>k.startsWith('game/poly-preview-')));
 });
 
+test('a CER finisher keeps its cleared fruit and technique if equipment changes',async()=>{
+  const {call,advance}=fixture();
+  const test=(op,w,args)=>call(op,w,args,owner);
+  const start=await test('start',await test('view'));
+  advance();
+  const asked=await test('clear',start,victory(start));
+  const other=await test('equip',asked,{id:25});
+  const again=await test('ask',other,{move:0,fruit:25});
+  assert.equal(again.tide.fruit,0);
+  assert.equal(again.question.move,3);
+  assert.equal(again.question.stem,asked.question.stem);
+  const done=await test('answer',again,answer(again));
+  assert.equal(done.mastery[0],180+153);
+  assert.equal(done.mastery[25],180);
+  assert.equal(done.equipped,25);
+});
+
 test('replay is bounded and CER gates the next shore through reloads, revocation and races',async()=>{
   const {send,call,docs,publish,advance}=fixture();
   await publish();
@@ -98,7 +115,7 @@ test('replay is bounded and CER gates the next shore through reloads, revocation
   const res=await Promise.allSettled([1,2].map(()=>call('answer',again,{...answer(again,false),correct:true,beli:1000})));
   assert.equal(res.filter(r=>r.status==='fulfilled').length,1);
   const next=res.find(r=>r.value).value;
-  assert.equal(next.result.correct,false);assert.equal(next.mastery[0],20);
+  assert.equal(next.result.correct,false);assert.equal(next.mastery[0],4);
   assert.equal(next.hunt.kills,1);assert.equal(next.result.drops.length,1);
   assert.equal(next.tide.offers.length,2);
   assert.ok(next.balance<=25);
@@ -134,7 +151,8 @@ test('full daily loop, five drops, ten CER refreshes, no key leak, rich question
     w=await call('answer',q,answer(q));
     assert.equal(w.result.drops.length,1);
     assert.equal(w.hunt.kills,i);
-    assert.equal(w.mastery[0],60*i);
+    assert.equal(q.question.move,[0,1,2,3,3][i-1]);
+    assert.equal(w.mastery[0],[45,126,225,378,531][i-1]);
     if(i<5) w=await call('relic',w,{id:w.tide.offers[0]});
   }
   assert.equal(w.tide.phase,'refresh');
@@ -172,8 +190,8 @@ test('live mode respects teacher focus, class charges, replacement bosses and va
   advance();
   const q=await call('clear',w,victory(w));
   const done=await call('answer',q,answer(q));
-  assert.equal(done.raid.charges,0); assert.equal(done.raid.damage,105);
-  assert.equal(done.raid.hp,95); assert.equal(done.hunt,null);
+  assert.equal(done.raid.charges,0); assert.equal(done.raid.damage,45);
+  assert.equal(done.raid.hp,155); assert.equal(done.hunt,null);
   assert.deepEqual(done.result.drops,[]);
   await assert.rejects(call('start',done),/no_charge/);
 });
@@ -220,8 +238,8 @@ test('a private raid cannot touch an actual open, paused classroom or another ac
   advance();
   const q=await test('clear',w,victory(w));
   const done=await test('answer',q,answer(q,true));
-  assert.equal(done.raid.hp,95);assert.equal(done.raid.charges,2);
-  assert.equal((await test('view')).raid.damage,105);
+  assert.equal(done.raid.hp,23);assert.equal(done.raid.charges,2);
+  assert.equal((await test('view')).raid.damage,177);
   w=await test('reset',done,{starter:true});
   assert.equal(w.live,false);assert.equal(w.raid,null);assert.equal(w.hunt.kills,0);
   assert.equal(w.lucky,1);

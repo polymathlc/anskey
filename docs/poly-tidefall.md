@@ -28,10 +28,10 @@ Move out of red warning areas. Melee replenishes focus. A green well restores he
 ## What carries over
 
 - The service keeps the existing wallet, collection order, mastery, Beli, lucky draws and daily hunt slots. Skills unlock at 0, 30, 90 and 180 mastery. The preview wallet is private to its admin and build.
-- On a solo victory the server checks the submitted inputs against the original encounter before issuing the question. A student has to answer to receive the drop and advance. A correct answer earns 60 mastery and a choice of three relics. Another attempt earns 20 and two choices. There is no relic on the final shore.
+- On a solo victory the server checks the submitted inputs against the original encounter before issuing the question. A student has to answer to receive the drop and advance. The strongest unlocked technique from the shore becomes the finishing move. As in Classic, a correct answer deals triple damage and an incorrect answer deals a quarter. Damage earns mastery. A correct answer offers three relics and a wrong answer offers two. There is no relic on the final shore.
 - After five shores a new voyage requires ten extra CER answers or the Singapore midnight reset. Relics expire with the voyage. Classroom control still takes priority over solo play.
-- A class raid needs a live attack earned from the lesson. A submitted CER answer spends one attack and deals up to 105 class damage when correct or 9 otherwise. The private raid spends only test attacks.
-- Both editions use the same question selection and marking. Eligible students receive released, level-appropriate CER Science multiple-choice questions, including diagrams and tables. The existing CER training deck covers missing bank questions and users without bank access. Keys stay on the server until marking.
+- A class raid needs a live attack earned from the lesson. A submitted CER answer spends one attack, using the same technique and damage multiplier as Classic, capped by the remaining boss health. The private raid spends only test attacks.
+- Both editions share the original /student/ question dialog, option layout, feedback, selection and marking. The [CER system](https://polymathlc.github.io/cer/) supplies the Science bank under `users/{teacherUid}/questions` and the eligible built-in Science training questions from `app.js`. Eligible students receive released, level-appropriate CER Science multiple-choice questions, including diagrams and tables. The existing CER training deck covers missing bank questions and users without bank access. Keys stay on the server until marking.
 
 ## Publish or restore
 
@@ -57,6 +57,8 @@ node --test tools/tidefall-tests.mjs
 export PW=/path/to/node_modules/playwright/index.mjs
 node tools/poly-cer-browser-check.mjs
 TIDE_GRAPHICS=auto node tools/tidefall-browser-check.mjs
+# Optional comparison with the prior student build's poly-game.js and poly-game.css
+POLY_REFERENCE=/path/to/previous/student node tools/tidefall-cer-check.mjs
 cmp functions/tide-engine.mjs tidefall/engine.mjs
 cmp poly-game.js ../cer/student/poly-game.js
 diff -qr tidefall ../cer/student/tidefall

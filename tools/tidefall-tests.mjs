@@ -13,6 +13,12 @@ test('production replay uses the exact same code as the browser',()=>{
   const mirror=new URL('../../cer/student/tidefall/engine.mjs',import.meta.url);
   if(existsSync(mirror))assert.deepEqual(readFileSync(mirror),readFileSync(new URL('../tidefall/engine.mjs',import.meta.url)));
 });
+test('the CER screen and the 3D skill bar use the same fruit and move order',()=>{
+  const src=readFileSync(new URL('../poly-game.js',import.meta.url),'utf8');
+  const names=src.match(/const fruit = (\[[\s\S]+?\n  \]);/)[1];
+  assert.deepEqual(JSON.parse(names.replaceAll("'",'"')),FRUITS.map(f=>[f.name,...f.skills.map(k=>k.name)]));
+});
+
 function valid(mesh){
   assert.ok(mesh.geometry.index.count>1500);
   for(const attr of Object.values(mesh.geometry.attributes))assert.ok(attr.array.every(Number.isFinite));
