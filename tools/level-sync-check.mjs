@@ -213,12 +213,20 @@ await page.waitForTimeout(100);
 const fits = await page.evaluate(() => {
   const box = document.querySelector('#authArea .authFamily');
   const withKids = document.documentElement.scrollWidth;
-  box.style.display = 'none';
+  const r = box.getBoundingClientRect();
+  const shown = [...box.querySelectorAll('.pfc-kid')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.getAttribute('data-pfc-child'));
+  const next = box.nextSibling;
+  box.remove();
   const without = document.documentElement.scrollWidth;
-  box.style.display = '';
-  return { withKids, without, inner: innerWidth, kidsWidth: Math.round(box.getBoundingClientRect().width) };
+  document.getElementById('authArea').insertBefore(box, next);
+  return { withKids, without, inner: innerWidth, kidsWidth: Math.round(r.width), kidsHeight: Math.round(r.height), shown };
 });
-ok('family: on a phone the names shrink to their letters and add no sideways scrolling', fits.withKids <= Math.max(fits.inner, fits.without) + 1 && fits.kidsWidth <= 120, JSON.stringify(fits));
+ok('family: on a phone only the child in view shows, in one small circle, adding no sideways scrolling',
+  JSON.stringify(fits.shown) === '["louis-tan"]' && fits.kidsWidth <= 70 && fits.kidsHeight <= 40 && fits.withKids <= Math.max(fits.inner, fits.without) + 1, JSON.stringify(fits));
+await page.evaluate(() => document.querySelector('#authArea .authFamily [data-pfc-child="louis-tan"]').click());
+await page.waitForTimeout(150);
+f = await famState();
+ok('family: on a phone, tapping the circle moves on to Miya', f.name === 'Miya Tan' && f.level === 'P4' && JSON.stringify(f.kids) === '["louis-tan","miya-tan*"]', JSON.stringify(f));
 if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'family-phone.png') });
 await page.setViewportSize({ width: 1280, height: 860 });
 
