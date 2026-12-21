@@ -221,7 +221,7 @@ const fits = await page.evaluate(() => {
   document.getElementById('authArea').insertBefore(box, next);
   return { withKids, without, inner: innerWidth, kidsWidth: Math.round(r.width), kidsHeight: Math.round(r.height), shown };
 });
-ok('family: on a phone only the child in view shows, in one small circle in place of the parent's photo, so the header is no wider',
+ok('family: on a phone only the child in view shows, in one small circle in place of the parent photo, so the header is no wider',
   JSON.stringify(fits.shown) === '["louis-tan"]' && fits.kidsWidth <= 70 && fits.kidsHeight <= 40 && fits.withKids <= Math.max(fits.inner, fits.without) + 1, JSON.stringify(fits));
 await page.evaluate(() => document.querySelector('#authArea .authFamily [data-pfc-child="louis-tan"]').click());
 await page.waitForTimeout(150);
