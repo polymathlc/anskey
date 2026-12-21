@@ -167,7 +167,7 @@ const fam0 = await page.evaluate(() => {
   window.__lv.listeners = {};
   window.__lv.writes = [];
   try { localStorage.removeItem('polymath.child.v1.fam1'); } catch (e) {}
-  currentUser = { uid: 'fam1', email: 'wenqi@example.com', displayName: 'Wen Qi', isAnonymous: false };
+  currentUser = { uid: 'fam1', email: 'wenqi@example.com', displayName: 'Wen Qi', isAnonymous: false, photoURL: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' };
   studentProfile = { name: 'Louis Tan Jun Wei', level: 'P5', subject: 'math', lsChangesUsed: 0, days: ['Saturday'], slot: 0 };
   studentProfileLoadedFor = 'fam1';
   startLevelSync(currentUser);
@@ -221,7 +221,7 @@ const fits = await page.evaluate(() => {
   document.getElementById('authArea').insertBefore(box, next);
   return { withKids, without, inner: innerWidth, kidsWidth: Math.round(r.width), kidsHeight: Math.round(r.height), shown };
 });
-ok('family: on a phone only the child in view shows, in one small circle, adding no sideways scrolling',
+ok('family: on a phone only the child in view shows, in one small circle in place of the parent's photo, so the header is no wider',
   JSON.stringify(fits.shown) === '["louis-tan"]' && fits.kidsWidth <= 70 && fits.kidsHeight <= 40 && fits.withKids <= Math.max(fits.inner, fits.without) + 1, JSON.stringify(fits));
 await page.evaluate(() => document.querySelector('#authArea .authFamily [data-pfc-child="louis-tan"]').click());
 await page.waitForTimeout(150);
