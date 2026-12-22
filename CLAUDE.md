@@ -1,5 +1,14 @@
 # CLAUDE.md
 
+## 🎨 premium-ui.css: the calm look, last in the page (v1.271.0, 22 Dec 2026)
+
+- Zhi Kai: "look though all the apps on polymathlc.com.sg/student and improve UI, make everything sleek and minimalist but premium … auto push and merge"
+- **One file, loaded after every other stylesheet**: colour, line and shadow ONLY, screen only. It never changes the size or place of a toolbar button, the worksheet or the live class. The one exception is the phone header (≤ 560 px): the app's name is hidden so the page no longer runs off the side.
+- One accent (clay `#A64B12`), white surfaces, thin lines, nothing lifts on hover. The live class keeps its own blue.
+- The toolbar rule is written with `:where(...)` so it stays WEAKER than each coloured button's own class: Share, Share worksheet, Save and the tool tints keep their colours. Make it a normal selector and they all turn white.
+- A new window or panel needs no rule here if it uses the `:root` tokens. Words in the student guide say "the bar at the top", never its colour.
+- Run `node tools/student-guide-check.mjs`, `node tools/live-focus-check.mjs`, `node tools/live-class-window-check.mjs` and `node tools/command-search-check.mjs` after touching it.
+
 ## 👨‍👩‍👧 One parent login, several children (v1.269.0, 21 Dec 2026)
 
 - Zhi Kai, after Wen Qi (one account, Louis and Miya) could only see Louis's class: "Yeah build. Auto push and merge" (a child switcher across the student apps).

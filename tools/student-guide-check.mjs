@@ -118,7 +118,7 @@ for (const vp of [{ name: 'desktop', width: 1280, height: 860 }, { name: 'phone'
       tool: typeof currentTool !== 'undefined' ? currentTool : '' };
   });
   ok(vp.name + ': the tour walks to the end and closes', walk.closed && walk.seen.length >= 5, walk.seen.join(' | '));
-  ok(vp.name + ': practice is in the tour, saying where it will appear', /orange bar/.test(walk.practice), walk.practice);
+  ok(vp.name + ': practice is in the tour, saying where it will appear', /the bar at the top/.test(walk.practice), walk.practice);
   ok(vp.name + ': every tour card stays on screen', walk.offScreen.length === 0, walk.offScreen.join(', '));
   const again = await page.evaluate(() => {
     applyRoleUI();
