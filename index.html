@@ -6265,7 +6265,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.271.0';
+var APP_VERSION = 'v1.271.1';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -33460,6 +33460,8 @@ function renderAuthArea() {
     if (typeof guestSignInAvailable === 'function' && guestSignInAvailable()) {
       var gBtn = document.createElement('button');
       gBtn.className = 'btn authGuestBtn';
+      // Its tooltip names Google, so email-sign-in.js took it for a second Google button and put a second "Sign in with email" beside it.
+      gBtn.setAttribute('data-polymath-email-skip', '');
       // 🏫 v1.250.0: says who it is for — the centre's classroom, never online.
       gBtn.textContent = '🏫 Centre guest';
       gBtn.title = 'Only for students sitting in class at the centre. Learning online? Use Sign in with Google.';
