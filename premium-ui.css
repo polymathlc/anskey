@@ -1,0 +1,114 @@
+/* Ans Key's look: sleek, minimalist, premium (22 Dec 2026).
+   Loaded after every other stylesheet. COLOUR, LINE AND SHADOW ONLY: nothing here
+   changes the size or place of a toolbar button, the worksheet or the live class,
+   so a lesson looks calmer and works exactly as before. One accent (clay), white
+   surfaces, thin lines, no lifting buttons. The live class keeps its own blue.
+   Screen-only; print keeps its own styles. */
+@media screen {
+  :root {
+    --bg-viewer: #EEF1F4;
+    --ink: #16212F;
+    --ink-soft: #4A5768;
+    --ink-faint: #637082;
+    --accent: #FCEBDD;
+    --accent-strong: #F3CDAF;
+    --accent-deep: #A64B12;
+    --line: #E5E9EE;
+    --danger: #C23A36;
+    --ok: #1B6B47;
+    --star-ink: #845700;
+    --star-line: #E3CB8F;
+    --star-tint: #FBF7EC;
+    --paper-2: #F1F3F6;
+    --shadow-card: 0 1px 2px rgba(22,33,47,0.04), 0 4px 14px rgba(22,33,47,0.05);
+    --shadow-btn: none;
+    --shadow-btn-hover: none;
+    --shadow-modal: 0 2px 6px rgba(22,33,47,0.06), 0 24px 64px rgba(22,33,47,0.18);
+  }
+
+  /* ---------- header ---------- */
+  .headerTitle { font-weight: 650; letter-spacing: -0.012em; }
+  .versionTag { color: var(--ink-faint); }
+  .appsPanel { border-radius: 14px; box-shadow: var(--shadow-modal); }
+  .appsTitle { text-transform: none; letter-spacing: 0; font-size: 0.76rem; font-weight: 600; }
+
+  /* ---------- buttons ---------- */
+  .btn { border-color: #D9DFE6; box-shadow: none; transition: background-color 0.16s ease, border-color 0.16s ease; }
+  .btn:hover { transform: none; box-shadow: none; background-color: #F1F3F6; }
+  .btn:active { transform: none; box-shadow: none; }
+  .btn:focus-visible, .toolBtn:focus-visible, .sbBtn:focus-visible { outline: 3px solid var(--accent-deep); outline-offset: 2px; }
+  .btnPrimary { background: var(--accent-deep); border-color: var(--accent-deep); color: #fff; font-weight: 600; }
+  .btnPrimary:hover { background: #883C0D; border-color: #883C0D; }
+  .btnSaved { background: #EAF5EF !important; border-color: #BFDCCB !important; color: #1B6B47; }
+  .btnShare, .btnShare:hover { background: #EAF2FB; border-color: #C6D9EE; color: #1D5B9E; font-weight: 600; }
+  .btnShare:hover { background: #DCE9F7; }
+  .btnRec { background: #C23A36; border-color: #C23A36; }
+  .btnRec:hover { background: #A8302C; border-color: #A8302C; }
+
+  /* ---------- toolbar ---------- */
+  #toolbar { background: #fff; }
+  /* :where() keeps these weak, so a button with a colour of its own keeps it */
+  :where(#toolbar) .btn:where(:not(.btnPrimary, .btnShare, .btnSaved, .btnRec)) { border-color: transparent; background-color: transparent; }
+  :where(#toolbar) .btn:where(:not(.btnPrimary, .btnShare, .btnSaved, .btnRec)):hover { background-color: #F1F3F6; }
+  .toolBtn { transition: background-color 0.16s ease; }
+  .toolBtn:hover { background: #F1F3F6; transform: none; }
+  .toolBtn.active { box-shadow: none; }
+  #toolButtons .popularPen { --toolTint: #FCF1E8; --toolBorder: #F0D5BF; --toolInk: #A64B12; }
+  #toolButtons .popularText { --toolTint: #EAF2FB; --toolBorder: #CADCF0; --toolInk: #1D5B9E; }
+  #toolButtons .popularKeyword { --toolTint: #F0EDFA; --toolBorder: #D6CEF0; --toolInk: #5A41A5; }
+  .toolbarMenuPanel { box-shadow: var(--shadow-modal); }
+
+  /* ---------- windows and lists ---------- */
+  .modalBack:not(.floatWin) { background: rgba(14,20,30,0.42); }
+  .modalCard { border-radius: 18px; }
+  .modalHead h2 { font-weight: 640; letter-spacing: -0.016em; }
+  .modalClose:hover { background: #F1F3F6; }
+  .aiKindCard.sel, .aiQualBtn.sel { background: var(--accent); }
+
+  /* ---------- the student's bar: one filled button, the next thing to do ---------- */
+  #studentBar { background: #fff; border-bottom-color: var(--line); }
+  .sbHello { color: var(--ink); font-weight: 620; }
+  .sbBtn { border: 1px solid #D9DFE6; border-radius: 11px; font-weight: 590; }
+  .sbBtn:hover { transform: none; box-shadow: none; background: #F1F3F6; }
+  .sbWorksheets { background: var(--accent-deep); border-color: var(--accent-deep); color: #fff; }
+  .sbWorksheets:hover { background: #883C0D; }
+  .sbWorksheets .sbIcon { filter: grayscale(1) brightness(1.7); }
+  .sbPractice, .sbMark { background: #1B6B47; border-color: #1B6B47; color: #fff; }
+  .sbPractice:hover, .sbMark:hover { background: #15563A; }
+  .sbVideo { background: #EAF2FB; border-color: #C6D9EE; color: #1D5B9E; }
+  .sbVideo:hover { background: #DCE9F7; }
+  .sbVideo .sbIcon { background: #1D5B9E; color: #fff; }
+  .sbCount { color: #1D5B9E; }
+  .sbVideo.sbCall { animation: none; }
+  .sbStatus { border-radius: 11px; background: #EAF5EF; color: #1B6B47; font-weight: 600; }
+  .sbGuide, .sbFold, .sbTab { background: transparent; border-color: transparent; color: var(--ink-soft); }
+  .sbTab { border-color: var(--line); }
+  .sbStop { background: #fff; }
+  body.studentView #burgerBtn { background: var(--accent); border-color: transparent; color: var(--accent-deep); }
+  body.studentView #playlistBtn { background: #EAF2FB; border-color: #C6D9EE; color: #1D5B9E; }
+  body.studentView #playlistBtn .plCount { color: #1D5B9E; }
+  body.studentView .toolBtn[data-label]::after { font-weight: 590; letter-spacing: 0; }
+
+  /* the tour card */
+  #stuTour .stRing { box-shadow: 0 0 0 3px #F0B48A, 0 0 0 9999px rgba(14,20,30,0.5); }
+  #stuTour .stRing.stNone { box-shadow: 0 0 0 9999px rgba(14,20,30,0.5); }
+  #stuTour .stStep { text-transform: none; letter-spacing: 0; font-weight: 600; }
+  #stuTour .stBtns .stNext { background: var(--accent-deep); border-color: var(--accent-deep); }
+
+  /* ---------- the page before a worksheet is open ---------- */
+  #emptyState { border: 1px solid var(--line); box-shadow: none; border-radius: 20px; }
+  #emptyState h1 { font-weight: 650; letter-spacing: -0.026em; }
+  #emptyState .btn { border-radius: 12px; }
+  .emptyDoor, .emptyDoorOnline, .emptyDoorCentre { background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+  .emptyDoorName { font-weight: 640; }
+  .emptySteps { background: #F7F8FA; border-color: transparent; }
+
+  /* a phone's header has room for the buttons or the name, not both (the page ran off the side) */
+  @media (max-width: 560px) {
+    .polymath-header { padding-inline: 12px; gap: 8px; }
+    .polymath-header .headerTitle { font-size: 0; }
+    .polymath-header .versionTag { display: none; }
+    .polymath-header .authArea { gap: 6px; }
+    .polymath-header .appsMenu { margin-right: 0; }
+  }
+}

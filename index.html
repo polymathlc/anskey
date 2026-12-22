@@ -4209,6 +4209,8 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
 <link rel="stylesheet" href="class-separate.css?v=1.235.0">
 <link rel="stylesheet" href="lesson-summary.css?v=1.236.0">
 <link rel="stylesheet" href="worksheet-focus.css?v=1.200.0">
+<!-- 🎨 The premium look (22 Dec 2026): colour, line and shadow only. Keep it the LAST stylesheet. -->
+<link rel="stylesheet" href="premium-ui.css?v=1.271.0">
 <!-- 🎓 v1.201.0: a student's level and subject follow polymathlc.com.sg/student
      (pure rules, no dependencies — loaded early so the sign-in can use it) -->
 <script src="family-child.js?v=1.0.0"></script>
@@ -6263,7 +6265,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.270.0';
+var APP_VERSION = 'v1.271.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -31662,10 +31664,10 @@ var STUDENT_GUIDE_STEPS = [
     text: 'All the worksheets for your level and subject. Tap here, then tap a worksheet to open it.' },
   { sel: ['#sbPracticeBtn', '#sbPracticing'], always: true, title: '✏️ Practise a worksheet',
     text: 'Hides your teacher’s answers so you can try every question yourself. Write with the pencil, then tap 📋 Mark all my answers to get each answer marked with feedback. Tap 👁 Stop to see the answers again.',
-    away: 'Open a worksheet first. A green ✏️ Practise this worksheet button then appears in the orange bar at the top of the screen.' },
+    away: 'Open a worksheet first. A green ✏️ Practise this worksheet button then appears in the bar at the top of the screen.' },
   { sel: ['#sbVideosBtn', '#sbRecordingBtn', '#playlistBtn'], always: true, title: '▶ Lesson videos',
     text: 'Watch your teacher explain the questions. Purple ▶ buttons on the page play the video for that question too.',
-    away: 'When your teacher has recorded a lesson, a purple ▶ Watch lesson video button appears in the orange bar at the top, and purple ▶ buttons appear beside the questions on the page.' },
+    away: 'When your teacher has recorded a lesson, a blue ▶ Watch lesson video button appears in the bar at the top, and purple ▶ buttons appear beside the questions on the page.' },
   { sel: ['#lessonMenuBtn'], title: '✏️ Notes & practice',
     text: 'Practice is in this menu too, with the Mindmap board for drawing your own mind maps.' },
   { sel: ['#docsBtn'], title: '📂 My PDFs', text: 'Worksheets you have saved or opened before.' },
@@ -33334,7 +33336,7 @@ function applyRoleUI() {
   if (student) {
     h1.textContent = 'Welcome to Polymath!';
     para.textContent = sharedVisitor ? 'Your worksheet is opening…'
-      : 'Everything you need is in the orange bar at the top: pick a worksheet, practise it, and watch its lesson video.';
+      : 'Everything you need is in the bar at the top: pick a worksheet, practise it, and watch its lesson video.';
     $('emptyUploadBtn').style.display = 'none';
     $('emptyBlankBtn').style.display = 'none';
     $('emptyStudent').hidden = sharedVisitor;
