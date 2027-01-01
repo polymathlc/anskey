@@ -329,7 +329,11 @@ try {
   await page.click('#wheelBtn');
   await page.waitForFunction(() => QuestStage.holds(), null, { timeout: 8000 });
   const again = await settledBox();
-  check('opening the wheel again puts the quest back where it was', Math.abs(again.x - placed.x) <= 1 && Math.abs(again.y - placed.y) <= 1 && again.k === placed.k, JSON.stringify({ placed, again }));
+  // A new pairing can stand taller than the last one. It is then lifted just enough to stay on the screen, and no further.
+  const sameSpot = Math.abs(again.y - placed.y) <= 1;
+  const liftedToFit = again.h > placed.h && again.y < placed.y && Math.abs(again.y + again.h - 1000) <= 2;
+  if (!sameSpot) console.log('the quest came back at', JSON.stringify({ placed, again }));
+  check('opening the wheel again puts the quest back where it was', Math.abs(again.x - placed.x) <= 1 && (sameSpot || liftedToFit) && again.k === placed.k);
 
   // ---- Reload ----
   await setup();
