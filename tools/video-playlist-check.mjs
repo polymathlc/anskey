@@ -496,10 +496,12 @@ console.log('\n📅 Lesson days');
     key: document.getElementById('vpKeyLinks').hidden ? '' : document.getElementById('vpKey').getAttribute('href'),
     print: document.getElementById('vpKeyPrint').getAttribute('href')
   }));
-  ok('the list is grouped by lesson day, the first lesson first', JSON.stringify(view.days) === JSON.stringify(['Thu 5 Nov', 'Thu 12 Nov', 'More videos']), JSON.stringify(view.rows));
+  // The page leaves the year off while it is still the lesson's year, and adds it from 1 January on.
+  const yr = new Date().getFullYear() === 2026 ? '' : ' 2026';
+  ok('the list is grouped by lesson day, the first lesson first', JSON.stringify(view.days) === JSON.stringify(['Thu 5 Nov' + yr, 'Thu 12 Nov' + yr, 'More videos']), JSON.stringify(view.rows));
   ok('…each day’s videos under it, undated videos last',
-    JSON.stringify(view.rows) === JSON.stringify(['#Thu 5 Nov', 'Q6 · lesson · 0:01', '#Thu 12 Nov', 'Q5 · video lesson · 0:01', '#More videos', 'Q1 worked solution', 'Q8 on YouTube', 'Q9 on Vimeo']), JSON.stringify(view.rows));
-  ok('…it says so, and opens on the first lesson day', /lesson day by lesson day/.test(view.sub) && view.now === 'Q6 · lesson · 0:01' && /Video 1 of 5 · Thu 5 Nov lesson/.test(view.num), JSON.stringify(view));
+    JSON.stringify(view.rows) === JSON.stringify(['#Thu 5 Nov' + yr, 'Q6 · lesson · 0:01', '#Thu 12 Nov' + yr, 'Q5 · video lesson · 0:01', '#More videos', 'Q1 worked solution', 'Q8 on YouTube', 'Q9 on Vimeo']), JSON.stringify(view.rows));
+  ok('…it says so, and opens on the first lesson day', /lesson day by lesson day/.test(view.sub) && view.now === 'Q6 · lesson · 0:01' && view.num.includes('Video 1 of 5 · Thu 5 Nov' + yr + ' lesson'), JSON.stringify(view));
   ok('the answer key is the newest PDF filed on the worksheet, never the Ans Key app', view.key === KEY_NEW && view.print === KEY_NEW && /pdfAnnotator\/doc1\?/.test(keyAsked) && /mask\.fieldPaths=answerKeys/.test(keyAsked), JSON.stringify(view) + ' ' + keyAsked);
   await pg.click('#vpNextBtn');
   ok('Next follows the day order, not the paper order', await pg.evaluate(() => document.getElementById('vpNowTitle').textContent === 'Q5 · video lesson · 0:01'));
