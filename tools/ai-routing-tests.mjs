@@ -33,34 +33,34 @@ function harness(initial = {}) {
 const bothKeys = { ak_openai_key: 'test-openai', ak_kimi_key: 'test-kimi' };
 const plain = value => JSON.parse(JSON.stringify(value));
 
-test('new and legacy automatic settings use GPT-6.3 Astra, while explicit or unrelated picks survive', () => {
-  assert.equal(harness().c.getOpenAiModel(), 'gpt-6.3-astra');
-  for (const model of ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-5.6-sol']) {
+test('new and legacy automatic settings use GPT-6.1 Sol, while explicit or unrelated picks survive', () => {
+  assert.equal(harness().c.getOpenAiModel(), 'gpt-6.1-sol');
+  for (const model of ['gpt-6.3-astra', 'gpt-6-astra', 'gpt-5.6-sol']) {
     const h = harness({ ak_openai_model: model, ak_openai_model_gen: 'astra' });
-    assert.equal(h.c.getOpenAiModel(), 'gpt-6.3-astra');
-    assert.equal(h.values.get('ak_openai_model_gen'), 'astra-6.3');
-    assert.equal(h.c.openAiLiftModel(model, false, 'astra'), 'gpt-6.3-astra');
+    assert.equal(h.c.getOpenAiModel(), 'gpt-6.1-sol');
+    assert.equal(h.values.get('ak_openai_model_gen'), 'sol61b');
+    assert.equal(h.c.openAiLiftModel(model, false, 'astra'), 'gpt-6.1-sol');
     assert.equal(h.c.openAiLiftModel(model, true, 'astra'), model);
   }
   assert.equal(harness({ ak_openai_model: 'gpt-6-astra', ak_openai_model_explicit: '1' }).c.getOpenAiModel(), 'gpt-6-astra');
   // OpenAI switches these off on 14 Jan 2027, so even a pick made by hand moves.
   for (const gone of ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini']) {
     const h = harness({ ak_openai_model: gone, ak_openai_model_explicit: '1' });
-    assert.equal(h.c.getOpenAiModel(), 'gpt-6.3-astra');
-    assert.equal(h.c.openAiLiftModel(gone, true, 'astra-6.3'), 'gpt-6.3-astra');
+    assert.equal(h.c.getOpenAiModel(), 'gpt-6.1-sol');
+    assert.equal(h.c.openAiLiftModel(gone, true, 'sol61b'), 'gpt-6.1-sol');
   }
-  const migrated = harness({ ak_openai_model_gen: 'astra-6.3' });
-  assert.equal(migrated.c.openAiLiftModel('gpt-6-astra', false, 'astra'), 'gpt-6.3-astra');
-  assert.equal(migrated.c.openAiLiftModel('gpt-6-astra', true, 'astra-6.3'), 'gpt-6-astra');
+  const migrated = harness({ ak_openai_model_gen: 'sol61b' });
+  assert.equal(migrated.c.openAiLiftModel('gpt-6-astra', false, 'astra'), 'gpt-6.1-sol');
+  assert.equal(migrated.c.openAiLiftModel('gpt-6-astra', true, 'sol61b'), 'gpt-6-astra');
 });
 
-test('text and worksheet vision use the same Astra model with supported reasoning and no sampling parameters', async () => {
+test('text and worksheet vision use the same Sol model with supported reasoning and no sampling parameters', async () => {
   const h = harness(bothKeys);
   for (const effort of [undefined, 'none', 'minimal', 'medium', 'high']) {
     await h.c.window.askOpenAI('Check this worksheet', { effort, temperature: 0.2, top_p: 0.5, logprobs: true, json: true, images: [{ mimeType: 'image/png', data: 'PAGE' }], system: 'Teacher instructions', maxOutputTokens: 4096 });
     const { url, body } = h.bodies.at(-1);
     assert.equal(url, 'https://api.openai.com/v1/chat/completions');
-    assert.equal(body.model, 'gpt-6.3-astra');
+    assert.equal(body.model, 'gpt-6.1-sol');
     assert.equal(body.reasoning_effort, !effort || ['none', 'minimal'].includes(effort) ? 'low' : effort);
     assert.equal(body.messages[1].content[1].image_url.url, 'data:image/png;base64,PAGE');
     assert.match(body.messages[0].content, /Teacher instructions/);
@@ -173,7 +173,7 @@ test('all exhausted providers throw and record no successful engine', async () =
 });
 
 test('cloud migration cannot restore an old automatic default after a reload', async () => {
-  const h = harness({ ...bothKeys, ak_openai_model_gen: 'astra-6.3' }), writes = [];
+  const h = harness({ ...bothKeys, ak_openai_model_gen: 'sol61b' }), writes = [];
   h.c.currentUser = { uid: 'teacher' }; h.c.isAdmin = () => true;
   h.c.firebase = { firestore: { FieldValue: { delete: () => 'delete', serverTimestamp: () => 'timestamp' } } };
   h.c.db = { collection: () => ({ doc: () => ({ get: async () => ({ exists: true, data: () => ({ engine: 'openai', openAiKey: 'test-openai', model: 'gpt-6-astra', modelGen: 'astra' }) }), set: async (payload) => { writes.push(payload); } }) }) };
@@ -181,9 +181,9 @@ test('cloud migration cannot restore an old automatic default after a reload', a
   h.c.AI_IMAGE_ENGINES = ['openai', 'gemini']; h.c.renderAuthArea = () => {}; h.c.refreshAiEngineNames = () => {}; h.c.promptForOpenAiKey = () => {};
   vm.runInContext(cut('function aiEngineDocRef(', '/* ---- The one thing that cannot be shipped'), h.c);
   await h.c.loadAiEngineFromCloud(h.c.currentUser);
-  assert.equal(h.c.getOpenAiModel(), 'gpt-6.3-astra');
-  assert.equal(writes[0].model, 'gpt-6.3-astra');
-  assert.equal(writes[0].modelGen, 'astra-6.3');
+  assert.equal(h.c.getOpenAiModel(), 'gpt-6.1-sol');
+  assert.equal(writes[0].model, 'gpt-6.1-sol');
+  assert.equal(writes[0].modelGen, 'sol61b');
   assert.equal(writes[0].modelExplicit, false);
 });
 
@@ -205,7 +205,7 @@ test('cloud sync preserves a deliberate prior model selection and saving unrelat
 
 test('only an actual model-picker change marks a new deliberate model preference', async () => {
   const h = harness(bothKeys), fields = {
-    aiEngineKeyInput: { value: 'test-openai' }, aiEngineModelSel: { value: 'gpt-6.3-astra', _aiModelChanged: false },
+    aiEngineKeyInput: { value: 'test-openai' }, aiEngineModelSel: { value: 'gpt-6.1-sol', _aiModelChanged: false },
     aiEngineImageModelSel: { value: 'gpt-image-2.6-flare' }, aiEngineKimiModelInput: { value: 'kimi-k3' }, aiEngineKimiKeyInput: { value: 'test-kimi' }
   };
   h.c.$ = id => fields[id]; h.c.document = { querySelector: selector => ({ value: selector.includes('aiImageEngineChoice') ? 'openai' : 'openai' }) };
@@ -221,7 +221,7 @@ test('only an actual model-picker change marks a new deliberate model preference
   assert.equal(h.c.getOpenAiModel(), 'gpt-6-astra');
 });
 
-/* ✒️ Fix grammar leads with ChatGPT; since v1.272.0 it uses the dialog's model like the rest. */
+/* ✒️ Fix grammar leads with ChatGPT; since v1.273.0 it uses the dialog's model like the rest. */
 test('a light call leads with ChatGPT on the chosen model, keeping the teacher\'s choice behind it', async () => {
   const h = harness({ ...bothKeys, ak_ai_engine: 'gemini' });
   assert.equal(h.c.OPENAI_LIGHT_MODEL, undefined, 'there is no lighter model left to slip onto');
@@ -236,7 +236,7 @@ test('a light call leads with ChatGPT on the chosen model, keeping the teacher\'
   assert.equal(await g.c.window.askGemini('He have 2 spring.', { light: true, temperature: 0.4, maxOutputTokens: 1200 }), 'Answer');
   assert.equal(g.calls.length, 0, 'a light call must not start on Gemini');
   const { body } = g.bodies.at(-1);
-  assert.equal(body.model, 'gpt-6.3-astra');
+  assert.equal(body.model, 'gpt-6.1-sol');
   assert.equal(body.reasoning_effort, 'low');
   assert.equal(Object.hasOwn(body, 'temperature'), false);
   assert.equal(g.c.window.aiLastCall.light, true);
