@@ -1,5 +1,12 @@
 # CLAUDE.md
 
+## 🧠 Newest models: GPT-6.3 Astra and Gemini 4 Neon (v1.272.0, 2 Jan 2027)
+
+- Zhi Kai: "update all chatgpt models to astra 6.3 except decision and image models. gemini update to latest neon models. auto push and merge" and "edit in a way that all student facing aspects are unchanged".
+- **ChatGPT is `gpt-6.3-astra`** (`OPENAI_DEFAULT_MODEL`, one lift per device `astra-6.3`). ✒️ Fix grammar uses it too; there is no light model. The gpt-4 models stop on 14 Jan 2027, so they are gone from the list and a saved one is moved even when picked by hand (`OPENAI_RETIRED_MODELS`).
+- **Gemini is `gemini-4-neon`** with room to think (`AI_THINK_ROOM`), chosen per call by `geminiModelFor(level)`. **A device with no key (every student's) keeps `gemini-3.8-flash` for short asks**, because Gemini leads there and Neon took about 6 s to start a short answer against about 2. Time it again before changing that.
+- **Left alone:** decisions (`functions/decisions-wire.js`, `functions/jev-provider.js`, `gpt-6-luna`), pictures, live voice and transcription. OpenAI stops `whisper-1` and `gpt-4o-transcribe` on 26 Feb 2027 (`LESSON_CAPTION_MODEL`, `LIVE_TALK_MODELS`): those need a new transcription model before then.
+
 ## 🎨 premium-ui.css: the calm look, last in the page (v1.271.0, 22 Dec 2026)
 
 - Zhi Kai: "look though all the apps on polymathlc.com.sg/student and improve UI, make everything sleek and minimalist but premium … auto push and merge"
@@ -1655,7 +1662,7 @@ opens round N+1. Names are stored per reward-class string in `localStorage`
 
 ## Default text, vision and reasoning (v1.112.0)
 
-`OPENAI_DEFAULT_MODEL` is `gpt-6.1-sol`. `window.aiTextEngineOrder` keeps the
+`OPENAI_DEFAULT_MODEL` is `gpt-6.3-astra` (Sol before v1.272.0). `window.aiTextEngineOrder` keeps the
 default chain OpenAI -> Gemini -> configured Kimi; explicit provider picks stay
 first. `askGeminiRoutes` carries the same frozen request across attempts and
 must check cancellation before fallback. Empty provider responses are failures.
@@ -3865,7 +3872,7 @@ the pen, and nothing on any screen says what changed.
 - **The Gemini model is `AI_MODEL` and its thinking floor is `AI_THINK_MIN`, and the two move
   TOGETHER** (v1.66.0). Every model has its own thinking scale, and a level it does not know is a
   **400 INVALID_ARGUMENT on every AI feature in the app** — not a worse answer, no answer at all.
-  `gemini-3.8-flash` takes `low` / `medium` / `high` and, like 3.7 before it, **rejects the
+  `gemini-4-neon` and `gemini-3.8-flash` take `low` / `medium` / `high` and, like 3.7 before it, **rejects the
   `"minimal"` 3.6 accepted**,
   exactly as 3.x had already dropped 2.x's numeric `thinkingBudget`. So the floor is a named
   constant, `askGeminiDirect`'s retry steps down to it (retrying the floor *at* the floor would

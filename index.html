@@ -5679,7 +5679,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
       <div class="profileIntro">
         Choose which AI powers every AI feature on this worksheet — <strong>Answer</strong> and <strong>Improve</strong> on text boxes,
         the <strong>Answer key</strong>, <strong>AI notes</strong>, marking, keyword extraction and Ask AI.
-        The app starts on <strong>ChatGPT gpt-6.1-sol</strong> for text, worksheet vision and thinking; paste your key below once.
+        The app starts on <strong>ChatGPT gpt-6.3-astra</strong> for text, worksheet vision and thinking; paste your key below once.
         Gemini is the first backup and Kimi is the next backup when its key is saved.
         Each backup receives the same question, worksheet images and teaching instructions.
       </div>
@@ -5703,7 +5703,7 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
         <label class="engineOpt">
           <input type="radio" name="aiEngineChoice" value="gemini">
           <span>
-            <strong>Gemini 3.8 Flash</strong>
+            <strong>Gemini 4 Neon</strong>
             <span class="engineOptNote">Firebase AI Logic · no key needed · the fallback</span>
           </span>
         </label>
@@ -5712,15 +5712,12 @@ body.studentView .videoAnnBtn { animation:sbPill 2.6s ease-in-out infinite; }
       <div class="fieldRow">
         <label for="aiEngineModelSel">ChatGPT model</label>
         <select id="aiEngineModelSel">
-          <option value="gpt-6.1-sol">gpt-6.1-sol — text, vision and thinking (recommended)</option>
+          <option value="gpt-6.3-astra">gpt-6.3-astra — text, vision and thinking (recommended)</option>
+          <option value="gpt-6.1-sol">gpt-6.1-sol — the previous default, a quarter of the price</option>
           <option value="gpt-6-astra">gpt-6-astra — previous flagship</option>
           <option value="gpt-6-astra-fast">gpt-6-astra-fast — same model, quicker, less thinking</option>
           <option value="gpt-5.6-sol">gpt-5.6-sol — the previous flagship</option>
-          <option value="gpt-4o-mini">gpt-4o-mini — fast &amp; cheap</option>
-          <option value="gpt-4o">gpt-4o</option>
-          <option value="gpt-4.1">gpt-4.1</option>
         </select>
-        <span style="display:block;margin-top:6px;color:var(--ink-faint);font-size:0.8rem">✒️ Fix grammar always uses gpt-6-luna, the cheapest GPT-6, on this key. Everything else uses the model chosen here.</span>
       </div>
 
       <div class="fieldRow">
@@ -6265,7 +6262,7 @@ function tutorMethodRule() {
 }
 /* ================= End AI request deadlines ================= */
 
-var APP_VERSION = 'v1.271.1';
+var APP_VERSION = 'v1.272.0';
 
 /* =====================================================================
    🧭 ALL THE APPS UNDER ONE ROOF (v1.99.0)
@@ -19697,14 +19694,11 @@ function deleteSelected() {
    nothing about it is student-readable. */
 var AI_ENGINE_STORE = { engine: 'ak_ai_engine', key: 'ak_openai_key', model: 'ak_openai_model', modelExplicit: 'ak_openai_model_explicit', imageModel: 'ak_openai_image_model', kimiKey: 'ak_kimi_key', kimiModel: 'ak_kimi_model', modelGen: 'ak_openai_model_gen', imageEngine: 'ak_ai_image_engine', imageGen: 'ak_openai_image_gen' };
 var AI_ENGINE_COLLECTION = 'adminSettings';   // one doc per admin uid
-var OPENAI_DEFAULT_MODEL = 'gpt-6.1-sol';
-/* ⚡ THE LIGHT JOB (v1.128.0): ✒️ Fix grammar answers on the cheapest GPT-6
-   tier. It proofreads, the prompt forbids it to change meaning, and the
-   teacher sees the result and has Ctrl+Z — so the full model buys nothing
-   there. Every other call (✨ Fill, 🐾 Mistake, marking, notes, the key)
-   stays on the dialog's model. A call opts in with `light: true`; the census
-   in tools/ai-routing-tests.mjs fails if that flag spreads anywhere else. */
-var OPENAI_LIGHT_MODEL = 'gpt-6-luna';
+var OPENAI_DEFAULT_MODEL = 'gpt-6.3-astra';
+/* There is no light model any more (v1.272.0, 2 Jan 2027: "update all chatgpt
+   models to astra 6.3 except decision and image models"). ✒️ Fix grammar writes,
+   so it uses the dialog's model like everything else; it still leads with
+   ChatGPT whatever engine the teacher chose, which is all `light: true` means. */
 /* =====================================================================
    🖼 THE IMAGE ENGINE — ChatGPT Images 2.6 for EVERY picture (v1.90.0; 2.6 since v1.189.0)
    ---------------------------------------------------------------------
@@ -19957,7 +19951,7 @@ function imageAnnounce(info) {
 window.imageEngineDescribe = imageEngineDescribe;
 window.imageAnnounce = imageAnnounce;
 /* A REASONING MODEL IS A FAMILY, NOT ONE ID, and this is the one place the
-   family is named. gpt-5.x and gpt-6-astra behave identically where the
+   family is named. gpt-5.x and gpt-6.3-astra behave identically where the
    request shape is concerned — both take `reasoning_effort`, both REFUSE a
    temperature, and both will write an answer far longer than a 4-series chat
    model will. So a gate written as /^gpt-5/ does not merely miss the newer
@@ -19974,8 +19968,11 @@ var OPENAI_REASONING_RE = /^(gpt-[5-9]|o[1-9])/;
    that was only ever a default is lifted to the new one ONCE, per device, and
    the flag is what makes a DELIBERATE pick of the old model stick: it is still
    in the dropdown, and choosing it there has to mean something. */
-var OPENAI_SUPERSEDED_MODELS = ['gpt-5.6-sol', 'gpt-6-astra'];
-var OPENAI_MODEL_GEN = 'sol-6.1';
+var OPENAI_SUPERSEDED_MODELS = ['gpt-5.6-sol', 'gpt-6-astra', 'gpt-6.1-sol'];
+// OpenAI switches these off on 14 Jan 2027, so one still saved is moved even
+// when it was picked by hand: after that date every ask of it would fail.
+var OPENAI_RETIRED_MODELS = ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini'];
+var OPENAI_MODEL_GEN = 'astra-6.3';
 var _openAiLiftOpen = false;   // this device has not done the one-shot lift yet
 (function _openAiLiftDefaultOnce() {
   try {
@@ -19983,11 +19980,12 @@ var _openAiLiftOpen = false;   // this device has not done the one-shot lift yet
     if (!_openAiLiftOpen) return;
     localStorage.setItem(AI_ENGINE_STORE.modelGen, OPENAI_MODEL_GEN);
     var m = (localStorage.getItem(AI_ENGINE_STORE.model) || '').trim();
-    if (localStorage.getItem(AI_ENGINE_STORE.modelExplicit) !== '1' && m && OPENAI_SUPERSEDED_MODELS.indexOf(m) >= 0) localStorage.setItem(AI_ENGINE_STORE.model, OPENAI_DEFAULT_MODEL);
+    if (m && (OPENAI_RETIRED_MODELS.indexOf(m) >= 0 || (localStorage.getItem(AI_ENGINE_STORE.modelExplicit) !== '1' && OPENAI_SUPERSEDED_MODELS.indexOf(m) >= 0))) localStorage.setItem(AI_ENGINE_STORE.model, OPENAI_DEFAULT_MODEL);
   } catch (e) { /* private browsing: nothing is stored, so there is nothing to lift */ }
 })();
 function openAiLiftModel(m, explicit, generation) {
   m = String(m || '').trim();
+  if (OPENAI_RETIRED_MODELS.indexOf(m) >= 0) return OPENAI_DEFAULT_MODEL;
   var due = generation === undefined ? _openAiLiftOpen : generation !== OPENAI_MODEL_GEN;
   return (due && !explicit && OPENAI_SUPERSEDED_MODELS.indexOf(m) >= 0) ? OPENAI_DEFAULT_MODEL : m;
 }
@@ -19996,7 +19994,7 @@ function openAiLiftModel(m, explicit, generation) {
    rather than being cut short. */
 var OPENAI_MAX_OUTPUT = 120000;
 
-/* ChatGPT gpt-6.1-sol is what the app starts on now. The key is the one thing
+/* ChatGPT gpt-6.3-astra is what the app starts on now. The key is the one thing
    that can never live in this file: the app is served from a public address,
    so a key written here would be in the page source of every student's browser
    and in the repository's history for good. It is pasted once into the AI
@@ -20165,7 +20163,7 @@ function refreshAiEngineNames() {
    the chat-completions API. */
 window.askOpenAI = async function askOpenAI(prompt, opts) {
   var o = opts || {};
-  var model = o.light ? OPENAI_LIGHT_MODEL : getOpenAiModel();
+  var model = getOpenAiModel();
   var content = [{ type: 'text', text: prompt }];
   (o.images || []).forEach(function (img) {
     if (!img || !img.data) return;
@@ -20189,7 +20187,7 @@ window.askOpenAI = async function askOpenAI(prompt, opts) {
   // why the higher quality levels raise both together.
   if (OPENAI_REASONING_RE.test(model)) {
     var effort = o.effort || o.thinkingLevel || 'low';
-    if (/^gpt-6\.1-sol(?:-|$)/.test(model) && (effort === 'none' || effort === 'minimal')) effort = 'low';
+    if (/^gpt-6/.test(model) && (effort === 'none' || effort === 'minimal')) effort = 'low';
     body.reasoning_effort = effort;
   }
   // A reasoning model only runs at its default temperature; sending one is a 400
@@ -25996,7 +25994,7 @@ function aiImprove(id) {
   if (!t) { toast('The text box is empty — nothing to improve.'); return; }
   // Grounding stays shared, but its subject corrections cannot change this
   // grammar-only task. Proofreading is not a generated model answer to learn.
-  // Proofreading is a light job: it runs on OPENAI_LIGHT_MODEL (see there).
+  // Proofreading leads with ChatGPT whatever engine was chosen (`light`).
   return aiRequest(id, AI_IMPROVE_SYS + aiGrounding('answer', { q: t }) + AI_GRAMMAR_PRESERVE, t,
             '✒️ Fixing grammar…', null, null, { light: true });
 }
@@ -33548,7 +33546,7 @@ function renderAuthArea() {
     engBtn.className = 'btn';
     // The label doubles as the status: it names ChatGPT while that engine is on.
     engBtn.textContent = openAiActive() ? 'AI · ChatGPT' : kimiActive() ? 'AI · Kimi' : 'AI Engine';
-    engBtn.title = 'Text, vision and thinking: ChatGPT gpt-6.1-sol by default, then Gemini and configured Kimi as backups.';
+    engBtn.title = 'Text, vision and thinking: ChatGPT gpt-6.3-astra by default, then Gemini and configured Kimi as backups.';
     engBtn.addEventListener('click', openAiEngineModal);
     accountSlot.appendChild(moreItem(engBtn));
   }
@@ -49606,15 +49604,30 @@ const firebaseConfig = {
 const RECAPTCHA_SITE_KEY = "6Le98gwtAAAAAAzkjJTZXFM5D8tpjx_P4rtRuhuH";
 
 // Model used app-wide
-const AI_MODEL = "gemini-3.8-flash";
+const AI_MODEL = "gemini-4-neon";
+/* ⚡ A DEVICE WITH NO KEY RUNS ON GEMINI FIRST, and that is every student's.
+   Timed on 2 Jan 2027: Neon took about 6 seconds to start a short answer and
+   this one about 2, while a long job (marking, reading a page) took them the
+   same time. So on those devices the short asks keep the quick model and the
+   long ones go to Neon. A device with a key uses Gemini only as the backup,
+   and there it is always Neon. */
+const AI_QUICK_MODEL = "gemini-3.8-flash";
+// Neon always thinks, and its thinking is counted inside maxOutputTokens, so it
+// gets this much on top of the answer's own budget.
+const AI_THINK_ROOM = 4096;
+function geminiModelFor(level) {
+  const keyed = typeof window.getOpenAiKey === "function" && !!window.getOpenAiKey();
+  return !keyed && level === AI_THINK_MIN ? AI_QUICK_MODEL : AI_MODEL;
+}
 // The FLOOR of the thinking scale, and the level every ordinary call asks for.
-// Gemini 3.8 Flash keeps 3.7's scale: it still rejects the "minimal" level 3.6
+// Gemini 4 Neon and 3.8 Flash keep 3.7's scale: both still reject the "minimal" level 3.6
 // accepted — sending it comes back 400 INVALID_ARGUMENT, so every AI feature
 // in the app would fail.
-// The scale is low / medium / high (medium is the model's own default); "low"
+// The scale is low / medium / high (high is Neon's own default, medium 3.8 Flash's); "low"
 // is the nearest thing to the old "minimal". Change the model, change this.
 const AI_THINK_MIN = "low";
 // Named on the answer key, so a key can always say which model worked it out.
+// Each Gemini call sets it to the model it really used.
 window.AI_GEMINI_MODEL = AI_MODEL;
 // Picture generation for AI note cards. A separate model — if it is not
 // available on the project the app falls back to a drawn SVG diagram.
@@ -49651,9 +49664,10 @@ window.liveAppCheckTokenSoft = async function () {
     ]);
   } catch (e) { console.warn('App Check unavailable; the live class carries on without it', e); return ''; }
 };
-let geminiModel = null;
+let geminiModel = null, geminiQuickModel = null;
 try {
   geminiModel = getGenerativeModel(getAI(app, { backend: new GoogleAIBackend() }), { model: AI_MODEL });
+  geminiQuickModel = getGenerativeModel(getAI(app, { backend: new GoogleAIBackend() }), { model: AI_QUICK_MODEL });
 } catch (e) { console.warn("Firebase AI init failed (AI disabled):", e); }
 
 // The optional ChatGPT engine (classic script above) counts as ready even if
@@ -49738,7 +49752,8 @@ const GEMINI_MAX_OUTPUT = 32000;
 
 async function askGeminiDirect(prompt, { maxOutputTokens = 512, temperature = 0.3, json = false, system = "", images = [], thinkingLevel = AI_THINK_MIN, timeoutMs = 0, routeTimeoutMs = 0, signal } = {}) {
   if (!geminiModel) throw new Error("AI is not configured yet");
-  maxOutputTokens = Math.min(maxOutputTokens || 512, GEMINI_MAX_OUTPUT);
+  const modelName = geminiModelFor(thinkingLevel);
+  maxOutputTokens = Math.min((maxOutputTokens || 512) + (modelName === AI_MODEL ? AI_THINK_ROOM : 0), GEMINI_MAX_OUTPUT);
   const parts = [{ text: prompt }];
   for (const img of images) {
     if (img && img.data) parts.push({ inlineData: { mimeType: img.mimeType || "image/jpeg", data: img.data } });
@@ -49754,9 +49769,10 @@ async function askGeminiDirect(prompt, { maxOutputTokens = 512, temperature = 0.
     // separate instance so concurrent checks do not overwrite each other.
     const limit = routeTimeoutMs || timeoutMs;
     const model = limit > 0 ? getGenerativeModel(getAI(app, { backend: new GoogleAIBackend() }),
-      { model: AI_MODEL }, { timeout: limit }) : geminiModel;
+      { model: modelName }, { timeout: limit }) : modelName === AI_MODEL ? geminiModel : geminiQuickModel;
     const res = await model.generateContent(request);
     aiThrowIfAborted(signal);
+    window.AI_GEMINI_MODEL = modelName;
     return (res.response.text() || "").trim();
   }
 
