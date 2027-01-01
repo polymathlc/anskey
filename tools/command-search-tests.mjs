@@ -157,7 +157,7 @@ test('a button is named by its painted label, or a short tooltip that says more'
   assert.equal(P.labelFrom({ btnLabel: 'Answers', tip: 'Print answers — the worksheet with all the workings' }), 'Print answers');
   assert.equal(P.labelFrom({ btnLabel: 'Blank page', tip: 'Add a blank page after the current page — somewhere to paste' }), 'Blank page');
   assert.equal(P.labelFrom({ tip: 'Lasso — circle several things' }), 'Lasso');
-  assert.equal(P.labelFrom({ tip: 'Text, vision and thinking: ChatGPT gpt-6.3-astra by default, then Gemini', text: 'AI Engine' }), 'AI Engine');
+  assert.equal(P.labelFrom({ tip: 'Text, vision and thinking: ChatGPT gpt-6.1-sol by default, then Gemini', text: 'AI Engine' }), 'AI Engine');
   assert.equal(P.labelFrom({ text: '📚 Syllabus' }), 'Syllabus');
   assert.equal(P.labelFrom({ btnLabel: 'Reward', tip: 'Award marks — hand marks to this class' }), 'Award marks');
   assert.equal(P.labelFrom({ dataLabel: 'Pages', tip: 'Show / hide page thumbnails — drag the panel edge' }), 'Show / hide page thumbnails');

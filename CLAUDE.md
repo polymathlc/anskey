@@ -2,6 +2,9 @@
 
 ## 🧠 Newest models: GPT-6.3 Astra and Gemini 4 Neon (v1.272.0, 2 Jan 2027)
 
+**Since v1.273.0 ChatGPT is GPT-6.1 Sol again** (value test, 2 Jan 2027: same marks as GPT-6.3 Astra at about a quarter of the price); what is written here about Astra as the default is older. Marking asks at `low`.
+
+
 - Zhi Kai: "update all chatgpt models to astra 6.3 except decision and image models. gemini update to latest neon models. auto push and merge" and "edit in a way that all student facing aspects are unchanged".
 - **ChatGPT is `gpt-6.3-astra`** (`OPENAI_DEFAULT_MODEL`, one lift per device `astra-6.3`). ✒️ Fix grammar uses it too; there is no light model. The gpt-4 models stop on 14 Jan 2027, so they are gone from the list and a saved one is moved even when picked by hand (`OPENAI_RETIRED_MODELS`).
 - **Gemini is `gemini-4-neon`** with room to think (`AI_THINK_ROOM`), chosen per call by `geminiModelFor(level)`. **A device with no key (every student's) keeps `gemini-3.8-flash` for short asks**, because Gemini leads there and Neon took about 6 s to start a short answer against about 2. Time it again before changing that.

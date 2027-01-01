@@ -164,6 +164,18 @@ async function worksheet() {
   });
 }
 const box = () => page.evaluate(() => { const r = document.getElementById('questStage').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, k: QuestStage.box().k }; });
+// The stage is placed again when its pictures arrive and the duel's height changes, so a place is
+// read once it has stood still: the pictures are in and five looks in a row agree.
+const settledBox = async () => {
+  await page.waitForFunction(() => [...document.querySelectorAll('#questStage img')].every(i => i.complete), null, { timeout: 8000 });
+  let last = '', same = 0, b = await box();
+  for (let i = 0; i < 50 && same < 5; i++) {
+    await page.waitForTimeout(100);
+    b = await box(); const now = JSON.stringify(b);
+    same = now === last ? same + 1 : 0; last = now;
+  }
+  return b;
+};
 const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('polymath.questStage.v1') || 'null'));
 const duelIn = () => page.evaluate(() => { const d = document.getElementById('wheelQuickDuel'); return d ? (d.closest('#questStage') ? 'stage' : d.closest('#cwBattle') ? 'compact' : d.closest('#wheelQuickFight') ? 'wheel' : 'elsewhere') : 'missing'; });
 
@@ -311,13 +323,17 @@ try {
   // ---- Close and reopen remembers ----
   await page.click('#wheelStageBtn');
   await page.waitForFunction(() => QuestStage.holds());
-  const placed = await box();
+  const placed = await settledBox();
   await page.click('#wheelCloseBtn');
   check('closing the wheel takes the quest off the worksheet and gives the duel back', await page.evaluate(() => !QuestStage.holds() && getComputedStyle(document.getElementById('questStage')).display === 'none' && !document.querySelector('#questStage #wheelQuickDuel')));
   await page.click('#wheelBtn');
   await page.waitForFunction(() => QuestStage.holds(), null, { timeout: 8000 });
-  const again = await box();
-  check('opening the wheel again puts the quest back where it was', Math.abs(again.x - placed.x) <= 1 && Math.abs(again.y - placed.y) <= 1 && again.k === placed.k);
+  const again = await settledBox();
+  // A new pairing can stand taller than the last one. It is then lifted just enough to stay on the screen, and no further.
+  const sameSpot = Math.abs(again.y - placed.y) <= 1;
+  const liftedToFit = again.h > placed.h && again.y < placed.y && Math.abs(again.y + again.h - 1000) <= 2;
+  if (!sameSpot) console.log('the quest came back at', JSON.stringify({ placed, again }));
+  check('opening the wheel again puts the quest back where it was', Math.abs(again.x - placed.x) <= 1 && (sameSpot || liftedToFit) && again.k === placed.k);
 
   // ---- Reload ----
   await setup();

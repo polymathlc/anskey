@@ -274,7 +274,7 @@ console.log('No lesson on, and switched off');
 {
   const { ctx, page, errors } = await openPage({ width: 1024, height: 768 }, { list: { open: false, now: Date.now(), students: [], temps: [],
     message: 'The next lesson today (Wed 5:00pm · P5 Science) starts at 5:00pm. Guest sign-in opens at 4:50pm.',
-    next: { slot: 'WED-2', opensAt: Date.now() + 25 * 60000 } } });
+    next: { slot: 'WED-2', opensAt: Date.now() + 24.5 * 60000 } } });
   await page.click('#emptyGuestBtn');
   await page.waitForSelector('.gsBack.open .gsCenter h3');
   ok('no lesson on: it says so, with no names', (await page.textContent('.gsBack h3')) === 'No lesson is on right now' && (await page.locator('.gsName').count()) === 0);
