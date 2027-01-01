@@ -33,35 +33,57 @@ function harness(initial = {}) {
 const bothKeys = { ak_openai_key: 'test-openai', ak_kimi_key: 'test-kimi' };
 const plain = value => JSON.parse(JSON.stringify(value));
 
-test('new and legacy automatic settings use Sol 6.1, while explicit or unrelated picks survive', () => {
-  assert.equal(harness().c.getOpenAiModel(), 'gpt-6.1-sol');
-  for (const model of ['gpt-6-astra', 'gpt-5.6-sol']) {
+test('new and legacy automatic settings use GPT-6.3 Astra, while explicit or unrelated picks survive', () => {
+  assert.equal(harness().c.getOpenAiModel(), 'gpt-6.3-astra');
+  for (const model of ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-5.6-sol']) {
     const h = harness({ ak_openai_model: model, ak_openai_model_gen: 'astra' });
-    assert.equal(h.c.getOpenAiModel(), 'gpt-6.1-sol');
-    assert.equal(h.values.get('ak_openai_model_gen'), 'sol-6.1');
-    assert.equal(h.c.openAiLiftModel(model, false, 'astra'), 'gpt-6.1-sol');
+    assert.equal(h.c.getOpenAiModel(), 'gpt-6.3-astra');
+    assert.equal(h.values.get('ak_openai_model_gen'), 'astra-6.3');
+    assert.equal(h.c.openAiLiftModel(model, false, 'astra'), 'gpt-6.3-astra');
     assert.equal(h.c.openAiLiftModel(model, true, 'astra'), model);
   }
   assert.equal(harness({ ak_openai_model: 'gpt-6-astra', ak_openai_model_explicit: '1' }).c.getOpenAiModel(), 'gpt-6-astra');
-  assert.equal(harness({ ak_openai_model: 'gpt-4.1' }).c.getOpenAiModel(), 'gpt-4.1');
-  const migrated = harness({ ak_openai_model_gen: 'sol-6.1' });
-  assert.equal(migrated.c.openAiLiftModel('gpt-6-astra', false, 'astra'), 'gpt-6.1-sol');
-  assert.equal(migrated.c.openAiLiftModel('gpt-6-astra', true, 'sol-6.1'), 'gpt-6-astra');
+  // OpenAI switches these off on 14 Jan 2027, so even a pick made by hand moves.
+  for (const gone of ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini']) {
+    const h = harness({ ak_openai_model: gone, ak_openai_model_explicit: '1' });
+    assert.equal(h.c.getOpenAiModel(), 'gpt-6.3-astra');
+    assert.equal(h.c.openAiLiftModel(gone, true, 'astra-6.3'), 'gpt-6.3-astra');
+  }
+  const migrated = harness({ ak_openai_model_gen: 'astra-6.3' });
+  assert.equal(migrated.c.openAiLiftModel('gpt-6-astra', false, 'astra'), 'gpt-6.3-astra');
+  assert.equal(migrated.c.openAiLiftModel('gpt-6-astra', true, 'astra-6.3'), 'gpt-6-astra');
 });
 
-test('text and worksheet vision use the same Sol model with supported reasoning and no sampling parameters', async () => {
+test('text and worksheet vision use the same Astra model with supported reasoning and no sampling parameters', async () => {
   const h = harness(bothKeys);
   for (const effort of [undefined, 'none', 'minimal', 'medium', 'high']) {
     await h.c.window.askOpenAI('Check this worksheet', { effort, temperature: 0.2, top_p: 0.5, logprobs: true, json: true, images: [{ mimeType: 'image/png', data: 'PAGE' }], system: 'Teacher instructions', maxOutputTokens: 4096 });
     const { url, body } = h.bodies.at(-1);
     assert.equal(url, 'https://api.openai.com/v1/chat/completions');
-    assert.equal(body.model, 'gpt-6.1-sol');
+    assert.equal(body.model, 'gpt-6.3-astra');
     assert.equal(body.reasoning_effort, !effort || ['none', 'minimal'].includes(effort) ? 'low' : effort);
     assert.equal(body.messages[1].content[1].image_url.url, 'data:image/png;base64,PAGE');
     assert.match(body.messages[0].content, /Teacher instructions/);
     assert.deepEqual(body.response_format, { type: 'json_object' });
     for (const key of ['temperature', 'top_p', 'logprobs', 'tools']) assert.equal(Object.hasOwn(body, key), false);
   }
+});
+
+test('a device with no key keeps the quick Gemini for short asks; every other Gemini job is Neon', async () => {
+  const seen = [];
+  const run = async (key, level) => {
+    const c = vm.createContext({ window: { getOpenAiKey: () => key }, geminiModel: {}, geminiQuickModel: {}, app: {}, GoogleAIBackend: class {}, getAI: () => ({}),
+      aiThrowIfAborted() {}, GEMINI_MAX_OUTPUT: 32000, console: { warn() {} },
+      getGenerativeModel: (_ai, o) => ({ generateContent: async r => { seen.push([o.model, r.generationConfig.maxOutputTokens]); return { response: { text: () => 'ok' } }; } }) });
+    vm.runInContext(cut('const AI_MODEL = "', '// Named on the answer key'), c);
+    vm.runInContext(cut('async function askGeminiDirect(', '// Picture generation for AI note cards.'), c);
+    await c.askGeminiDirect('Q', { maxOutputTokens: 1000, routeTimeoutMs: 9000, thinkingLevel: level });
+    return c.window.AI_GEMINI_MODEL;
+  };
+  assert.equal(await run('', 'low'), 'gemini-3.8-flash');
+  assert.equal(await run('', 'high'), 'gemini-4-neon');
+  assert.equal(await run('sk-test', 'low'), 'gemini-4-neon', 'the backup on the teacher\'s own device');
+  assert.deepEqual(seen, [['gemini-3.8-flash', 1000], ['gemini-4-neon', 5096], ['gemini-4-neon', 5096]]);
 });
 
 test('default order is OpenAI, Gemini, Kimi; keys are independent of preferred provider', () => {
@@ -151,7 +173,7 @@ test('all exhausted providers throw and record no successful engine', async () =
 });
 
 test('cloud migration cannot restore an old automatic default after a reload', async () => {
-  const h = harness({ ...bothKeys, ak_openai_model_gen: 'sol-6.1' }), writes = [];
+  const h = harness({ ...bothKeys, ak_openai_model_gen: 'astra-6.3' }), writes = [];
   h.c.currentUser = { uid: 'teacher' }; h.c.isAdmin = () => true;
   h.c.firebase = { firestore: { FieldValue: { delete: () => 'delete', serverTimestamp: () => 'timestamp' } } };
   h.c.db = { collection: () => ({ doc: () => ({ get: async () => ({ exists: true, data: () => ({ engine: 'openai', openAiKey: 'test-openai', model: 'gpt-6-astra', modelGen: 'astra' }) }), set: async (payload) => { writes.push(payload); } }) }) };
@@ -159,9 +181,9 @@ test('cloud migration cannot restore an old automatic default after a reload', a
   h.c.AI_IMAGE_ENGINES = ['openai', 'gemini']; h.c.renderAuthArea = () => {}; h.c.refreshAiEngineNames = () => {}; h.c.promptForOpenAiKey = () => {};
   vm.runInContext(cut('function aiEngineDocRef(', '/* ---- The one thing that cannot be shipped'), h.c);
   await h.c.loadAiEngineFromCloud(h.c.currentUser);
-  assert.equal(h.c.getOpenAiModel(), 'gpt-6.1-sol');
-  assert.equal(writes[0].model, 'gpt-6.1-sol');
-  assert.equal(writes[0].modelGen, 'sol-6.1');
+  assert.equal(h.c.getOpenAiModel(), 'gpt-6.3-astra');
+  assert.equal(writes[0].model, 'gpt-6.3-astra');
+  assert.equal(writes[0].modelGen, 'astra-6.3');
   assert.equal(writes[0].modelExplicit, false);
 });
 
@@ -183,7 +205,7 @@ test('cloud sync preserves a deliberate prior model selection and saving unrelat
 
 test('only an actual model-picker change marks a new deliberate model preference', async () => {
   const h = harness(bothKeys), fields = {
-    aiEngineKeyInput: { value: 'test-openai' }, aiEngineModelSel: { value: 'gpt-6.1-sol', _aiModelChanged: false },
+    aiEngineKeyInput: { value: 'test-openai' }, aiEngineModelSel: { value: 'gpt-6.3-astra', _aiModelChanged: false },
     aiEngineImageModelSel: { value: 'gpt-image-2.6-flare' }, aiEngineKimiModelInput: { value: 'kimi-k3' }, aiEngineKimiKeyInput: { value: 'test-kimi' }
   };
   h.c.$ = id => fields[id]; h.c.document = { querySelector: selector => ({ value: selector.includes('aiImageEngineChoice') ? 'openai' : 'openai' }) };
@@ -199,10 +221,10 @@ test('only an actual model-picker change marks a new deliberate model preference
   assert.equal(h.c.getOpenAiModel(), 'gpt-6-astra');
 });
 
-/* ⚡ THE LIGHT JOB — ✒️ Fix grammar on the cheapest GPT-6 tier (v1.128.0). */
-test('a light call leads with ChatGPT on the light model, keeping the teacher\'s choice behind it', async () => {
+/* ✒️ Fix grammar leads with ChatGPT; since v1.272.0 it uses the dialog's model like the rest. */
+test('a light call leads with ChatGPT on the chosen model, keeping the teacher\'s choice behind it', async () => {
   const h = harness({ ...bothKeys, ak_ai_engine: 'gemini' });
-  assert.equal(h.c.OPENAI_LIGHT_MODEL, 'gpt-6-luna');
+  assert.equal(h.c.OPENAI_LIGHT_MODEL, undefined, 'there is no lighter model left to slip onto');
   assert.deepEqual(plain(h.c.window.aiTextEngineOrder('light')), ['openai', 'gemini', 'kimi']);
   h.values.set('ak_ai_engine', 'kimi');
   assert.deepEqual(plain(h.c.window.aiTextEngineOrder('light')), ['openai', 'kimi', 'gemini']);
@@ -214,7 +236,7 @@ test('a light call leads with ChatGPT on the light model, keeping the teacher\'s
   assert.equal(await g.c.window.askGemini('He have 2 spring.', { light: true, temperature: 0.4, maxOutputTokens: 1200 }), 'Answer');
   assert.equal(g.calls.length, 0, 'a light call must not start on Gemini');
   const { body } = g.bodies.at(-1);
-  assert.equal(body.model, 'gpt-6-luna');
+  assert.equal(body.model, 'gpt-6.3-astra');
   assert.equal(body.reasoning_effort, 'low');
   assert.equal(Object.hasOwn(body, 'temperature'), false);
   assert.equal(g.c.window.aiLastCall.light, true);
@@ -225,13 +247,13 @@ test('an ordinary call keeps the dialog model and the teacher\'s order', async (
   await h.c.window.askOpenAI('Explain question 3', { maxOutputTokens: 1200 });
   assert.equal(h.bodies.at(-1).body.model, 'gpt-6-astra');
   await h.c.window.askOpenAI('Fix this', { light: true });
-  assert.equal(h.bodies.at(-1).body.model, 'gpt-6-luna');
+  assert.equal(h.bodies.at(-1).body.model, 'gpt-6-astra');
   h.values.set('ak_ai_engine', 'gemini');
   assert.equal(await h.c.window.askGemini('Explain question 3', {}), 'Gemini answer');
   assert.equal(h.calls.length, 1);
 });
 
-test('a refused light model falls through to the backups with the same request', async () => {
+test('a refused light call falls through to the backups with the same request', async () => {
   const h = harness(bothKeys);
   h.c.window.askOpenAI = async () => { const e = new Error('OpenAI API error 404: model not found'); e.status = 404; throw e; };
   assert.equal(await h.c.window.askGemini('He have 2 spring.', { light: true, system: 'GRAMMAR-ONLY TASK' }), 'Gemini answer');
@@ -240,11 +262,9 @@ test('a refused light model falls through to the backups with the same request',
   assert.equal(h.c.window.aiLastCall.fellBack, true);
 });
 
-/* THE CENSUS: the light flag belongs to ✒️ Fix grammar and nothing else. A
-   light call that loses it goes quietly back to the full model; the flag
-   spreading to ✨ Fill, 🐾 Mistake, marking or the key is a silent downgrade on
-   exactly the text a class reads. */
-test('census: only Fix grammar asks for the light model', () => {
+/* THE CENSUS: the light flag (ChatGPT first, whatever engine was chosen)
+   belongs to ✒️ Fix grammar and nothing else. */
+test('census: only Fix grammar is a light call', () => {
   const body = name => {
     const a = html.indexOf('function ' + name + '(');
     assert.ok(a >= 0, name);
@@ -254,6 +274,6 @@ test('census: only Fix grammar asks for the light model', () => {
   assert.match(body('aiImprove'), /\{ light: true \}/);
   for (const name of ['aiAnswer', 'aiMistakeGenerate']) assert.doesNotMatch(body(name), /light/);
   const flags = html.match(/\blight: true\b/g) || [];
-  assert.equal(flags.length, 2, 'one in aiImprove and one in the comment above OPENAI_LIGHT_MODEL');
+  assert.equal(flags.length, 2, 'one in aiImprove and one in the comment beside OPENAI_DEFAULT_MODEL');
   assert.match(body('aiRequest'), /light: !!\(extra && extra\.light\)/);
 });

@@ -1907,7 +1907,7 @@ Validation: `node --test tools/wheel-tests.mjs` and `node tools/wheel-check.mjs`
 
 ## v1.112.0 — GPT 6.1 Sol with two backup providers
 
-ChatGPT `gpt-6.1-sol` is the default for text, worksheet vision and reasoning.
+ChatGPT `gpt-6.3-astra` is the default for text, worksheet vision and reasoning.
 Previous automatic Astra and Sol 5.6 defaults upgrade once in local and synced
 settings. Changing the model picker records an explicit preference, which later
 default migrations preserve.
