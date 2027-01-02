@@ -16,6 +16,7 @@ ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(read('vendor/qrcode-generator.js'), ctx);
 vm.runInContext(read('question-apps.js'), ctx);
+vm.runInContext(read('sec1.js'), ctx);
 vm.runInContext(read('question-bank.js'), ctx);
 const QB = ctx.QuestionBank;
 const P = QB.pure;
@@ -323,4 +324,26 @@ test('🔢 the portal’s question number travels, shows and is searched exactly
   assert.equal(P.snapshotQuestion(bank[1]).qno, 123, 'the number rides on the annotation');
   assert.match(html, /function bankQNoText\(a\)/);
   assert.match(html, /'📚 Question' \+ bankQNoText\(a\)/);
+});
+
+test('🚫 Sec 1 questions are never offered by the picker, and a worksheet keeps the ones it has', () => {
+  const S = ctx.Sec1;
+  assert.equal(S.HIDDEN, true);
+  // by topic (most questions carry no level), by label, by objective, by his own topics
+  assert.equal(S.hide({ id: 'a', topic: 'Separation Techniques' }, {}), true);
+  assert.equal(S.hide({ id: 'b', topics: ['Forces', 'Ray Model of Light'] }, {}), true);
+  assert.equal(S.hide({ id: 'c', topic: 'Heat', level: 'Sec 1' }, {}), true);
+  assert.equal(S.hide({ id: 'd', topic: 'Heat', los: ['S1.1.2'] }, {}), true);
+  assert.equal(S.hide({ id: 'e', topic: 'Density' }, { Density: 'S1' }), true);
+  for (const level of ['P3', 'P4', 'P5', 'P6', '', undefined]) assert.equal(S.hide({ id: 'p', topic: 'Heat', level }, {}), false, String(level));
+  const src = read('question-bank.js');
+  assert.match(src, /seen\[q\.id\] \|\| hiddenSec1\(q, custom\)/, 'every question read from a bank is asked');
+  assert.match(src, /filter\(function \(x\) \{ return !hiddenSec1\(x\.q, \{\}\); \}\)/);
+  assert.ok(html.indexOf('<script src="sec1.js">') > 0 && html.indexOf('<script src="sec1.js">') < html.indexOf('<script src="question-bank.js">'), 'the rule loads first');
+  // drawing a question that is already on a page never asks the rule
+  assert.equal((src.match(/hiddenSec1\(/g) || []).length, 3, 'one rule, two lists, nothing else');
+  // the same file as the portal's, byte for byte
+  let theirs = null;
+  for (const at of ['../../polymathlc/cer/', '../../cer/']) { if (theirs == null) { try { theirs = fs.readFileSync(new URL(at + 'trainer-function/functions/sec1.cjs', import.meta.url), 'utf8'); } catch (e) {} } }
+  if (theirs != null) assert.equal(read('sec1.js'), theirs, 'sec1.js has drifted from polymathlc/cer');
 });

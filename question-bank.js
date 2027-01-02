@@ -1483,25 +1483,37 @@
         return uids;
       });
     }
+    /* 🚫 Sec 1 questions are hidden, never deleted (sec1.js, the portal's own
+       rule). Most carry no level: the topic says it, and the teacher's own
+       topics have theirs in the portal's settings. One already on a worksheet
+       is a copy on the page, so it stays there and still opens. */
+    function hiddenSec1(q, custom) { return !!(root.Sec1 && root.Sec1.hide(q, custom)); }
+    function ownTopics(uid) {
+      return Promise.resolve().then(function () {
+        return dbNow().collection('users').doc(uid).collection('settings').doc('topics').get();
+      }).then(function (s) {
+        return (s && s.exists && s.data().custom) || {};
+      }).catch(function () { return {}; });   // no settings: the built-in topics still decide
+    }
     function load(force) {
       if (bank && !force) return Promise.resolve(bank);
       if (loading && !force) return loading;
       if (env.loadQuestions) {
         loading = Promise.resolve(env.loadQuestions()).then(function (list) {
-          bank = (list || []).map(function (x) { return x && x.q ? x : { q: x, owner: '' }; });
+          bank = (list || []).map(function (x) { return x && x.q ? x : { q: x, owner: '' }; }).filter(function (x) { return !hiddenSec1(x.q, {}); });
           return bank;
         });
       } else {
         loading = ownerUids().then(function (uids) {
           var seen = {}, out = [];
           return uids.reduce(function (p, uid) {
-            return p.then(function () {
+            return p.then(function () { return ownTopics(uid); }).then(function (custom) {
               return dbNow().collection('users').doc(uid).collection('questions').get().then(function (snap) {
                 snap.forEach(function (d) {
                   var q = d.data();
                   if (!q) return;
                   if (!q.id) q.id = d.id;
-                  if (seen[q.id]) return;
+                  if (seen[q.id] || hiddenSec1(q, custom)) return;
                   seen[q.id] = 1;
                   out.push({ q: q, owner: uid });
                 });

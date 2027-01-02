@@ -1,5 +1,13 @@
 # CLAUDE.md
 
+## 🚫 Sec 1 questions are not offered (v1.274.0, 2 Jan 2027)
+
+- Zhi Kai: "For the /trainer, do not show [Sec 1] questions. And in CER and Tutor, whatever app that involves [Sec 1] question, do not show [Sec 1] questions anymore. Hide them."
+- **`sec1.js`** (`window.Sec1`) is byte for byte polymathlc/cer `trainer-function/functions/sec1.cjs`; change it there first. `question-bank.js` `load()` asks it about every bank question, with the owner's own topics (`settings/topics.custom`), because most questions carry no level and the topic says it.
+- **Hidden, never deleted**: a Sec 1 question already on a worksheet is a copy on that page, so it still shows, marks and prints. His Sec 1 worksheets in the library and the Sec 1 level on a worksheet are his teaching files and are unchanged.
+- **Bring Sec 1 back**: `HIDDEN = false` in `sec1.js` (here and in cer, tutor).
+- Run `node --test tools/question-bank-tests.mjs`.
+
 ## 🧠 Newest models: GPT-6.3 Astra and Gemini 4 Neon (v1.272.0, 2 Jan 2027)
 
 **Since v1.273.0 ChatGPT is GPT-6.1 Sol again** (value test, 2 Jan 2027: same marks as GPT-6.3 Astra at about a quarter of the price); what is written here about Astra as the default is older. Marking asks at `low`.
